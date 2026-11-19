@@ -2,7 +2,7 @@
 
 - [x] 1.1 Write failing tests that run the hook as Codex does (payload on standard input); done when they fail because the hook is missing.
 - [x] 1.2 Add the hook, its definition and the plugin manifest; done when the tests pass under Python 3.12 and the hook runs under the system Python 3.9.
-- [ ] 1.3 Install the plugin through Codex's own commands with a backup of the configuration taken first; done when Codex lists the plugin and its hooks wait for review.
+- [x] 1.3 Install the plugin through Codex's own commands with a backup of the configuration taken first; done when Codex lists the plugin and its hooks wait for review.
 - [ ] 1.4 After the person trusts the hook, run one dedicated session in an enabled directory and record which events reached the model: every prompt, a resumed session, and after compaction; done when each is recorded as seen or not seen.
 - [ ] 1.5 Change the hook's program only, then its version only, and record whether Codex asks for a new review each time.
 - [ ] 1.6 Remove the plugin and the marketplace and compare the configuration with the backup; done when only expected differences remain.
