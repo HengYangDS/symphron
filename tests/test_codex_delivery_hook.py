@@ -18,7 +18,7 @@ class CodexDeliveryHook(unittest.TestCase):
             input=json.dumps(payload),
             capture_output=True,
             text=True,
-            env={"PLUGIN_DATA": str(data_dir), "PATH": os.environ["PATH"]},
+            env={"CONSENSUS_RECORD_HOME": str(data_dir), "PATH": os.environ["PATH"]},
             timeout=20,
         )
 
@@ -54,7 +54,7 @@ class CodexDeliveryHook(unittest.TestCase):
         with tempfile.TemporaryDirectory() as data:
             done = subprocess.run(
                 [sys.executable, "-I", str(HOOK)], input="not json", capture_output=True, text=True,
-                env={"PLUGIN_DATA": data, "PATH": os.environ["PATH"]}, timeout=20,
+                env={"CONSENSUS_RECORD_HOME": data, "PATH": os.environ["PATH"]}, timeout=20,
             )
 
             self.assertEqual((done.returncode, done.stdout), (0, ""))

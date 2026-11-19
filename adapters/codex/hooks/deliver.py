@@ -1,8 +1,10 @@
 """Codex lifecycle hook: put the record's view in front of the agent.
 
 For now the view is one line that names the event, so that delivery itself can be
-checked. The hook acts only in directories listed in `enabled.json` in its data
-directory, and never blocks a turn: on anything it cannot read it exits quietly.
+checked. The hook acts only in directories listed in `enabled.json` under the
+person's consensus-record folder (`CONSENSUS_RECORD_HOME`, by default
+`~/.config/consensus-record`), and never blocks a turn: on anything it cannot read
+it exits quietly.
 """
 
 import json
@@ -13,7 +15,7 @@ from pathlib import Path
 
 
 def main() -> int:
-    data = Path(os.environ.get("PLUGIN_DATA") or os.environ.get("CLAUDE_PLUGIN_DATA") or "")
+    data = Path(os.environ.get("CONSENSUS_RECORD_HOME") or Path.home() / ".config" / "consensus-record")
     try:
         payload = json.load(sys.stdin)
         enabled = json.loads((data / "enabled.json").read_text(encoding="utf-8"))["directories"]
