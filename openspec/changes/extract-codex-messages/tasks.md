@@ -6,3 +6,4 @@
 - [ ] 1.4 Observe one live desktop thread with a typed message, a follow-up queued in the app and a message queued by another agent; done when the trigger of each is recorded and the list of own triggers is confirmed or changed.
 - [ ] 1.5 Return replies given through Codex's question control as control replies with their question; done when a test with the observed record shape passes.
 - [ ] 1.6 Have the list of own triggers reviewed by the agent-runtime and independent reviewers; done when both agree in writing or the list is changed.
+- [ ] 1.7 Until the person has agreed to it and task 1.6 is done, nothing that writes a record or builds a view treats a Codex message as own words: such a message is written as origin pending with its trigger as the clue; done when the writer has a test for this and the person's answer is recorded.
