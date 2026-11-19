@@ -1,0 +1,161 @@
+"""Extraction of a Claude Code session record, on invented records only."""
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from consensus_record.extract import UnknownFormat, extract_claude_code
+
+SESSION = "11111111-2222-3333-4444-555555555555"
+
+
+def user(text, uuid, *, origin=None, **extra):
+    record = {
+        "type": "user",
+        "uuid": uuid,
+        "sessionId": SESSION,
+        "timestamp": "2031-01-02T03:04:05.000Z",
+        "message": {"role": "user", "content": text},
+    }
+    if origin is not None:
+        record["origin"] = origin
+    record.update(extra)
+    return record
+
+
+def assistant_tool_use(name, tool_id, tool_input):
+    return {
+        "type": "assistant",
+        "uuid": "a-" + tool_id,
+        "sessionId": SESSION,
+        "timestamp": "2031-01-02T03:04:00.000Z",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}],
+        },
+    }
+
+
+class ExtractClaudeCode(unittest.TestCase):
+    def run_on(self, records):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.jsonl"
+            lines = [r if isinstance(r, str) else json.dumps(r, ensure_ascii=False) for r in records]
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return extract_claude_code(path)
+
+    def test_message_attributed_to_a_person_is_own_words_verbatim_with_provenance(self):
+        words = "  Ship the orchard report on Friday.\nKeep the appendix.  "
+        result = self.run_on([user(words, "u-1", origin={"kind": "human"})])
+
+        self.assertEqual(len(result.messages), 1)
+        message = result.messages[0]
+        self.assertEqual(message.source, "own")
+        self.assertEqual(message.text, words)
+        self.assertEqual(message.sha256, hashlib.sha256(words.encode("utf-8")).hexdigest())
+        self.assertEqual(
+            (message.agent, message.session, message.message_id, message.timestamp),
+            ("claude-code", SESSION, "u-1", "2031-01-02T03:04:05.000Z"),
+        )
+        self.assertEqual(message.evidence, "origin.kind=human")
+
+    def test_reminder_block_in_front_of_typed_words_is_dropped_and_the_words_kept(self):
+        blocks = [
+            {"type": "text", "text": "<system-reminder>\nA task card was started.\n</system-reminder>\n\n"},
+            {"type": "text", "text": "Start the three cards."},
+        ]
+        result = self.run_on([user(blocks, "u-2", origin={"kind": "human"})])
+
+        self.assertEqual([(m.source, m.text) for m in result.messages], [("own", "Start the three cards.")])
+
+    def test_message_from_another_session_is_relayed_with_its_sender(self):
+        origin = {"kind": "peer", "from": "session-harbor", "name": "harbor", "body": "Please rebase."}
+        result = self.run_on([user("Please rebase.", "u-3", origin=origin, isMeta=True)])
+
+        self.assertEqual(
+            [(m.source, m.text, m.sender) for m in result.messages],
+            [("relayed", "Please rebase.", "session-harbor")],
+        )
+
+    def test_generated_records_are_left_out_and_counted(self):
+        tool_result = [{"type": "tool_result", "tool_use_id": "t-9", "content": "ok"}]
+        result = self.run_on(
+            [
+                user("<task-notification>done</task-notification>", "g-1", origin={"kind": "task-notification"}),
+                user("Run the nightly check.", "g-2", turnOrigin="scheduled", isMeta=True),
+                user("Continue from where you stopped.", "g-3", turnOrigin="auto_continuation"),
+                user("Summary of the earlier conversation.", "g-4", turnOrigin="human", isCompactSummary=True),
+                user("<bash-input>ls</bash-input>", "g-5", origin={"kind": "human"}),
+                user("<command-name>/model</command-name>", "g-6"),
+                user(tool_result, "g-7"),
+            ]
+        )
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.counts["other"], 6)
+
+    def test_text_record_without_any_evidence_of_origin_is_pending_not_own(self):
+        result = self.run_on([user("Use the blue template.", "u-4")])
+
+        self.assertEqual([(m.source, m.text) for m in result.messages], [("pending", "Use the blue template.")])
+        self.assertEqual(result.counts["own"], 0)
+
+    def test_answered_question_form_is_a_control_reply_with_its_question(self):
+        question = "Which layout should the atlas use?"
+        ask = assistant_tool_use("AskUserQuestion", "t-1", {"questions": [{"question": question}]})
+        answer = user(
+            [{"type": "tool_result", "tool_use_id": "t-1", "content": "answered"}],
+            "u-5",
+            toolUseResult={"questions": [{"question": question}], "answers": {question: "Landscape"}},
+        )
+        result = self.run_on([ask, answer])
+
+        self.assertEqual(
+            [(m.source, m.control, m.question, m.text) for m in result.messages],
+            [("control", "AskUserQuestion", question, "Landscape")],
+        )
+
+    def test_reply_equal_to_an_offered_button_is_a_control_reply_with_the_question(self):
+        offer = assistant_tool_use(
+            "mcp__ccd_turn__wrap_up",
+            "t-2",
+            {"recap": "Draft ready.", "ask": "Publish the draft?", "actions": [{"label": "Yes, publish"}, {"label": "Not now"}]},
+        )
+        result = self.run_on(
+            [
+                offer,
+                user("Yes, publish", "u-6", origin={"kind": "human"}),
+                user("Yes, publish", "u-7", origin={"kind": "human"}),
+            ]
+        )
+
+        self.assertEqual(
+            [(m.source, m.control, m.question, m.text) for m in result.messages],
+            [
+                ("control", "mcp__ccd_turn__wrap_up", "Publish the draft?", "Yes, publish"),
+                ("own", None, None, "Yes, publish"),
+            ],
+        )
+
+    def test_origin_the_criteria_do_not_know_stops_the_run(self):
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on(
+                [
+                    user("First.", "u-8", origin={"kind": "human"}),
+                    user("Second.", "u-9", origin={"kind": "hologram"}),
+                ]
+            )
+
+        self.assertIn("hologram", str(raised.exception))
+
+    def test_unreadable_line_is_counted_and_the_rest_returned(self):
+        result = self.run_on([user("Keep going.", "u-10", origin={"kind": "human"}), '{"type": "user", "mess'])
+
+        self.assertEqual([m.text for m in result.messages], ["Keep going."])
+        self.assertEqual(result.unreadable_lines, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

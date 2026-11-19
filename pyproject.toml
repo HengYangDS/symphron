@@ -1,0 +1,6 @@
+[project]
+name = "consensus-record"
+version = "0.0.0"
+description = "Keeps a person's own words, the agent's marked readings of them and the state of agreement, across coding agents."
+requires-python = ">=3.12"
+dependencies = []
