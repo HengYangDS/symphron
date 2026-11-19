@@ -104,7 +104,11 @@ def extract_claude_code(path: Path) -> Extraction:
                     labels = {o.get(control["label"]) for o in asks.get(control["options"]) or []}
                     offered = (control["tool"], asks.get(control["question"], ""), labels)
             continue
-        if record.get("type") != "user":
+        queued = record.get("attachment") if record.get("type") == "attachment" else None
+        if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:
+            record = {**record, "origin": queued.get("origin"), "isMeta": False}
+            content = queued.get("prompt")
+        elif record.get("type") != "user":
             continue
 
         answers = (record.get("toolUseResult") or {}).get("answers") if isinstance(record.get("toolUseResult"), dict) else None
@@ -122,7 +126,7 @@ def extract_claude_code(path: Path) -> Extraction:
             kind = origin.get("kind")
             if kind not in criteria["origin"]:
                 raise UnknownFormat(f"origin.kind={kind!r} is not in the criteria for {criteria['agent']}")
-            source, evidence = criteria["origin"][kind], f"origin.kind={kind}"
+            source, evidence = criteria["origin"][kind], f"origin.kind={kind}" + ("; sent while the agent worked" if queued else "")
         elif record.get("isMeta") or record.get("isCompactSummary") or record.get("turnOrigin") in generated:
             source, evidence = "other", "marked as generated"
         else:
