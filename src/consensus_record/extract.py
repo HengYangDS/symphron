@@ -43,6 +43,26 @@ def _criteria(name: str) -> dict:
     return tomllib.loads(source.read_text(encoding="utf-8"))
 
 
+def _records(path: Path, result: Extraction):
+    """The JSON records of a session file; a line that cannot be read is counted, not guessed."""
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            result.unreadable_lines += 1
+            continue
+        if isinstance(record, dict):
+            yield record
+
+
+def _keep(result: Extraction, agent: str, session: str, message_id: str, timestamp: str, source: str, text: str, evidence: str, **more) -> None:
+    result.counts[source] += 1
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    result.messages.append(Message(source, text, digest, agent, session, message_id, timestamp, evidence, **more))
+
+
 def _typed_text(content, reminder: re.Pattern) -> str | None:
     """The text of a record, without blocks the client added; None when it holds no text."""
     if isinstance(content, str):
@@ -66,29 +86,9 @@ def extract_claude_code(path: Path) -> Extraction:
     offered: tuple[str, str, set[str]] | None = None  # buttons shown just before the next reply
 
     def keep(record: dict, source: str, text: str, evidence: str, **more) -> None:
-        result.counts[source] += 1
-        result.messages.append(
-            Message(
-                source=source,
-                text=text,
-                sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                agent=criteria["agent"],
-                session=record.get("sessionId", ""),
-                message_id=record.get("uuid", ""),
-                timestamp=record.get("timestamp", ""),
-                evidence=evidence,
-                **more,
-            )
-        )
+        _keep(result, criteria["agent"], record.get("sessionId", ""), record.get("uuid", ""), record.get("timestamp", ""), source, text, evidence, **more)
 
-    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            result.unreadable_lines += 1
-            continue
+    for record in _records(path, result):
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
         content = message.get("content")
 
@@ -138,4 +138,40 @@ def extract_claude_code(path: Path) -> Extraction:
         else:
             keep(record, source, text, evidence)
             offered = None if source == "own" else offered
+    return result
+
+
+def extract_codex(path: Path) -> Extraction:
+    criteria = _criteria("codex")
+    own_triggers = set(criteria["own_turn_triggers"])
+    result = Extraction()
+    thread, kind, source_name = "", None, None
+    triggers: dict[str, str] = {}  # turn id -> the trigger its client declared
+
+    for record in _records(path, result):
+        payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+        if record.get("type") == "session_meta":
+            thread, stated = payload.get("id", ""), payload.get("source")
+            if isinstance(stated, dict):
+                kind = "sub-agent"
+            elif stated in criteria["thread_source"]:
+                kind, source_name = criteria["thread_source"][stated], stated
+            else:
+                raise UnknownFormat(f"thread source {stated!r} is not in the criteria for {criteria['agent']}")
+        elif payload.get("type") == "task_started":
+            triggers[payload.get("turn_id")] = (payload.get("turn_attribution") or {}).get("turn_trigger")
+        elif payload.get("type") == "item_completed" and (payload.get("item") or {}).get("type") == "UserMessage":
+            item = payload["item"]
+            if kind == "sub-agent":
+                result.counts["other"] += 1
+                continue
+            text = "".join(part.get("text") or "" for part in item.get("content") or [] if isinstance(part, dict))
+            trigger = triggers.get(payload.get("turn_id"))
+            if kind == "interactive" and trigger in own_triggers:
+                source, evidence = "own", f"turn_trigger={trigger} (declared by the client)"
+            else:
+                source, evidence = "pending", f"turn_trigger={trigger}" if trigger else "no turn trigger stated"
+                if kind == "scripted":
+                    evidence += f"; thread source={source_name}"
+            _keep(result, criteria["agent"], thread, item.get("id", ""), record.get("timestamp", ""), source, text, evidence)
     return result
