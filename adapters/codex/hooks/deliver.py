@@ -2,8 +2,8 @@
 
 For now the view is one line that names the event, so that delivery itself can be
 checked. The hook acts only in directories listed in `enabled.json` under the
-person's consensus-record folder (`CONSENSUS_RECORD_HOME`, by default
-`~/.config/consensus-record`), and never blocks a turn: on anything it cannot read
+person's entent folder (`ENTENT_HOME`, by default
+`~/.config/entent`), and never blocks a turn: on anything it cannot read
 it exits quietly.
 """
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 def main() -> int:
-    data = Path(os.environ.get("CONSENSUS_RECORD_HOME") or Path.home() / ".config" / "consensus-record")
+    data = Path(os.environ.get("ENTENT_HOME") or Path.home() / ".config" / "entent")
     try:
         payload = json.load(sys.stdin)
         enabled = json.loads((data / "enabled.json").read_text(encoding="utf-8"))["directories"]
@@ -30,7 +30,7 @@ def main() -> int:
     entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, "source": source, "session": payload.get("session_id")}
     with open(data / "deliveries.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps(entry) + "\n")
-    print(f"consensus-record delivery check: {event}{f' ({source})' if source else ''} reached this session.")
+    print(f"entent delivery check: {event}{f' ({source})' if source else ''} reached this session.")
     return 0
 
 

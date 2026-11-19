@@ -1,6 +1,6 @@
 schema: spec-driven
 context: |
-  consensus-record keeps one person's own words verbatim with provenance, an agent's marked
+  entent keeps one person's own words verbatim with provenance, an agent's marked
   readings of them, and the state of agreement, and delivers them to that person's coding agents.
   It reads each agent's own session records, which are private formats that change between
   versions. It never records a message as the person's own words without evidence of origin,

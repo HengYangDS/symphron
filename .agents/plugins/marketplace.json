@@ -1,11 +1,11 @@
 {
-  "name": "consensus-record-local",
+  "name": "entent-local",
   "interface": {
-    "displayName": "Consensus Record (local checkout)"
+    "displayName": "Entent (local checkout)"
   },
   "plugins": [
     {
-      "name": "consensus-record",
+      "name": "entent",
       "source": {
         "source": "local",
         "path": "./adapters/codex"
