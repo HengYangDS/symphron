@@ -12,6 +12,10 @@ reminder_tags = ["system-reminder"]
 # Text that begins with one of these is a command or its output, whoever started it.
 other_prefixes = ["<bash-input>", "<command-name>", "<local-command-stdout>", "<local-command-caveat>", "<task-notification>"]
 
+# A message that arrives while the agent is working is stored as an attachment of this type,
+# with its text in `prompt` and its origin beside it, and not as a user record.
+queued_attachment = "queued_command"
+
 # `origin.kind` -> class of the message.
 [origin]
 human = "own"

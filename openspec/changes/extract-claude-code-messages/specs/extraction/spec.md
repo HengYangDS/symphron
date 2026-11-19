@@ -19,6 +19,11 @@ The extraction SHALL sort each text message of a session record by the origin th
 - **WHEN** a text record is a background notification, a scheduled or automatic prompt, a summary, a command or command output
 - **THEN** it is not returned as a message and is counted as left out
 
+#### Scenario: A message sent while the agent was working
+
+- **WHEN** a message reached the session while the agent was working, and the record stores it apart from ordinary messages
+- **THEN** it is returned in the class its stated origin gives it, the same as an ordinary message
+
 #### Scenario: A message with no evidence of origin
 
 - **WHEN** a text record carries nothing that states who sent it or that it was generated

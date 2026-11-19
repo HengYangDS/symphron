@@ -139,6 +139,33 @@ class ExtractClaudeCode(unittest.TestCase):
             ],
         )
 
+    def test_message_sent_while_the_agent_was_working_is_kept_by_its_stated_origin(self):
+        def queued(prompt, uuid, origin=None, mode="prompt"):
+            attachment = {"type": "queued_command", "prompt": prompt, "commandMode": mode}
+            if origin is not None:
+                attachment["origin"] = origin
+            return {"type": "attachment", "uuid": uuid, "sessionId": SESSION, "timestamp": "2031-01-02T03:05:00.000Z", "attachment": attachment}
+
+        result = self.run_on(
+            [
+                queued("Stop. Use the green template.", "q-1", {"kind": "human"}),
+                queued("Rebase when you can.", "q-2", {"kind": "peer", "from": "session-harbor"}),
+                queued("<task-notification>done</task-notification>", "q-3", {"kind": "task-notification"}, "task-notification"),
+                queued("Who sent this is not stated.", "q-4"),
+                {"type": "attachment", "uuid": "q-5", "sessionId": SESSION, "attachment": {"type": "hook_success"}},
+            ]
+        )
+
+        self.assertEqual(
+            [(m.source, m.text, m.message_id, m.sender) for m in result.messages],
+            [
+                ("own", "Stop. Use the green template.", "q-1", None),
+                ("relayed", "Rebase when you can.", "q-2", "session-harbor"),
+                ("pending", "Who sent this is not stated.", "q-4", None),
+            ],
+        )
+        self.assertEqual(result.counts["other"], 1)
+
     def test_origin_the_criteria_do_not_know_stops_the_run(self):
         with self.assertRaises(UnknownFormat) as raised:
             self.run_on(
