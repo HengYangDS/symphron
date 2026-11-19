@@ -1,0 +1,31 @@
+# What a Claude Code session record states about who sent a message.
+# Checked against records written by the client versions listed here.
+agent = "claude-code"
+checked_versions = ["2.1.325", "2.1.326"]
+
+# Values of `turnOrigin` that mark a generated turn when a record has no `origin`.
+generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "task_notification", "peer"]
+
+# Blocks the client puts in front of a typed message.
+reminder_tags = ["system-reminder"]
+
+# Text that begins with one of these is a command or its output, whoever started it.
+other_prefixes = ["<bash-input>", "<command-name>", "<local-command-stdout>", "<local-command-caveat>", "<task-notification>"]
+
+# `origin.kind` -> class of the message.
+[origin]
+human = "own"
+peer = "relayed"
+task-notification = "other"
+
+# Tools through which the agent asks and the person answers.
+[[control]]
+tool = "AskUserQuestion"
+shape = "form"
+
+[[control]]
+tool = "mcp__ccd_turn__wrap_up"
+shape = "buttons"
+question = "ask"
+options = "actions"
+label = "label"
