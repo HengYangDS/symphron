@@ -1,0 +1,16 @@
+# What a Codex session log states about who sent a message.
+# Checked against logs written by the client versions listed here.
+agent = "codex"
+checked_versions = ["0.170.0"]
+
+# `turn_attribution.turn_trigger` values that mean the person's input box started the turn.
+# The client that starts a turn declares this label; it is not proof against a client that lies.
+own_turn_triggers = ["composer"]
+
+# `session_meta.source` -> kind of thread. A table value there is a sub-agent thread, left out whole.
+[thread_source]
+vscode = "interactive"
+cli = "interactive"
+exec = "scripted"
+appServer = "scripted"
+unknown = "scripted"

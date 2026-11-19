@@ -1,0 +1,95 @@
+"""Extraction of a Codex session log, on invented records only."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from consensus_record.extract import UnknownFormat, extract_codex
+
+THREAD = "0aaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+
+
+def meta(source="vscode"):
+    return {"timestamp": "2031-01-02T03:04:00.000Z", "type": "session_meta", "payload": {"id": THREAD, "source": source}}
+
+
+def turn(trigger, turn_id="t-1"):
+    attribution = {"turn_id": turn_id, "turn_trigger": trigger}
+    return {"timestamp": "2031-01-02T03:04:01.000Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": turn_id, "turn_attribution": attribution}}
+
+
+def said(text, item_id, turn_id="t-1"):
+    item = {"type": "UserMessage", "id": item_id, "content": [{"type": "text", "text": text}]}
+    return {"timestamp": "2031-01-02T03:04:02.000Z", "type": "event_msg", "payload": {"type": "item_completed", "thread_id": THREAD, "turn_id": turn_id, "item": item}}
+
+
+class ExtractCodex(unittest.TestCase):
+    def run_on(self, records):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "rollout.jsonl"
+            path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n", encoding="utf-8")
+            return extract_codex(path)
+
+    def test_message_of_a_turn_the_input_box_started_is_own_words_with_that_evidence(self):
+        result = self.run_on([meta(), turn("composer"), said("Move the launch to Tuesday.", "i-1")])
+
+        self.assertEqual(
+            [(m.source, m.text, m.agent, m.session, m.message_id, m.evidence) for m in result.messages],
+            [("own", "Move the launch to Tuesday.", "codex", THREAD, "i-1", "turn_trigger=composer (declared by the client)")],
+        )
+
+    def test_message_of_a_turn_a_queued_message_started_is_pending(self):
+        result = self.run_on([meta(), turn("queue"), said("Please review the patch.", "i-2")])
+
+        self.assertEqual([(m.source, m.text) for m in result.messages], [("pending", "Please review the patch.")])
+        self.assertEqual(result.messages[0].evidence, "turn_trigger=queue")
+
+    def test_each_message_takes_the_trigger_of_its_own_turn(self):
+        result = self.run_on(
+            [
+                meta(),
+                turn("composer", "t-1"),
+                said("First, typed.", "i-3", "t-1"),
+                turn("queue", "t-2"),
+                said("Second, queued.", "i-4", "t-2"),
+            ]
+        )
+
+        self.assertEqual([(m.source, m.text) for m in result.messages], [("own", "First, typed."), ("pending", "Second, queued.")])
+
+    def test_message_whose_turn_states_no_trigger_is_pending(self):
+        result = self.run_on([meta(), said("No turn record came first.", "i-5")])
+
+        self.assertEqual([(m.source, m.evidence) for m in result.messages], [("pending", "no turn trigger stated")])
+
+    def test_trigger_the_criteria_do_not_list_is_pending_and_keeps_its_name(self):
+        result = self.run_on([meta(), turn("hologram"), said("From somewhere new.", "i-6")])
+
+        self.assertEqual([(m.source, m.evidence) for m in result.messages], [("pending", "turn_trigger=hologram")])
+
+    def test_prompt_of_a_scripted_run_is_pending_with_the_thread_source_as_a_clue(self):
+        result = self.run_on([meta("exec"), turn("exec"), said("Read TASK.md and do it.", "i-7")])
+
+        self.assertEqual([(m.source, m.evidence) for m in result.messages], [("pending", "turn_trigger=exec; thread source=exec")])
+
+    def test_input_box_trigger_in_a_thread_that_is_not_interactive_is_still_pending(self):
+        result = self.run_on([meta("exec"), turn("composer"), said("Looks typed, is not.", "i-10")])
+
+        self.assertEqual([m.source for m in result.messages], ["pending"])
+
+    def test_thread_of_a_sub_agent_is_left_out_whole(self):
+        result = self.run_on([meta({"subagent": {"thread_spawn": {"depth": 1}}}), turn("composer"), said("Summarise the diff.", "i-8")])
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.counts["other"], 1)
+
+    def test_thread_source_the_criteria_do_not_know_stops_the_run(self):
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([meta("hovercraft"), turn("composer"), said("Hello.", "i-9")])
+
+        self.assertIn("hovercraft", str(raised.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
