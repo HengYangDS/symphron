@@ -1,0 +1,12 @@
+{
+  "name": "consensus-record",
+  "version": "0.0.0",
+  "description": "Delivery check for consensus-record: reports which lifecycle events reach a Codex session. It acts only in directories you enable.",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Consensus Record (delivery check)",
+    "shortDescription": "Shows which lifecycle events reach a session",
+    "developerName": "consensus-record",
+    "category": "Productivity"
+  }
+}
