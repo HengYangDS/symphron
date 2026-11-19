@@ -1,0 +1,20 @@
+{
+  "name": "consensus-record-local",
+  "interface": {
+    "displayName": "Consensus Record (local checkout)"
+  },
+  "plugins": [
+    {
+      "name": "consensus-record",
+      "source": {
+        "source": "local",
+        "path": "./adapters/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
