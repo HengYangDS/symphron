@@ -39,7 +39,7 @@ class Extraction:
 
 
 def _criteria(name: str) -> dict:
-    source = resources.files("consensus_record") / "criteria" / f"{name}.toml"
+    source = resources.files("entent") / "criteria" / f"{name}.toml"
     return tomllib.loads(source.read_text(encoding="utf-8"))
 
 

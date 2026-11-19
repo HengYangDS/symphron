@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from consensus_record.extract import UnknownFormat, extract_claude_code
+from entent.extract import UnknownFormat, extract_claude_code
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 

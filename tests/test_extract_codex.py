@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from consensus_record.extract import UnknownFormat, extract_codex
+from entent.extract import UnknownFormat, extract_codex
 
 THREAD = "0aaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
 

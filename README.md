@@ -1,4 +1,6 @@
-# consensus-record
+# entent
+
+Entent is an old English and Old French word for intent and meaning, and it echoes entente, an understanding between two parties.
 
 Working name; the public name is not decided.
 

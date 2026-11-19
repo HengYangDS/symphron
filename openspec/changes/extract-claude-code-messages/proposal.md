@@ -22,6 +22,6 @@ None.
 
 ## Impact
 
-New package `consensus_record` with one module and one criteria file; tests with invented fixtures. No dependency, no command yet, nothing installed into any agent.
+New package `entent` with one module and one criteria file; tests with invented fixtures. No dependency, no command yet, nothing installed into any agent.
 
 Out of scope for this change: Codex and Hermes records, redaction of secrets, the log of questions asked, the trial run at start-up, and writing anything to the record.
