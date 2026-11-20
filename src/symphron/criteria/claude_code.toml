@@ -39,6 +39,8 @@ copies = ["api-request-blob"]
 [[control]]
 tool = "AskUserQuestion"
 shape = "form"
+questions = "questions"
+question = "question"
 
 [[control]]
 tool = "mcp__ccd_turn__wrap_up"
@@ -46,3 +48,12 @@ shape = "buttons"
 question = "ask"
 options = "actions"
 label = "label"
+
+# What the person saw of an assistant record. Blocks of the first list are shown; of the second, not
+# shown; any other block type stops the run. A record with one of the flags, or written under one of the
+# models, is not shown to the person as the agent's reply (a sub-agent's thread, an error the client wrote).
+[assistant]
+shown_blocks = ["text"]
+unshown_blocks = ["thinking", "tool_use"]
+unshown_flags = ["isSidechain", "isApiErrorMessage"]
+unshown_models = ["<synthetic>"]
