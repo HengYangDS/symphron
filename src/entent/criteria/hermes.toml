@@ -18,3 +18,7 @@ delegate_marker = "_delegate_from"
 
 # `sessions.source` values. None of them is evidence of who typed; the value is shown as a clue.
 session_sources = ["desktop", "cli", "tui", "oneshot", "cron", "tool", "kanban", "local"]
+
+# `messages.role` values other than the user's. A role outside both lists stops the run.
+user_role = "user"
+other_roles = ["assistant", "tool"]

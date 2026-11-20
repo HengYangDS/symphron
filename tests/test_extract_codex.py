@@ -171,6 +171,9 @@ class ExtractCodex(unittest.TestCase):
 
         self.stops(records, "m-73")
 
+    def test_user_role_payload_in_a_record_type_the_criteria_do_not_know_stops_the_run(self):
+        self.stops([meta(), turn("composer"), stated("Typed here?", "m-94") | {"type": "new_envelope"}], "new_envelope")
+
     def test_message_that_names_another_thread_stops_the_run(self):
         for kinds in (("user.text",), ("environments.environment_context",)):
             record = stated("Not of this thread.", "m-75", kinds=kinds)

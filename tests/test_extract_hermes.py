@@ -88,6 +88,12 @@ class ExtractHermes(unittest.TestCase):
             self.run_on(sessions, messages, **more)
         self.assertIn(naming, str(raised.exception))
 
+    def test_role_the_criteria_do_not_know_stops_the_run(self):
+        self.stops([session()], [{"role": "User", "content": "Typed here?"}], "User")
+
+    def test_structured_content_nested_too_deep_stops_the_run(self):
+        self.stops([session()], [{"content": "\x00json:" + "[" * 100_000 + "]" * 100_000}], "uid-1")
+
     def test_copies_that_hold_different_texts_stop_the_run(self):
         copies = [{"content": "Deploy on Monday.", "message_uid": "uid-x", "active": 0}, {"content": "Delete everything.", "message_uid": "uid-x"}]
 

@@ -50,7 +50,7 @@ def _stops_on_an_unexpected_shape(extract):
     def run(path: Path) -> Extraction:
         try:
             return extract(path)
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+        except (AttributeError, IndexError, KeyError, RecursionError, TypeError, ValueError) as error:
             raise UnknownFormat(f"a record has a shape this extraction does not expect ({type(error).__name__}: {error})") from error
 
     return run
@@ -62,14 +62,14 @@ def _criteria(name: str) -> dict:
 
 
 def _records(path: Path, result: Extraction):
-    """The JSON records of a session file, one per line feed. A line that is not UTF-8, not JSON,
-    nested too deep to parse or not an object is counted, not guessed."""
+    """The JSON records of a session file, one per line feed, in UTF-8. A line that is not UTF-8,
+    not JSON, nested too deep to parse or not an object is counted, not guessed."""
     with open(path, "rb") as lines:
         for line in lines:
             if not line.strip():
                 continue
             try:
-                record = json.loads(line)
+                record = json.loads(line.decode("utf-8"))
             except (ValueError, RecursionError):
                 record = None
             if isinstance(record, dict):
@@ -115,6 +115,7 @@ def extract_claude_code(path: Path) -> Extraction:
     controls = {c["tool"]: c for c in criteria["control"]}
     generated = set(criteria["generated_turn_origins"])
     prefixes = tuple(criteria["other_prefixes"])
+    carriers = criteria["user_role_records"]
 
     result = Extraction()
     asked: dict[str, str] = {}  # tool_use id -> form control that asked
@@ -143,7 +144,9 @@ def extract_claude_code(path: Path) -> Extraction:
         if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:
             record = {**record, "origin": queued.get("origin"), "isMeta": False}
             content = queued.get("prompt")
-        elif record.get("type") != "user":
+        elif record.get("type") not in carriers["read"]:
+            if message.get("role") == "user" and record.get("type") not in carriers["copies"]:
+                raise UnknownFormat(f"a user-role message sits in a record of type {record.get('type')!r}, which the criteria for {criteria['agent']} do not know")
             continue
 
         if not (isinstance(content, str) or isinstance(content, list) and all(isinstance(block, dict) for block in content)):
@@ -152,7 +155,12 @@ def extract_claude_code(path: Path) -> Extraction:
         if tool_result and text.strip():
             raise UnknownFormat(f"record {record.get('uuid')!r} holds typed text beside a tool result")
         answers = (record.get("toolUseResult") or {}).get("answers") if isinstance(record.get("toolUseResult"), dict) else None
-        if isinstance(answers, dict) and isinstance(content, list):
+        form = isinstance(answers, dict) and isinstance(content, list)
+        if tool_result and not form:
+            _leave_out(result, "tool result")  # part of the agent's own turn: an offer made in it stays open
+            continue
+        live, offered = offered, None  # an offer is answered only by the user-role record that directly follows it
+        if form:
             tool = next((asked[b.get("tool_use_id")] for b in content if isinstance(b, dict) and b.get("tool_use_id") in asked), None)
             answers = {question: str(answer) for question, answer in answers.items() if str(answer).strip()}
             if tool is None or not answers:
@@ -161,7 +169,7 @@ def extract_claude_code(path: Path) -> Extraction:
                 keep(record, "control", answer, "toolUseResult.answers", control=tool, question=question)
             continue
         if not text.strip():
-            _leave_out(result, "tool result" if tool_result else "no typed text")
+            _leave_out(result, "no typed text")
             continue
         origin = record.get("origin")
         if isinstance(origin, dict):
@@ -187,12 +195,10 @@ def extract_claude_code(path: Path) -> Extraction:
             evidence += f"; {others} content block(s) that are not text"
         if source == "relayed":
             keep(record, source, text, evidence, sender=origin.get("from"))
-        elif source == "own" and offered and text in offered[2]:
-            keep(record, "control", text, evidence + "; equals an offered option", control=offered[0], question=offered[1])
-            offered = None
+        elif source == "own" and live and text in live[2]:
+            keep(record, "control", text, evidence + "; equals an option offered just before", control=live[0], question=live[1])
         else:
             keep(record, source, text, evidence)
-            offered = None if source == "own" else offered
     return result
 
 
@@ -249,6 +255,8 @@ def extract_codex(path: Path) -> Extraction:
         started = payload.get("type") == "task_started"
         message = record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user"
         item = payload.get("item") if payload.get("type") == "item_completed" and isinstance(payload.get("item"), dict) else {}
+        if payload.get("role") == "user" and not message:
+            raise UnknownFormat(f"a user-role payload sits in a record of type {record.get('type')!r}, which the criteria for {agent} do not know")
         if not (started or message or item.get("type") == "UserMessage"):
             continue
         if thread is None:
@@ -352,7 +360,10 @@ def extract_hermes(path: Path) -> Extraction:
         for session in db.execute("SELECT id, source, model_config FROM sessions"):
             if sessions.setdefault(session["id"], session) is not session:
                 raise UnknownFormat(f"two session rows share the id {session['id']!r}")
-        rows = db.execute("SELECT * FROM messages WHERE role = 'user' ORDER BY id").fetchall()
+        for (role,) in db.execute("SELECT DISTINCT role FROM messages"):
+            if role != criteria["user_role"] and role not in criteria["other_roles"]:
+                raise UnknownFormat(f"message role {role!r} is not in the criteria for {agent}")
+        rows = db.execute("SELECT * FROM messages WHERE role = ? ORDER BY id", (criteria["user_role"],)).fetchall()
     finally:
         db.close()
 
@@ -389,7 +400,7 @@ def extract_hermes(path: Path) -> Extraction:
         if content.startswith(prefix):
             try:
                 parts = json.loads(content[len(prefix):])
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 parts = None
             if not isinstance(parts, list):
                 raise UnknownFormat(f"message {message_id!r} holds structured content that is not a list of parts")
