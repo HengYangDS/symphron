@@ -269,6 +269,22 @@ class ExtractClaudeCode(unittest.TestCase):
 
                 self.assertEqual([(m.source, m.question) for m in result.messages if m.message_id == "o-9"], [("own", None)])
 
+    def test_newer_form_asked_by_the_agent_withdraws_the_offer(self):
+        offer = assistant_tool_use("mcp__ccd_turn__wrap_up", "t-64", {"recap": "Draft ready.", "ask": "Publish the draft?", "actions": [{"label": "Continue"}]})
+        shown = user([{"type": "tool_result", "tool_use_id": "t-64", "content": "shown"}], "p-1")
+        question = "Which layout?"
+        form = assistant_tool_use("AskUserQuestion", "t-65", {"questions": [{"question": question}]})
+        typed = user("Continue", "p-9", origin={"kind": "human"})
+        answered = user([{"type": "tool_result", "tool_use_id": "t-65", "content": "answered"}], "p-2", toolUseResult={"answers": {question: "Landscape"}})
+        dismissed = user([{"type": "tool_result", "tool_use_id": "t-65", "content": "dismissed"}], "p-3")
+        queued = {"type": "attachment", "uuid": "p-9", "sessionId": SESSION, "timestamp": "2031-01-02T03:05:00.000Z", "attachment": {"type": "queued_command", "prompt": "Continue", "origin": {"kind": "human"}}}
+        sequences = {"typed before the form is answered": [typed, answered], "typed after the form was dismissed": [dismissed, typed], "sent while the agent waited": [queued]}
+        for name, rest in sequences.items():
+            with self.subTest(sequence=name):
+                result = self.run_on([offer, shown, form, *rest])
+
+                self.assertEqual([(m.source, m.question) for m in result.messages if m.message_id == "p-9"], [("own", None)])
+
     def test_result_of_the_offering_tool_itself_does_not_withdraw_the_offer(self):
         offer = assistant_tool_use("mcp__ccd_turn__wrap_up", "t-62", {"recap": "Draft ready.", "ask": "Publish the draft?", "actions": [{"label": "Continue"}]})
         result_of_the_call = user([{"type": "tool_result", "tool_use_id": "t-62", "content": "shown"}], "o-5")

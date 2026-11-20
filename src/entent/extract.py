@@ -136,6 +136,7 @@ def extract_claude_code(path: Path) -> Extraction:
                 asks = block.get("input") or {}
                 if control["shape"] == "form":
                     asked[block.get("id")] = control["tool"]
+                    offered = None  # a newer question withdraws buttons offered before it
                 else:
                     labels = {o.get(control["label"]) for o in asks.get(control["options"]) or []}
                     offered = (control["tool"], asks.get(control["question"], ""), labels)
