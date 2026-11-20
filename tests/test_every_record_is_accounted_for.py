@@ -158,6 +158,32 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
             stored = {(r.get("session_id", hermes.SESSION), r.get("message_uid", f"uid-{n}")) for n, r in enumerate(records, start=1)}
             self.assertEqual({(m.session, m.message_id) for m in result.messages} - stored, set(), records)  # each cites a stored row
 
+    def test_claude_code_question_log(self):
+        """What the person was shown is logged once each, citable, or the run stops."""
+        from symphron.questions import question_key, read_claude_code_questions
+
+        form = claude_code.assistant_tool_use("AskUserQuestion", "t-1", {"questions": [{"question": "Keep it? [D-1 v1]"}, {"question": "Which paper?"}]})
+        buttons = claude_code.assistant_tool_use("mcp__ccd_turn__wrap_up", "t-2", {"recap": "Done.", "ask": "Rename it? [D-2 v3]", "actions": [{"label": "Yes"}]})
+        reply = {**claude_code.assistant_tool_use("x", "t-3", {}), "message": {"role": "assistant", "content": [{"type": "text", "text": "我这样理解：先查。[C-1 v2] 我这样理解：再给。"}]}}
+        hidden = {**reply, "uuid": "a-hidden", "isSidechain": True}
+        base = [form, buttons, reply, hidden, claude_code.user("Keep it.", "u-1", origin={"kind": "human"})]
+        rng, finished = random.Random(4), 0
+        with tempfile.TemporaryDirectory() as folder:
+            for number in range(ROUNDS):
+                records = mutate(base, rng) if number else base
+                try:
+                    log = read_claude_code_questions(jsonl(folder, records))
+                except UnknownFormat:
+                    continue
+                finished += 1
+                self.assertEqual(log.counts["question"] + log.counts["restatement"], len(log.questions), records)
+                for shown in log.questions:
+                    self.assertTrue(shown.text and all(isinstance(v, str) and v for v in (shown.session, shown.message_id, shown.timestamp)), records)
+                keys = [question_key(shown.entry_for_ledger()) for shown in log.questions]
+                self.assertEqual(len(set(keys)), len(keys), records)  # nothing is logged twice
+                self.assertNotIn("a-hidden", {shown.message_id for shown in log.questions}, records)
+        self.assertGreater(finished, ROUNDS // 10)
+
 
 if __name__ == "__main__":
     unittest.main()

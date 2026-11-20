@@ -1,0 +1,5 @@
+# Conventions of the record: how an agent marks, in what it shows the person, the entry and the
+# version of the reading it restates or asks about, and the phrases that make a text a restatement.
+# The marker must capture `entry` and `version`.
+marker = '\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]'
+restatement_phrases = ["我这样理解", "I read this as"]
