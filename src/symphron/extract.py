@@ -57,7 +57,7 @@ def _stops_on_an_unexpected_shape(extract):
 
 
 def _criteria(name: str) -> dict:
-    source = resources.files("entent") / "criteria" / f"{name}.toml"
+    source = resources.files("symphron") / "criteria" / f"{name}.toml"
     return tomllib.loads(source.read_text(encoding="utf-8"))
 
 

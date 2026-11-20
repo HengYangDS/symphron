@@ -1,12 +1,12 @@
 {
-  "name": "entent",
+  "name": "symphron",
   "version": "0.0.0",
-  "description": "Delivery check for entent: reports which lifecycle events reach a Codex session. It acts only in directories you enable.",
+  "description": "Delivery check for symphron: reports which lifecycle events reach a Codex session. It acts only in directories you enable.",
   "hooks": "./hooks/hooks.json",
   "interface": {
-    "displayName": "Entent (delivery check)",
+    "displayName": "Symphron (delivery check)",
     "shortDescription": "Shows which lifecycle events reach a session",
-    "developerName": "entent",
+    "developerName": "symphron",
     "category": "Productivity"
   }
 }
