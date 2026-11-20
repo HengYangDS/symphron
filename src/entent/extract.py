@@ -72,14 +72,14 @@ def _leave_out(result: Extraction, reason: str) -> None:
     result.counts["other"] += 1
 
 
-def _typed_text(content, reminder: re.Pattern) -> str | None:
-    """The text of a record, without blocks the client added; None when it holds no text."""
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list) or any(b.get("type") == "tool_result" for b in content if isinstance(b, dict)):
-        return None
-    texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
-    return "".join(t for t in texts if not reminder.fullmatch(t)) or None
+def _typed_text(content, reminder: re.Pattern) -> tuple[str | None, str]:
+    """The text of a record without blocks the client added; when it holds none, the reason."""
+    blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+    if any(b.get("type") == "tool_result" for b in blocks):
+        return None, "tool result"
+    texts = [content] if isinstance(content, str) else [b.get("text", "") for b in blocks if b.get("type") == "text"]
+    text = "".join(t for t in texts if not reminder.fullmatch(t))
+    return (text if text.strip() else None), "no typed text"
 
 
 def extract_claude_code(path: Path) -> Extraction:
@@ -123,12 +123,15 @@ def extract_claude_code(path: Path) -> Extraction:
         answers = (record.get("toolUseResult") or {}).get("answers") if isinstance(record.get("toolUseResult"), dict) else None
         if isinstance(answers, dict) and isinstance(content, list):
             tool = next((asked[b.get("tool_use_id")] for b in content if b.get("tool_use_id") in asked), None)
+            if tool is None:
+                _leave_out(result, "answers whose question is not in this record")
             for question, answer in answers.items() if tool else ():
                 keep(record, "control", str(answer), "toolUseResult.answers", control=tool, question=question)
             continue
 
-        text = _typed_text(content, reminder)
+        text, reason = _typed_text(content, reminder)
         if text is None:
+            _leave_out(result, reason)
             continue
         origin = record.get("origin")
         if isinstance(origin, dict):
@@ -184,7 +187,7 @@ def extract_codex(path: Path) -> Extraction:
     paired, unpaired, injected = (set(criteria[name]) for name in ("user_text_kinds", "unpaired_user_kinds", "injected_kinds"))
     result = Extraction()
     thread = source = parent = None
-    forked = False
+    parent_header_seen = False
     triggers: dict[str, str | None] = {}  # turn id -> the trigger its client declared
     said: list[dict] = []  # user messages, in the order they were handed to the model
     completed: dict[str, list[dict]] = {}  # turn id -> user messages reported as completed items
@@ -200,11 +203,15 @@ def extract_codex(path: Path) -> Extraction:
                 if not isinstance(thread, str) or not thread:
                     raise UnknownFormat("session header without a thread id")
                 source = _codex_thread_source(payload.get("source"), criteria)
-            elif parent and not forked and payload.get("id") == parent:
-                forked = True
+            elif parent and not parent_header_seen and payload.get("id") == parent:
+                parent_header_seen = True
             else:
                 raise UnknownFormat("second session header that is not the thread this one was forked from")
             continue
+        if copied and not parent:
+            raise UnknownFormat("record marked as copied in a log whose header names no parent")
+        if copied and said:
+            raise UnknownFormat(f"user message {said[-1]['id']} sits before a record copied from the forked thread, so whose it is cannot be told")
         started = payload.get("type") == "task_started"
         message = record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user"
         item = payload.get("item") if payload.get("type") == "item_completed" and isinstance(payload.get("item"), dict) else {}
@@ -228,23 +235,21 @@ def extract_codex(path: Path) -> Extraction:
             if copied:
                 _leave_out(result, "copied from the forked thread")
                 continue
-            if not found or found in message_ids or not turn:
-                raise UnknownFormat(f"user message {found!r} has no id of its own, repeats one, or names no turn")
+            parts = payload.get("content")
+            if not found or found in message_ids or not turn or payload.get("thread_id", thread) != thread or not isinstance(parts, list):
+                raise UnknownFormat(f"user message {found!r} has no id of its own, repeats one, names no turn or another thread, or holds no list of content parts")
             message_ids.add(found)
-            parts = [part for part in payload.get("content") or [] if isinstance(part, dict)]
-            if not _joined_text(parts).strip():
-                _leave_out(result, "no text")
-                continue
-            not_text = sum(1 for part in parts if "text" not in part)
+            not_text = sum(1 for part in parts if not isinstance(part, dict) or "text" not in part)
             said.append({"id": found, "turn": turn, "kind": kinds[0], "text": _joined_text(parts), "timestamp": record.get("timestamp", ""), "not_text": not_text})
         else:
             found = item.get("id")
-            if record.get("type") != "event_msg" or copied or payload.get("thread_id", thread) != thread or not found or found in item_ids:
+            if record.get("type") != "event_msg" or copied or payload.get("thread_id") != thread or not found or found in item_ids:
                 raise UnknownFormat(f"completed user message {found!r} is not a plain event of this thread with an id of its own")
             item_ids.add(found)
             completed.setdefault(payload.get("turn_id"), []).append({"id": found, "text": _joined_text(item.get("content")), "timestamp": record.get("timestamp", "")})
 
     seen, matched = Counter(), Counter()  # per turn: messages of the user's text so far, completed items matched so far
+    returned: set[str] = set()
     for message in said:
         turn, final = message["turn"], None
         if message["kind"] in paired:
@@ -262,9 +267,15 @@ def extract_codex(path: Path) -> Extraction:
             clues = [f"content kind={message['kind']}", f"thread source={source}"]
         if message["not_text"]:
             clues.append(f"{message['not_text']} content part(s) that are not text")
-        if forked:
+        if parent:
             clues.append("log of a thread forked from another")
         kept = final or message
+        if not kept["text"].strip():
+            _leave_out(result, "no text")
+            continue
+        if kept["id"] in returned:
+            raise UnknownFormat(f"two returned messages share the id {kept['id']}")
+        returned.add(kept["id"])
         _keep(result, agent, thread, kept["id"], kept["timestamp"], "pending", kept["text"], "; ".join(clues))
     for turn, done in completed.items():
         if matched[turn] < len(done):
@@ -319,6 +330,8 @@ def extract_hermes(path: Path) -> Extraction:
         said.setdefault((row["session_id"], row["message_uid"] or str(row["id"])), []).append(row)
 
     for (session, message_id), copies in said.items():
+        for _ in copies[1:]:
+            _leave_out(result, "another stored copy of a returned message")
         standing = [copy for copy in copies if copy["active"] or copy["compacted"]]
         row = (standing or copies)[-1]
         content = row["content"] or ""

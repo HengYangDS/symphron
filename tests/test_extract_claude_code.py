@@ -94,8 +94,29 @@ class ExtractClaudeCode(unittest.TestCase):
         )
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.counts["other"], 6)
-        self.assertEqual(result.left_out, {"origin.kind=task-notification": 1, "marked as generated": 3, "starts with a prefix the client writes": 2})
+        self.assertEqual(result.left_out, {"origin.kind=task-notification": 1, "marked as generated": 3, "starts with a prefix the client writes": 2, "tool result": 1})
+        self.assertEqual(result.counts["other"], 7)
+
+    def test_user_record_with_nothing_the_person_typed_is_left_out_and_counted(self):
+        reminder_only = [{"type": "text", "text": "<system-reminder>\nA task card was started.\n</system-reminder>\n"}]
+        picture_only = [{"type": "image", "source": {"type": "base64", "data": "x"}}]
+        as_a_string = "<system-reminder>\nA task card was started.\n</system-reminder>\n"
+        records = [user(reminder_only, "n-1", origin={"kind": "human"}), user(picture_only, "n-2", origin={"kind": "human"}), user(None, "n-3"), user(as_a_string, "n-5", origin={"kind": "human"})]
+        result = self.run_on(records)
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.left_out, {"no typed text": 4})
+
+    def test_answers_whose_question_is_not_in_the_record_are_left_out_and_counted(self):
+        orphan = user(
+            [{"type": "tool_result", "tool_use_id": "t-404", "content": "answered"}],
+            "n-4",
+            toolUseResult={"questions": [{"question": "Which layout?"}], "answers": {"Which layout?": "Landscape"}},
+        )
+        result = self.run_on([orphan])
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.left_out, {"answers whose question is not in this record": 1})
 
     def test_text_record_without_any_evidence_of_origin_is_pending_not_own(self):
         result = self.run_on([user("Use the blue template.", "u-4")])
