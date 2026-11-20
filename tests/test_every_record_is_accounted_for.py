@@ -121,7 +121,7 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
         for records, result, expected in self.runs(base, extract_claude_code, jsonl, user_records, seed=2):
             # A form's answers are one reply each and cite one record; every other record gives one message.
             replies = [m for m in result.messages if m.control == "AskUserQuestion"]
-            forms = {(m.message_id, m.timestamp) for m in replies}
+            forms = {(m.session, m.message_id, m.timestamp) for m in replies}
             self.assertEqual(len(result.messages) - len(replies) + len(forms) + sum(result.left_out.values()), expected, records)
 
     def test_hermes(self):
