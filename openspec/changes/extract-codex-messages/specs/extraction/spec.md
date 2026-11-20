@@ -50,17 +50,17 @@ The extraction SHALL take the thread and its source from the first session heade
 
 ### Requirement: A forked thread's log is read as its own thread
 
-The extraction SHALL treat a log whose first header names a fork parent as a fork, SHALL accept one second session header only when it is that parent, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message of such a log that the log is a fork. A record marked as copied in a log that names no parent, and a message that is not marked and sits before a copied record, SHALL stop the run, because whose they are cannot be told.
+The extraction SHALL treat a log whose first header names a fork parent as a fork, SHALL accept one second session header only when it is that parent, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message it returns from such a log that the log is a forked thread's and the record is not marked as copied. A record marked as copied in a log that names no parent, and a message that is not marked and sits before a copied record, SHALL stop the run, because whose they are cannot be told.
 
 #### Scenario: A fork
 
 - **WHEN** a log's first header names a parent, its second header is that parent, and it holds a copied message and a new one
-- **THEN** only the new message is returned, its evidence says the log is a fork, and the copy is counted as left out
+- **THEN** only the new message is returned, its evidence says the log is a forked thread's and the record is not marked as copied, and the copy is counted as left out
 
 #### Scenario: A fork without the parent's header
 
 - **WHEN** a log's first header names a parent and the log holds a copied message and a new one, with no second header
-- **THEN** only the new message is returned and its evidence says the log is a fork
+- **THEN** only the new message is returned, with the same statement in its evidence
 
 #### Scenario: An unmarked message among copied history
 

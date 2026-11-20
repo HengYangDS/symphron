@@ -152,7 +152,7 @@ class ExtractCodex(unittest.TestCase):
             result = self.run_on(records)
 
             self.assertEqual([m.text for m in result.messages], ["Said here."])
-            self.assertTrue(result.messages[0].evidence.endswith("; log of a thread forked from another"))
+            self.assertTrue(result.messages[0].evidence.endswith("; in the log of a forked thread, not marked as copied from its parent"))
             self.assertEqual(result.left_out, {"copied from the forked thread": 1})
 
     def test_log_whose_header_names_a_parent_is_a_fork_even_without_the_parents_header(self):
@@ -160,7 +160,7 @@ class ExtractCodex(unittest.TestCase):
         result = self.run_on(records)
 
         self.assertEqual([m.text for m in result.messages], ["Said here."])
-        self.assertTrue(result.messages[0].evidence.endswith("; log of a thread forked from another"))
+        self.assertTrue(result.messages[0].evidence.endswith("; in the log of a forked thread, not marked as copied from its parent"))
         self.assertEqual(result.left_out, {"copied from the forked thread": 1})
 
     def test_record_marked_as_copied_in_a_log_that_names_no_parent_stops_the_run(self):

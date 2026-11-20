@@ -268,7 +268,7 @@ def extract_codex(path: Path) -> Extraction:
         if message["not_text"]:
             clues.append(f"{message['not_text']} content part(s) that are not text")
         if parent:
-            clues.append("log of a thread forked from another")
+            clues.append("in the log of a forked thread, not marked as copied from its parent")
         kept = final or message
         if not kept["text"].strip():
             _leave_out(result, "no text")
