@@ -60,13 +60,50 @@ class QuestionLog(unittest.TestCase):
         self.assertEqual(log.unmarked_restatements, [])
 
     def test_two_markers_in_one_text(self):
-        log = self.read(assistant("a-1", text("我这样理解：一。[G-1 v2] 我这样理解：二。[G-2 v1]")))
+        log = self.read(assistant("a-1", text("我这样理解：一。[G-1 v2]\n我这样理解：二。[G-2 v1]")))
         self.assertEqual([(q.entry, q.version) for q in log.questions], [("G-1", 2), ("G-2", 1)])
 
     def test_a_restatement_phrase_without_a_marker(self):
         log = self.read(assistant("a-1", text("我这样理解：先查同名公司再给名字。")))
         self.assertEqual([(q.kind, q.entry) for q in log.questions], [("restatement", None)])
         self.assertEqual([(place.message_id, place.position) for place in log.unmarked_restatements], [("a-1", 0)])
+
+    def test_a_question_in_the_reply_text(self):
+        log = self.read(assistant("a-1", text("Shall I rename it now? [D-14 v4]")))
+        self.assertEqual([(q.kind, q.entry, q.version, q.control) for q in log.questions], [("question", "D-14", 4, None)])
+
+    def test_an_unmarked_question_in_the_reply_text(self):
+        log = self.read(assistant("a-1", text("The build passed.\n\nShall I publish it?")))
+        self.assertEqual([(q.kind, q.text, q.entry) for q in log.questions], [("question", "Shall I publish it?", None)])
+        self.assertEqual(log.counts["unmarked questions"], 1)
+
+    def test_each_restatement_in_one_text_is_bound_on_its_own(self):
+        log = self.read(assistant("a-1", text("I read this as A. [D-1 v1]\nI read this as B.")))
+        self.assertEqual([(q.text, q.entry) for q in log.questions], [("I read this as A. [D-1 v1]", "D-1"), ("I read this as B.", None)])
+        self.assertEqual(len(log.unmarked_restatements), 1)
+
+    def test_two_versions_named_in_one_question_is_ambiguous(self):
+        form = {"questions": [{"question": "Compare [D-1 v1] with [D-1 v2] and approve v2?"}]}
+        log = self.read(assistant("a-1", tool("AskUserQuestion", form)))
+        self.assertEqual([(q.entry, q.version) for q in log.questions], [(None, None)])
+        self.assertEqual(log.counts["ambiguous markers"], 1)
+
+    def test_a_control_call_refused_before_it_was_shown(self):
+        form = {"questions": [{"question": "Keep it?", "header": 42}]}
+        refused = {"type": "user", "uuid": "u-1", "sessionId": SESSION, "timestamp": "2031-01-02T03:04:06.000Z",
+                   "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True,
+                                                            "content": "<tool_use_error>InputValidationError: header</tool_use_error>"}]}}
+        log = self.read(assistant("a-1", tool("AskUserQuestion", form)), refused)
+        self.assertEqual(log.questions, [])
+        self.assertEqual(log.counts["refused before shown"], 1)
+
+    def test_questions_that_are_not_a_list_stop_the_run(self):
+        with self.assertRaises(UnknownFormat):
+            self.read(assistant("a-1", tool("AskUserQuestion", {"questions": False})))
+
+    def test_a_button_question_that_is_not_text_stops_the_run(self):
+        with self.assertRaises(UnknownFormat):
+            self.read(assistant("a-1", tool("mcp__ccd_turn__wrap_up", {"recap": "Done.", "ask": 0})))
 
     def test_a_plain_reply_is_not_logged(self):
         log = self.read(assistant("a-1", text("The tests pass.")))

@@ -57,3 +57,6 @@ shown_blocks = ["text"]
 unshown_blocks = ["thinking", "tool_use"]
 unshown_flags = ["isSidechain", "isApiErrorMessage"]
 unshown_models = ["<synthetic>"]
+# A tool call whose result is an error containing one of these was refused before it ran, so a question
+# it carried was never shown.
+refused_before_shown = ["InputValidationError"]

@@ -1,5 +1,6 @@
 """The append-only ledger and the words store, on temporary folders and invented messages."""
 
+import hashlib
 import json
 import multiprocessing
 import tempfile
@@ -63,6 +64,40 @@ class Ledger(unittest.TestCase):
             verify(self.path)
         self.assertEqual(raised.exception.line, 2)
 
+    def test_the_last_line_edited_with_its_prev_kept(self):
+        append(self.path, [{"key": "a"}, {"key": "b"}])
+        lines = self.path.read_text().splitlines()
+        lines[1] = lines[1].replace('"b"', '"c"')
+        self.path.write_text("\n".join(lines) + "\n")
+        with self.assertRaises(LedgerFault) as raised:
+            verify(self.path)
+        self.assertEqual(raised.exception.line, 2)
+
+    def test_the_last_line_removed(self):
+        append(self.path, [{"key": "a"}, {"key": "b"}])
+        lines = self.path.read_text().splitlines()
+        self.path.write_text(lines[0] + "\n")
+        with self.assertRaises(LedgerFault):
+            verify(self.path)
+
+    def test_a_lone_surrogate_in_a_line_is_a_fault(self):
+        append(self.path, [{"key": "a"}])
+        prev = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        with open(self.path, "a") as ledger:
+            ledger.write('{"entry":{"key":"\\ud800"},"prev":"%s"}\n' % prev)
+        with self.assertRaises(LedgerFault) as raised:
+            verify(self.path)
+        self.assertEqual(raised.exception.line, 2)
+
+    def test_a_batch_that_cannot_be_written_writes_nothing(self):
+        append(self.path, [{"key": "a"}])
+        before = self.path.read_bytes()
+        with self.assertRaises(TypeError):
+            append(self.path, [{"key": "b"}, {"bad": {1}}])
+        self.assertEqual(self.path.read_bytes(), before)
+        append(self.path, [{"key": "c"}])
+        self.assertEqual(verify(self.path), 2)
+
     def test_a_missing_ledger_is_empty(self):
         self.assertEqual(verify(self.path), 0)
         self.assertEqual(list(entries(self.path)), [])
@@ -103,6 +138,13 @@ class Words(unittest.TestCase):
 
     def test_a_copy_in_a_forked_session(self):
         self.assertEqual(store_words(self.path, [message(session="sess-a"), message(session="sess-b")]), (2, 0))
+
+    def test_one_button_reply_seen_under_another_question_is_one_message(self):
+        first = message("Yes", source="control", control="mcp__ccd_turn__wrap_up", question="Keep it?")
+        store_words(self.path, [first])
+        with self.assertRaises(RewrittenWords):
+            store_words(self.path, [message("Yes", source="control", control="mcp__ccd_turn__wrap_up", question="Rename it?")])
+        self.assertEqual(verify(self.path), 1)
 
     def test_two_answers_of_one_form_are_two_messages(self):
         answers = [message("Yes", source="control", control="AskUserQuestion", question=q) for q in ("First?", "Second?")]
