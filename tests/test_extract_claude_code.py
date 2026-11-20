@@ -95,6 +95,7 @@ class ExtractClaudeCode(unittest.TestCase):
 
         self.assertEqual(result.messages, [])
         self.assertEqual(result.counts["other"], 6)
+        self.assertEqual(result.left_out, {"origin.kind=task-notification": 1, "marked as generated": 3, "starts with a prefix the client writes": 2})
 
     def test_text_record_without_any_evidence_of_origin_is_pending_not_own(self):
         result = self.run_on([user("Use the blue template.", "u-4")])

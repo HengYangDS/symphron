@@ -8,17 +8,26 @@ checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0"]
 # `turn_attribution.turn_trigger` is a free label that the client starting a turn declares; a message
 # accepted while a turn runs keeps that turn's label, and a sub-agent's turn inherits its parent's.
 
-# `content_item_kinds` of a user-role message the client hands to the model: this value marks text sent
-# as the user's; every other value is content the client injected (instructions, environment, goals).
-user_text_kinds = ["user.text"]
+# `content_item_kinds` of a user-role message, as the client states them. A message carries exactly
+# one of the first two groups; a list made only of the third is content the client injected; anything
+# else stops the run.
+user_text_kinds = ["user.text"]  # text sent as the user's; reported again as a completed item when its turn completes
+unpaired_user_kinds = ["user.goal"]  # the goal set for a thread, inside the client's wrapper; no completed item exists for it
+injected_kinds = [
+  "additional_content.goal_objective",
+  "agents_md.instructions",
+  "environments.environment_context",
+  "goal.internal_context",
+  "skills.selected_skill_instructions",
+]
 
-# Plain `session_meta.source` values. The value is named in the evidence as a clue.
-thread_sources = ["vscode", "cli", "exec", "mcp", "unknown"]
+# `session_meta.source`: the plain values and the keys of the tagged values of the client's
+# `SessionSource` (openai/codex, codex-rs/protocol/src/protocol.rs, tag rust-v0.170.0).
+# The value is named in the evidence as a clue; no thread is left out for its source.
+thread_sources = ["cli", "vscode", "exec", "mcp", "unknown"]
+tagged_thread_sources = ["subagent", "internal", "custom"]
 
-# Key of a record's `metadata` that marks the record as copied from the thread this one was forked from.
+# A forked thread's log repeats the header of the thread named by this field of its own header, then
+# carries copies of that thread's records, each marked with this key of the record's `metadata`.
+fork_parent_field = "forked_from_id"
 copied_record_flag = "inherited_user_message"
-
-# Tagged `session_meta.source` values (a table with one key), by what becomes of the thread's messages.
-[tagged_thread_source]
-left_out = ["subagent", "internal"]
-named = ["custom"]
