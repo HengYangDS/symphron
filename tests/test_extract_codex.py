@@ -178,6 +178,17 @@ class ExtractCodex(unittest.TestCase):
 
             self.stops([meta(), turn("composer"), record], "m-75")
 
+    def test_message_that_repeats_the_id_of_an_injected_record_stops_the_run(self):
+        injected = copied(stated("<instructions>", "m-91", "t-0", kinds=("agents_md.instructions",)))
+
+        self.stops([meta(forked_from_id=PARENT), turn("composer", "t-0"), injected, stated("<instructions>", "m-91", "t-0")], "m-91")
+
+    def test_line_separator_inside_a_record_does_not_split_it(self):
+        result = self.run_on([meta(), turn("composer"), said("One\u2028two.", "i-90")])
+
+        self.assertEqual([m.text for m in result.messages], ["One\u2028two."])
+        self.assertEqual(result.unreadable_lines, 0)
+
     def test_unmarked_message_that_repeats_a_copied_one_stops_the_run(self):
         records = [meta(forked_from_id=PARENT), turn("composer", "t-0"), copied(stated("Said there.", "m-80", "t-0")), stated("Said there.", "m-80", "t-0")]
 
@@ -231,6 +242,18 @@ class ExtractCodex(unittest.TestCase):
 
         self.assertEqual([m.text for m in result.messages], ["Text and a hole."])
         self.assertIn("1 content part(s) that are not text", result.messages[0].evidence)
+
+    def test_text_part_whose_text_is_not_a_string_is_named_beside_the_text(self):
+        result = self.run_on([meta(), turn("composer"), stated("Valid.", "m-92", parts=({"type": "input_text", "text": None},))])
+
+        self.assertEqual([m.text for m in result.messages], ["Valid."])
+        self.assertIn("1 content part(s) that are not text", result.messages[0].evidence)
+
+    def test_message_whose_record_states_no_time_stops_the_run(self):
+        for timestamp in (None, "", [], 7):
+            record = stated("When was this said?", "m-93") | {"timestamp": timestamp}
+
+            self.stops([meta(), turn("composer"), record], "m-93")
 
     def test_content_that_is_not_a_list_of_parts_stops_the_run(self):
         record = stated("x", "m-77")

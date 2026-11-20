@@ -101,11 +101,71 @@ class ExtractClaudeCode(unittest.TestCase):
         reminder_only = [{"type": "text", "text": "<system-reminder>\nA task card was started.\n</system-reminder>\n"}]
         picture_only = [{"type": "image", "source": {"type": "base64", "data": "x"}}]
         as_a_string = "<system-reminder>\nA task card was started.\n</system-reminder>\n"
-        records = [user(reminder_only, "n-1", origin={"kind": "human"}), user(picture_only, "n-2", origin={"kind": "human"}), user(None, "n-3"), user(as_a_string, "n-5", origin={"kind": "human"})]
+        records = [user(reminder_only, "n-1", origin={"kind": "human"}), user(picture_only, "n-2", origin={"kind": "human"}), user(as_a_string, "n-5", origin={"kind": "human"})]
         result = self.run_on(records)
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.left_out, {"no typed text": 4})
+        self.assertEqual(result.left_out, {"no typed text": 3})
+
+    def test_content_that_is_neither_text_nor_a_list_of_blocks_stops_the_run(self):
+        for content in (None, {"text": "Typed?"}, ["a bare string"], 7):
+            with self.assertRaises(UnknownFormat) as raised:
+                self.run_on([user(content, "n-3", origin={"kind": "human"})])
+
+            self.assertIn("n-3", str(raised.exception))
+
+    def test_block_that_is_not_text_is_named_beside_the_text(self):
+        content = [{"type": "image", "source": {"type": "base64", "data": "x"}}, {"type": "text", "text": "See this."}]
+        result = self.run_on([user(content, "n-10", origin={"kind": "human"})])
+
+        self.assertEqual([(m.text, m.evidence) for m in result.messages], [("See this.", "origin.kind=human; 1 content block(s) that are not text")])
+
+    def test_form_with_two_answers_gives_one_reply_per_answer_citing_the_same_record(self):
+        first, second = "Which layout?", "Which paper?"
+        asking = assistant_tool_use("AskUserQuestion", "t-52", {"questions": [{"question": first}, {"question": second}]})
+        answered = user([{"type": "tool_result", "tool_use_id": "t-52", "content": "answered"}], "n-11", toolUseResult={"answers": {first: "Landscape", second: "A3"}})
+        result = self.run_on([asking, answered])
+
+        self.assertEqual([(m.source, m.text, m.message_id, m.question) for m in result.messages], [("control", "Landscape", "n-11", first), ("control", "A3", "n-11", second)])
+        self.assertEqual(result.left_out, {})
+
+    def test_message_whose_record_states_no_time_stops_the_run(self):
+        for timestamp in (None, "", [], 7):
+            with self.assertRaises(UnknownFormat) as raised:
+                self.run_on([user("When was this said?", "n-17", origin={"kind": "human"}, timestamp=timestamp)])
+
+            self.assertIn("n-17", str(raised.exception))
+
+    def test_same_record_twice_stops_the_run(self):
+        record = user("Once.", "n-12", origin={"kind": "human"})
+
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([record, record])
+
+        self.assertIn("n-12", str(raised.exception))
+
+    def test_one_record_id_at_two_times_is_two_messages(self):
+        records = [user("Again.", "n-13", origin={"kind": "human"}), user("Again.", "n-13", origin={"kind": "human"}, timestamp="2031-01-03T03:04:05.000Z")]
+
+        self.assertEqual([m.timestamp[:10] for m in self.run_on(records).messages], ["2031-01-02", "2031-01-03"])
+
+    def test_line_separator_inside_a_record_does_not_split_it(self):
+        result = self.run_on([user("Line one\u2028line two\u2029and \x85 three.", "n-14", origin={"kind": "human"})])
+
+        self.assertEqual([m.text for m in result.messages], ["Line one\u2028line two\u2029and \x85 three."])
+        self.assertEqual(result.unreadable_lines, 0)
+
+    def test_line_that_cannot_be_decoded_or_parsed_is_counted_as_unreadable(self):
+        good = json.dumps(user("Still here.", "n-15", origin={"kind": "human"})).encode()
+        not_utf8 = b'{"type": "user", "uuid": "n-16", "sessionId": "s", "message": {"content": "\xff"}}'
+        too_deep = b"[" * 100_000 + b"]" * 100_000
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.jsonl"
+            path.write_bytes(not_utf8 + b"\n" + too_deep + b"\n" + good + b"\n")
+            result = extract_claude_code(path)
+
+        self.assertEqual([m.text for m in result.messages], ["Still here."])
+        self.assertEqual(result.unreadable_lines, 2)
 
     def test_form_returned_with_no_answer_is_left_out_and_counted(self):
         asking = assistant_tool_use("AskUserQuestion", "t-50", {"questions": [{"question": "Which layout?"}]})
@@ -130,7 +190,7 @@ class ExtractClaudeCode(unittest.TestCase):
         with self.assertRaises(UnknownFormat) as raised:
             self.run_on([record])
 
-        self.assertIn("no id", str(raised.exception))
+        self.assertIn("lacks an id", str(raised.exception))
 
     def test_line_that_is_not_an_object_is_counted_as_unreadable(self):
         result = self.run_on(["[1, 2]", '"a bare string"', user("Still here.", "n-9", origin={"kind": "human"})])
