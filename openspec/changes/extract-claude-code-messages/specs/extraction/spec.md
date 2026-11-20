@@ -54,7 +54,7 @@ The extraction SHALL return a reply given through a question control together wi
 
 #### Scenario: A reply equal to a button offered earlier
 
-- **WHEN** a person's message equals a label of offered buttons, and a form's answer, a relayed message, a generated record or a message of unstated origin lies between the offer and the message
+- **WHEN** a person's message equals a label of offered buttons, and a form the agent asked later, a form's answer, a relayed message, a generated record or a message of unstated origin lies between the offer and the message
 - **THEN** it is returned as the person's own words, with no question attached
 
 ### Requirement: Unknown structure stops the run
