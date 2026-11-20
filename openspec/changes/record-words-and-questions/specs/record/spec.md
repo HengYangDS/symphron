@@ -19,6 +19,11 @@ A record file SHALL be an append-only ledger in which each line names the hash o
 - **WHEN** a line in the middle of a ledger is removed
 - **THEN** verification reports the line that followed it as the first that does not fit
 
+#### Scenario: The last line edited or removed
+
+- **WHEN** the last line of a ledger is changed with its link kept, or removed
+- **THEN** verification reports that the ledger does not match the line count and last hash recorded at the last append
+
 #### Scenario: A line that is not an entry
 
 - **WHEN** a ledger holds a line that is not a JSON object with the expected fields
@@ -33,6 +38,11 @@ Appending to a ledger SHALL hold an exclusive lock on it, so that concurrent wri
 - **WHEN** two processes append entries to the same ledger at the same time
 - **THEN** every entry is present once and the ledger verifies
 
+#### Scenario: A batch that cannot be written
+
+- **WHEN** one entry of a batch cannot be encoded
+- **THEN** no line of the batch is written and the ledger still verifies
+
 ### Requirement: Words are stored once and never rewritten
 
 The words ledger SHALL store each extracted message once under its key, and SHALL refuse a message whose key is stored with different text.
@@ -46,6 +56,11 @@ The words ledger SHALL store each extracted message once under its key, and SHAL
 
 - **WHEN** a message is stored whose key is present with a different text hash
 - **THEN** the store stops with an error naming the key, and no line of that batch is written
+
+#### Scenario: A button reply seen under another question
+
+- **WHEN** a reply through a button control is stored again under the same record with a different question
+- **THEN** the store stops with an error, because one record is one reply; only answers of a form are told apart by their question
 
 #### Scenario: A copy in a forked session
 
@@ -71,10 +86,30 @@ The question log SHALL record each restatement and each question an agent showed
 - **WHEN** an agent's record offers buttons under a question
 - **THEN** the question is logged once with the control's name
 
+#### Scenario: A question in the reply text
+
+- **WHEN** a reply text holds a sentence ending in a question mark
+- **THEN** that sentence is logged as a question, with the entry and version its marker names, or as unmarked
+
+#### Scenario: A control call refused before it was shown
+
+- **WHEN** a control call's result is an error the criteria list as a refusal before the tool ran
+- **THEN** its questions are not logged and the call is counted as refused before shown
+
 #### Scenario: A marked restatement
 
 - **WHEN** a reply text or a question carries a marker naming an entry and a version
 - **THEN** it is logged with that entry and version
+
+#### Scenario: Several restatements in one text
+
+- **WHEN** one reply text holds several restatements on separate lines or after separate phrases
+- **THEN** each is logged on its own, with the marker inside it or as unmarked
+
+#### Scenario: Two versions named at once
+
+- **WHEN** one restatement or question names more than one entry or version
+- **THEN** it is logged with no entry and counted as ambiguous
 
 #### Scenario: A question without a marker
 
@@ -95,6 +130,11 @@ The question log SHALL record each restatement and each question an agent showed
 
 - **WHEN** an agent's record appears twice under the same identifier and time
 - **THEN** reading stops with an error, so that nothing is logged twice
+
+#### Scenario: Questions that are not text
+
+- **WHEN** a control call carries its questions in a shape other than a list of objects, or a question that is not text
+- **THEN** reading stops with an error
 
 #### Scenario: A block type the criteria do not know
 

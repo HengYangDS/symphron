@@ -6,11 +6,14 @@ shows that the lines agree with each other, not who wrote them."""
 from __future__ import annotations
 
 import fcntl
+import functools
 import hashlib
 import json
 import os
+import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
+from importlib import resources
 from pathlib import Path
 
 from symphron.extract import Message
@@ -38,25 +41,58 @@ def _digest(line: bytes) -> str:
     return hashlib.sha256(line).hexdigest()
 
 
+def _head_path(path: Path) -> Path:
+    return path.with_name(path.name + ".head")
+
+
+def _read_head(path: Path) -> tuple[int, str]:
+    """The number of lines and the hash of the last line, as the last append left them."""
+    try:
+        head = json.loads(_head_path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return 0, GENESIS
+    except (UnicodeDecodeError, ValueError):
+        raise LedgerFault(path, 0, "has a head that is not JSON") from None
+    if not (isinstance(head, dict) and isinstance(head.get("lines"), int) and isinstance(head.get("last"), str)):
+        raise LedgerFault(path, 0, "has a head without its line count and last hash")
+    return head["lines"], head["last"]
+
+
+def _write_head(path: Path, lines: int, last: str) -> None:
+    head, scratch = _head_path(path), _head_path(path).with_suffix(".head.tmp")
+    descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as out:
+        out.write(json.dumps({"lines": lines, "last": last}, sort_keys=True).encode("utf-8") + b"\n")
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(scratch, head)
+
+
 def _chain(path: Path) -> Iterator[tuple[str, dict]]:
-    """Each entry with the hash of its line, checking the chain as it goes."""
-    prev = GENESIS
+    """Each entry with the hash of its line, checking the chain as it goes and, at the end, against
+    the head, which pins the count and the last line so that an edited or removed last line shows."""
+    prev, number = GENESIS, 0
     try:
         ledger = open(path, "rb")
     except FileNotFoundError:
-        return
-    with ledger:
-        for number, line in enumerate(ledger, start=1):
-            try:
-                record = json.loads(line.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError):
-                raise LedgerFault(path, number, "is not a JSON line") from None
-            if not (isinstance(record, dict) and set(record) == {"prev", "entry"} and isinstance(record["entry"], dict)):
-                raise LedgerFault(path, number, "is not a ledger entry")
-            if record["prev"] != prev or line != _line(record["prev"], record["entry"]):
-                raise LedgerFault(path, number, "does not follow the line before it")
-            prev = _digest(line)
-            yield prev, record["entry"]
+        ledger = None
+    if ledger is not None:
+        with ledger:
+            for number, line in enumerate(ledger, start=1):
+                try:
+                    record = json.loads(line.decode("utf-8"))
+                    expected = _line(record["prev"], record["entry"]) if isinstance(record, dict) and set(record) == {"prev", "entry"} and isinstance(record["entry"], dict) else None
+                except (UnicodeError, ValueError, TypeError):
+                    raise LedgerFault(path, number, "is not a JSON line that can be written back") from None
+                if expected is None:
+                    raise LedgerFault(path, number, "is not a ledger entry")
+                if record["prev"] != prev or line != expected:
+                    raise LedgerFault(path, number, "does not follow the line before it")
+                prev = _digest(line)
+                yield prev, record["entry"]
+    lines, last = _read_head(path)
+    if (lines, last) != (number, prev):
+        raise LedgerFault(path, max(lines, number), f"does not match the head ({lines} lines recorded, {number} found, or the last line differs)")
 
 
 def verify(path: Path) -> int:
@@ -71,45 +107,64 @@ def entries(path: Path) -> Iterator[dict]:
 
 def append(path: Path, batch: Iterable[dict], *, key=None) -> tuple[int, int]:
     """Append entries under an exclusive lock. With `key`, an entry whose key is stored with the same
-    entry adds nothing, and one stored with a different entry stops the whole batch before any write.
+    entry adds nothing, and one stored with a different entry stops the whole batch. Every line is
+    encoded before anything is written, and written with one call, so a failure writes nothing.
     Returns (added, already present)."""
     batch = list(batch)
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(descriptor, "r+b") as ledger:
-        fcntl.flock(ledger, fcntl.LOCK_EX)
-        try:
-            prev, stored = GENESIS, {}
-            for prev, entry in _chain(path):
-                if key is not None:
-                    stored[key(entry)] = entry
-            new, present = [], 0
-            for entry in batch:
-                if key is None:
-                    new.append(entry)
-                    continue
-                identity = key(entry)
-                if identity in stored:
-                    if stored[identity] != entry:
-                        raise RewrittenWords(f"{path.name}: {identity!r} is stored with a different entry; stored entries are never rewritten")
-                    present += 1
-                    continue
-                stored[identity] = entry
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        prev, count, stored = GENESIS, 0, {}
+        for prev, entry in _chain(path):
+            count += 1
+            if key is not None:
+                stored[key(entry)] = entry
+        new, present = [], 0
+        for entry in batch:
+            if key is None:
                 new.append(entry)
-            for entry in new:
-                line = _line(prev, entry)
-                ledger.write(line)
-                prev = _digest(line)
-            ledger.flush()
-            os.fsync(ledger.fileno())
-        finally:
-            fcntl.flock(ledger, fcntl.LOCK_UN)
+                continue
+            identity = key(entry)
+            if identity in stored:
+                if stored[identity] != entry:
+                    raise RewrittenWords(f"{path.name}: {identity!r} is stored with a different entry; stored entries are never rewritten")
+                present += 1
+                continue
+            stored[identity] = entry
+            new.append(entry)
+        lines = []
+        for entry in new:
+            line = _line(prev, entry)
+            lines.append(line)
+            prev = _digest(line)
+        data = b"".join(lines)
+        while data:
+            data = data[os.write(descriptor, data):]
+        os.fsync(descriptor)
+        if lines or not _head_path(path).exists():
+            _write_head(path, count + len(lines), prev)
+    finally:
+        os.close(descriptor)  # closing releases the lock, after everything is on disk
     return len(new), present
 
 
+@functools.cache
+def _form_controls() -> frozenset:
+    """(agent, control) pairs whose one record answers several questions, from the criteria files."""
+    pairs = set()
+    for source in (resources.files("symphron") / "criteria").iterdir():
+        if source.name.endswith(".toml"):
+            criteria = tomllib.loads(source.read_text(encoding="utf-8"))
+            pairs.update((criteria["agent"], c["tool"]) for c in criteria.get("control", []) if c.get("shape") == "form")
+    return frozenset(pairs)
+
+
 def word_key(entry: dict) -> tuple:
-    """What identifies a message: the identity the extraction refuses to return twice, with its agent."""
-    return ("words", entry["agent"], entry["session"], entry["message_id"], entry["timestamp"], entry.get("question"))
+    """What identifies a message: its agent, session, record id and time; for an answer of a form,
+    which answers several questions in one record, its question as well."""
+    question = entry.get("question") if (entry["agent"], entry.get("control")) in _form_controls() else None
+    return ("words", entry["agent"], entry["session"], entry["message_id"], entry["timestamp"], question)
 
 
 def store_words(path: Path, messages: Iterable[Message]) -> tuple[int, int]:
