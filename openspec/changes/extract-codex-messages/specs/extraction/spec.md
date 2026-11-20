@@ -50,7 +50,7 @@ The extraction SHALL take the thread and its source from the first session heade
 
 ### Requirement: A forked thread's log is read as its own thread
 
-The extraction SHALL treat a log whose first header names a fork parent as a fork, SHALL accept one second session header only when it is that parent, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message it returns from such a log that the log is a forked thread's and the record is not marked as copied. A record marked as copied in a log that names no parent, and a message that is not marked and sits before a copied record, SHALL stop the run, because whose they are cannot be told.
+The extraction SHALL treat a log whose first header names a fork parent as a fork, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message it returns from such a log that the log is a forked thread's and the record is not marked as copied.
 
 #### Scenario: A fork
 
@@ -62,6 +62,15 @@ The extraction SHALL treat a log whose first header names a fork parent as a for
 - **WHEN** a log's first header names a parent and the log holds a copied message and a new one, with no second header
 - **THEN** only the new message is returned, with the same statement in its evidence
 
+### Requirement: A record whose thread cannot be told stops the run
+
+The extraction SHALL accept one second session header only when it is the parent the first header names, and SHALL stop on any other second header, on a record marked as copied in a log that names no parent, and on a message that is not marked and sits before a copied record.
+
+#### Scenario: A second header that is not the parent
+
+- **WHEN** a log holds a second session header that the first header does not name as its fork parent
+- **THEN** extraction stops with an error
+
 #### Scenario: An unmarked message among copied history
 
 - **WHEN** a message that is not marked as copied comes before a record that is
@@ -70,11 +79,6 @@ The extraction SHALL treat a log whose first header names a fork parent as a for
 #### Scenario: A copy in a log that names no parent
 
 - **WHEN** a record is marked as copied and the log's first header names no fork parent
-- **THEN** extraction stops with an error
-
-#### Scenario: A second header that is not the parent
-
-- **WHEN** a log holds a second session header that the first header does not name as its fork parent
 - **THEN** extraction stops with an error
 
 ### Requirement: A Codex user message is read from two records that agree
