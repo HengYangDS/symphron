@@ -1,20 +1,24 @@
 # What a Codex session log states about who sent a message.
 # Checked against logs written by the client versions listed here.
 agent = "codex"
-checked_versions = ["0.169.0", "0.169.1", "0.170.0"]
+checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0"]
 
-# `turn_attribution.turn_trigger` values that mean the person's input box started the turn.
-# The client that starts a turn declares this label; it is not proof against a client that lies.
-own_turn_triggers = ["composer"]
+# No field of a Codex log shows that the person sent a message, so no message is recorded as the
+# person's own words: each is origin pending, and what the log does state is kept as clues.
+# `turn_attribution.turn_trigger` is a free label that the client starting a turn declares; a message
+# accepted while a turn runs keeps that turn's label, and a sub-agent's turn inherits its parent's.
 
 # `content_item_kinds` of a user-role message the client hands to the model: this value marks text sent
 # as the user's; every other value is content the client injected (instructions, environment, goals).
 user_text_kinds = ["user.text"]
 
-# `session_meta.source` -> kind of thread. A table value there is a sub-agent thread, left out whole.
-[thread_source]
-vscode = "interactive"
-cli = "interactive"
-exec = "scripted"
-appServer = "scripted"
-unknown = "scripted"
+# Plain `session_meta.source` values. The value is named in the evidence as a clue.
+thread_sources = ["vscode", "cli", "exec", "mcp", "unknown"]
+
+# Key of a record's `metadata` that marks the record as copied from the thread this one was forked from.
+copied_record_flag = "inherited_user_message"
+
+# Tagged `session_meta.source` values (a table with one key), by what becomes of the thread's messages.
+[tagged_thread_source]
+left_out = ["subagent", "internal"]
+named = ["custom"]
