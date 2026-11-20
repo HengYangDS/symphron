@@ -157,15 +157,28 @@ def _joined_text(parts) -> str:
     return "".join(part.get("text") or "" for part in parts or [] if isinstance(part, dict))
 
 
+def _codex_thread_source(source, criteria: dict) -> tuple[str, bool]:
+    """The name of a thread's source, and whether the thread's messages are left out whole."""
+    tagged = criteria["tagged_thread_source"]
+    if isinstance(source, str) and source in criteria["thread_sources"]:
+        return source, False
+    names = sorted(source) if isinstance(source, dict) else source
+    if isinstance(source, dict) and len(names) == 1 and names[0] in tagged["left_out"]:
+        return names[0], True
+    if isinstance(source, dict) and len(names) == 1 and names[0] in tagged["named"]:
+        return names[0], False
+    raise UnknownFormat(f"thread source {names!r} is not in the criteria for {criteria['agent']}")
+
+
 def extract_codex(path: Path) -> Extraction:
-    """A user message is read from two records that must agree: the message the client handed to the
-    model, marked as the user's text, and the item reported when it completed. A message with no
-    completed item (its turn was cut short) is still returned."""
+    """No record of a Codex log shows who sent a message, so every message is returned as origin
+    pending with what the log states as clues. A message is read from two records that must agree:
+    the one the client handed to the model, marked as the user's text, and the item reported when it
+    completed. A message with no completed item (its turn was cut short) is still returned."""
     criteria = _criteria("codex")
-    own_triggers = set(criteria["own_turn_triggers"])
     user_text = [[kind] for kind in criteria["user_text_kinds"]]
     result = Extraction()
-    thread, kind, source_name = "", None, None
+    thread, source_name, left_out = None, None, False
     triggers: dict[str, str] = {}  # turn id -> the trigger its client declared
     stated: dict[str, list[dict]] = {}  # turn id -> messages handed to the model as the user's text
     completed: dict[str, list[dict]] = {}  # turn id -> user messages reported as completed items
@@ -173,48 +186,48 @@ def extract_codex(path: Path) -> Extraction:
     for record in _records(path, result):
         payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
         if record.get("type") == "session_meta":
-            thread, source = payload.get("id", ""), payload.get("source")
-            if isinstance(source, dict):
-                kind = "sub-agent"
-            elif source in criteria["thread_source"]:
-                kind, source_name = criteria["thread_source"][source], source
-            else:
-                raise UnknownFormat(f"thread source {source!r} is not in the criteria for {criteria['agent']}")
+            if thread is None:
+                thread = payload.get("id", "")
+                source_name, left_out = _codex_thread_source(payload.get("source"), criteria)
+            elif not left_out:  # a sub-agent's log repeats the header of the thread its history was copied from
+                raise UnknownFormat(f"second session header in the log of a {source_name} thread")
         elif payload.get("type") == "task_started":
-            triggers[payload.get("turn_id")] = (payload.get("turn_attribution") or {}).get("turn_trigger")
+            turn, trigger = payload.get("turn_id"), (payload.get("turn_attribution") or {}).get("turn_trigger")
+            if triggers.setdefault(turn, trigger) != trigger:
+                raise UnknownFormat(f"turn {turn} starts twice with different triggers")
         elif record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
             passed = payload.get("internal_chat_message_metadata_passthrough") or {}
-            if passed.get("content_item_kinds") in user_text:
-                found = {"id": payload.get("id", ""), "text": _joined_text(payload.get("content")), "timestamp": record.get("timestamp", "")}
-                stated.setdefault(passed.get("turn_id"), []).append(found)
-        elif payload.get("type") == "item_completed" and (payload.get("item") or {}).get("type") == "UserMessage":
+            if passed.get("content_item_kinds") not in user_text:
+                continue
+            if left_out or (record.get("metadata") or {}).get(criteria["copied_record_flag"]):
+                result.counts["other"] += 1
+                continue
+            found = {"id": payload.get("id", ""), "text": _joined_text(payload.get("content")), "timestamp": record.get("timestamp", "")}
+            stated.setdefault(passed.get("turn_id"), []).append(found)
+        elif payload.get("type") == "item_completed" and (payload.get("item") or {}).get("type") == "UserMessage" and not left_out:
             item = payload["item"]
             found = {"id": item.get("id", ""), "text": _joined_text(item.get("content")), "timestamp": record.get("timestamp", "")}
             completed.setdefault(payload.get("turn_id"), []).append(found)
 
+    if thread is None and (stated or completed):
+        raise UnknownFormat("no session header before the messages of this log")
     for turn in dict.fromkeys([*stated, *completed]):
         given, done = stated.get(turn, []), completed.get(turn, [])
         if done and len(done) != len(given):
             ids = ", ".join(m["id"] for m in done)
             raise UnknownFormat(f"turn {turn}: {len(done)} completed user message(s) ({ids}) against {len(given)} marked as user text")
         for position, message in enumerate(given):
-            if kind == "sub-agent":
-                result.counts["other"] += 1
-                continue
             final = done[position] if done else None
             if final and final["text"] != message["text"]:
                 raise UnknownFormat(f"turn {turn}: completed user message {final['id']} differs from the text handed to the model")
             trigger = triggers.get(turn)
-            if kind == "interactive" and trigger in own_triggers:
-                source, evidence = "own", f"turn_trigger={trigger} (declared by the client)"
-            else:
-                source, evidence = "pending", f"turn_trigger={trigger}" if trigger else "no turn trigger stated"
-                if kind == "scripted":
-                    evidence += f"; thread source={source_name}"
+            clues = [f"turn_trigger={trigger}" if trigger else "no turn trigger stated", f"thread source={source_name}"]
+            if position:
+                clues.append("not the first message of its turn")
             if final is None:
-                evidence += "; no completed item for this message"
+                clues.append("no completed item for this message")
             kept = final or message
-            _keep(result, criteria["agent"], thread, kept["id"], kept["timestamp"], source, kept["text"], evidence)
+            _keep(result, criteria["agent"], thread, kept["id"], kept["timestamp"], "pending", kept["text"], "; ".join(clues))
     return result
 
 
