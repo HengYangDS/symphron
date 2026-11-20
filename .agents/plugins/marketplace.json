@@ -1,11 +1,11 @@
 {
-  "name": "entent-local",
+  "name": "symphron-local",
   "interface": {
-    "displayName": "Entent (local checkout)"
+    "displayName": "Symphron (local checkout)"
   },
   "plugins": [
     {
-      "name": "entent",
+      "name": "symphron",
       "source": {
         "source": "local",
         "path": "./adapters/codex"

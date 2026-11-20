@@ -18,7 +18,7 @@ class CodexDeliveryHook(unittest.TestCase):
             input=json.dumps(payload),
             capture_output=True,
             text=True,
-            env={"ENTENT_HOME": str(data_dir), "PATH": os.environ["PATH"]},
+            env={"SYMPHRON_HOME": str(data_dir), "PATH": os.environ["PATH"]},
             timeout=20,
         )
 
@@ -30,7 +30,7 @@ class CodexDeliveryHook(unittest.TestCase):
             done = self.run_hook(payload, data)
 
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertEqual(done.stdout.strip(), "entent delivery check: SessionStart (compact) reached this session.")
+            self.assertEqual(done.stdout.strip(), "symphron delivery check: SessionStart (compact) reached this session.")
             logged = [json.loads(line) for line in Path(data, "deliveries.jsonl").read_text().splitlines()]
             self.assertEqual(len(logged), 1)
             self.assertEqual((logged[0]["event"], logged[0]["source"], logged[0]["session"]), ("SessionStart", "compact", "s-1"))
@@ -54,7 +54,7 @@ class CodexDeliveryHook(unittest.TestCase):
         with tempfile.TemporaryDirectory() as data:
             done = subprocess.run(
                 [sys.executable, "-I", str(HOOK)], input="not json", capture_output=True, text=True,
-                env={"ENTENT_HOME": data, "PATH": os.environ["PATH"]}, timeout=20,
+                env={"SYMPHRON_HOME": data, "PATH": os.environ["PATH"]}, timeout=20,
             )
 
             self.assertEqual((done.returncode, done.stdout), (0, ""))

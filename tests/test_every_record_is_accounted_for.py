@@ -12,7 +12,7 @@ import test_extract_claude_code as claude_code
 import test_extract_codex as codex
 import test_extract_hermes as hermes
 
-from entent.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
+from symphron.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
 
 ROUNDS = 400
 JUNK = [None, "", "x", 0, 1, 1e300, -1e18, [], {}, [None], {"type": "text", "text": "junk"}, codex.PARENT, "user.goal", "t-1", "m-2", "i-2", "u-1", "\u2028"]

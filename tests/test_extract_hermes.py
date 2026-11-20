@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from entent.extract import UnknownFormat, extract_hermes
+from symphron.extract import UnknownFormat, extract_hermes
 
 SESSION = "sess-invented-1"
 MESSAGE_COLUMNS = "session_id, role, content, api_content, display_kind, _compressed_summary, observed, active, compacted, message_uid, timestamp"

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from entent.extract import UnknownFormat, extract_codex
+from symphron.extract import UnknownFormat, extract_codex
 
 THREAD = "0aaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
 PARENT = "0bbbbbbb-cccc-7ddd-8eee-ffffffffffff"
