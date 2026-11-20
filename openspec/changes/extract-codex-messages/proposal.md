@@ -7,6 +7,7 @@ A Codex session log has no field on a message that says who sent it: a message t
 - Add extraction of a Codex session log into messages, each returned as origin pending, in the order the client handed them to the model, with the declared trigger of its turn and the source of its thread as clues. No Codex message is recorded as the person's own words, and no thread is left out for its source.
 - A thread is identified by the first header of its log. A record copied from the thread this one was forked from is left out. Every user-role record that is not returned is counted under its reason.
 - A record the criteria cannot place stops the run: an unknown thread source or content kind, a record before the header, a second header that is not the fork parent, a completed item that is not this thread's.
+- For all three agents: every user-role record is returned, counted as left out under a reason, or stops the run; no message is returned twice; a session file is read one record per line feed. The rule is tested on seeded mutations of invented records.
 
 ## Capabilities
 

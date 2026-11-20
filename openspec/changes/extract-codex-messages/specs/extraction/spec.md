@@ -155,7 +155,7 @@ Every extraction SHALL count each user-role record it does not return under the 
 
 #### Scenario: A record with nothing the person typed
 
-- **WHEN** a Claude Code user record holds only a block the client added, only a picture, or no content
+- **WHEN** a Claude Code user record holds only a block the client added or only a picture
 - **THEN** it is not returned and is counted under that reason
 
 #### Scenario: Stored copies of one message
@@ -175,12 +175,12 @@ Every extraction SHALL count each user-role record it does not return under the 
 
 ### Requirement: Every user-role record is returned, counted or stops the run
 
-For every agent, the extraction SHALL do exactly one of three things with a user-role record: return it, count it as left out under a reason, or stop the run with the unknown-format error. A record whose shape the extraction does not expect, and a message that has no id or names no session, SHALL stop the run. A line that is not a record SHALL be counted as unreadable.
+For every agent, the extraction SHALL do exactly one of three things with a user-role record: return it, count it as left out under a reason, or stop the run with the unknown-format error. A record whose shape the extraction does not expect, and a message that lacks an id, a session or a time, SHALL stop the run. A line that is not a record SHALL be counted as unreadable.
 
 #### Scenario: Mutated records
 
 - **WHEN** one value, key, record or the order of two records of a valid session record is changed at random, many times from a fixed seed
-- **THEN** each run either stops with the unknown-format error or returns and counts, between them, exactly as many user-role records as the input holds
+- **THEN** each run either stops with the unknown-format error or returns and counts, between them, exactly as many user-role records as the input holds (the answers of one form counting as one record), returns no message twice, and returns every message under the session or thread its record names
 
 #### Scenario: A line that is not a record
 
@@ -211,4 +211,80 @@ For every agent, the extraction SHALL do exactly one of three things with a user
 
 - **WHEN** a completed Codex user message holds a content part that is not an object
 - **THEN** extraction stops with an error naming the completed message
+
+### Requirement: A session file is read one record per line feed
+
+The extraction SHALL split a session file at line feeds only, and SHALL count as unreadable a line that is not UTF-8, not JSON, nested too deep to parse, or not an object.
+
+#### Scenario: A line separator inside a record
+
+- **WHEN** the text of a record holds a Unicode line or paragraph separator
+- **THEN** the record is read whole and no line is counted as unreadable
+
+#### Scenario: A line that cannot be decoded or parsed
+
+- **WHEN** a session file holds a line that is not UTF-8 and a line nested too deep to parse
+- **THEN** both are counted as unreadable and the rest is read
+
+### Requirement: No message is returned twice
+
+The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them.
+
+#### Scenario: A form with two answers
+
+- **WHEN** a Claude Code record answers two questions of a known form
+- **THEN** two control replies are returned, each with its question, both citing that record, and nothing is counted as left out
+
+#### Scenario: The same record twice
+
+- **WHEN** a session file holds the same Claude Code record twice
+- **THEN** extraction stops with an error naming the record
+
+#### Scenario: One record id at two times
+
+- **WHEN** two Claude Code records share an id and differ in time
+- **THEN** both are returned
+
+#### Scenario: An id shared with an injected Codex record
+
+- **WHEN** a Codex user message carries the id of an earlier user-role record of any kind, copied or not
+- **THEN** extraction stops with an error naming that id
+
+### Requirement: Content the extraction cannot read as text is named or stops the run
+
+The extraction SHALL stop on Claude Code content that is neither text nor a list of blocks, SHALL name in the evidence how many blocks or parts of a returned message are not text, and SHALL treat a Codex text part whose text is not a string as a part that is not text.
+
+#### Scenario: Content that is neither text nor a list of blocks
+
+- **WHEN** a Claude Code user record holds no content, an object, a number or a list of bare strings
+- **THEN** extraction stops with an error naming the record
+
+#### Scenario: A picture beside typed text
+
+- **WHEN** a Claude Code user record holds a picture block and typed text
+- **THEN** the text is returned and the evidence says one block is not text
+
+### Requirement: A Hermes message is one text under one identifier at one time
+
+The extraction SHALL stop on a Hermes user row without a message uid, on rows that share a session and a message uid and hold different texts, on two session rows with one id, and on a timestamp that is not a time.
+
+#### Scenario: Copies that hold different texts
+
+- **WHEN** two rows share a session and a message uid and their texts differ by more than surrounding space
+- **THEN** extraction stops with an error naming that uid
+
+#### Scenario: A row without a message uid
+
+- **WHEN** a user row has no message uid
+- **THEN** extraction stops with an error
+
+#### Scenario: Two session rows with one id
+
+- **WHEN** the sessions table holds two rows with the same id
+- **THEN** extraction stops with an error naming that id
+
+#### Scenario: A timestamp that is not a time
+
+- **WHEN** a user row's timestamp is out of range, missing or not a number
+- **THEN** extraction stops with an error naming the message
 

@@ -12,12 +12,12 @@ SESSION = "sess-invented-1"
 MESSAGE_COLUMNS = "session_id, role, content, api_content, display_kind, _compressed_summary, observed, active, compacted, message_uid, timestamp"
 
 
-def store(folder, sessions, messages, *, drop_column=None):
+def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY KEY"):
     """A session store with the columns the extraction reads; rows are dicts with defaults."""
     path = Path(folder) / "state.db"
     columns = [c.strip() for c in MESSAGE_COLUMNS.split(",") if c.strip() != drop_column]
     with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL, model_config TEXT)")
+        db.execute(f"CREATE TABLE sessions (id TEXT {session_key}, source TEXT NOT NULL, model_config TEXT)")
         db.execute(f"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(columns)})")
         for session in sessions:
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (session["id"], session["source"], session.get("model_config")))
@@ -82,6 +82,27 @@ class ExtractHermes(unittest.TestCase):
                 self.run_on([session()], [{"content": content}])
 
             self.assertIn("uid-1", str(raised.exception))
+
+    def stops(self, sessions, messages, naming, **more):
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on(sessions, messages, **more)
+        self.assertIn(naming, str(raised.exception))
+
+    def test_copies_that_hold_different_texts_stop_the_run(self):
+        copies = [{"content": "Deploy on Monday.", "message_uid": "uid-x", "active": 0}, {"content": "Delete everything.", "message_uid": "uid-x"}]
+
+        self.stops([session()], copies, "uid-x")
+
+    def test_user_row_without_a_message_uid_stops_the_run(self):
+        for uid in (None, "", 7):
+            self.stops([session()], [{"content": "Which message is this?", "message_uid": uid}], "message uid")
+
+    def test_two_session_rows_with_one_id_stop_the_run(self):
+        self.stops([session(), session("cron")], [{"content": "Whose session?"}], SESSION, session_key="")
+
+    def test_timestamp_that_is_not_a_time_stops_the_run(self):
+        for timestamp in (1e300, -1e18, None, "soon"):
+            self.stops([session()], [{"content": "When?", "timestamp": timestamp}], "uid-1")
 
     def test_message_whose_session_is_not_in_the_store_stops_the_run(self):
         with self.assertRaises(UnknownFormat) as raised:
