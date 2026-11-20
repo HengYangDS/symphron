@@ -19,16 +19,29 @@ def turn(trigger, turn_id="t-1"):
     return {"timestamp": "2031-01-02T03:04:01.000Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": turn_id, "turn_attribution": attribution}}
 
 
-def said(text, item_id, turn_id="t-1"):
+def stated(text, message_id, turn_id="t-1", kinds=("user.text",)):
+    """The message as the client hands it to the model, with the kind the client states for it."""
+    passthrough = {"turn_id": turn_id, "content_item_kinds": list(kinds)}
+    payload = {"type": "message", "id": message_id, "role": "user", "content": [{"type": "input_text", "text": text}], "internal_chat_message_metadata_passthrough": passthrough}
+    return {"timestamp": "2031-01-02T03:04:02.000Z", "type": "response_item", "payload": payload}
+
+
+def completed(text, item_id, turn_id="t-1"):
     item = {"type": "UserMessage", "id": item_id, "content": [{"type": "text", "text": text}]}
     return {"timestamp": "2031-01-02T03:04:02.000Z", "type": "event_msg", "payload": {"type": "item_completed", "thread_id": THREAD, "turn_id": turn_id, "item": item}}
+
+
+def said(text, item_id, turn_id="t-1"):
+    """A user message of a turn that completed: stated to the model, then reported as a completed item."""
+    return [stated(text, "m-" + item_id, turn_id), completed(text, item_id, turn_id)]
 
 
 class ExtractCodex(unittest.TestCase):
     def run_on(self, records):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "rollout.jsonl"
-            path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n", encoding="utf-8")
+            flat = [r for group in records for r in (group if isinstance(group, list) else [group])]
+            path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in flat) + "\n", encoding="utf-8")
             return extract_codex(path)
 
     def test_message_of_a_turn_the_input_box_started_is_own_words_with_that_evidence(self):
@@ -89,6 +102,43 @@ class ExtractCodex(unittest.TestCase):
             self.run_on([meta("hovercraft"), turn("composer"), said("Hello.", "i-9")])
 
         self.assertIn("hovercraft", str(raised.exception))
+
+    def test_message_with_no_completed_item_is_still_returned(self):
+        result = self.run_on([meta(), turn("composer"), stated("Ship it on Friday.", "m-11")])
+
+        self.assertEqual(
+            [(m.source, m.text, m.message_id, m.evidence) for m in result.messages],
+            [("own", "Ship it on Friday.", "m-11", "turn_trigger=composer (declared by the client); no completed item for this message")],
+        )
+
+    def test_completed_message_whose_text_differs_from_what_the_model_was_given_stops_the_run(self):
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([meta(), turn("composer"), stated("Delete the old logs.", "m-18"), completed("Delete the logs.", "i-18")])
+
+        self.assertIn("i-18", str(raised.exception))
+
+    def test_content_the_client_marks_as_injected_is_not_a_message(self):
+        injected = stated("<environment_context>cwd</environment_context>", "m-12", kinds=("environments.environment_context",))
+        result = self.run_on([meta(), turn("composer"), injected, said("The real one.", "i-13")])
+
+        self.assertEqual([(m.source, m.text) for m in result.messages], [("own", "The real one.")])
+
+    def test_completed_message_the_client_never_marked_as_user_text_stops_the_run(self):
+        injected = stated("Looks like a prompt.", "m-14", kinds=("goal.internal_context",))
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([meta(), turn("composer"), injected, completed("Looks like a prompt.", "i-14")])
+
+        self.assertIn("i-14", str(raised.exception))
+
+    def test_turn_whose_two_counts_of_user_messages_differ_stops_the_run(self):
+        with self.assertRaises(UnknownFormat):
+            self.run_on([meta(), turn("composer"), stated("One.", "m-15"), stated("Two.", "m-16"), completed("One.", "i-15")])
+
+    def test_unfinished_message_of_a_sub_agent_thread_is_left_out(self):
+        result = self.run_on([meta({"subagent": {"thread_spawn": {"depth": 1}}}), turn("composer"), stated("Summarise.", "m-17")])
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.counts["other"], 1)
 
 
 if __name__ == "__main__":

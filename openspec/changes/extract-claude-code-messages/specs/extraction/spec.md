@@ -65,3 +65,22 @@ The extraction SHALL stop with an error that names the unknown value when a reco
 
 - **WHEN** one line of the record is not valid JSON
 - **THEN** the other messages are returned and the report counts one unreadable line
+
+### Requirement: Two statements of origin must agree
+
+The extraction SHALL compare the prompt source a record states with the origin it states. A message whose origin is a person and whose prompt source marks generated content SHALL be returned as origin pending and counted as a contradiction. A person's origin beside a prompt source the criteria do not list SHALL stop the run.
+
+#### Scenario: A person's origin beside an agreeing prompt source
+
+- **WHEN** a record states a person as its origin and a prompt source the criteria list as agreeing with a person's input
+- **THEN** the message is returned as the person's own words with the origin as its evidence
+
+#### Scenario: A person's origin beside a generated prompt source
+
+- **WHEN** a record states a person as its origin and a prompt source the criteria list as generated
+- **THEN** the message is returned as origin pending, its evidence names both statements, and one contradiction is counted
+
+#### Scenario: A person's origin beside an unknown prompt source
+
+- **WHEN** a record states a person as its origin and a prompt source that is not in the criteria
+- **THEN** extraction stops with an error naming that prompt source

@@ -7,6 +7,7 @@
 - **The label is evidence of the channel, not proof of the person.** It separates honest channels from each other. The recorded evidence therefore says "declared by the client", so that a reader of the record knows what the claim rests on.
 - **Only listed triggers make own words; everything else is pending.** An unlisted or missing trigger is not an error, because pending is the safe class; an unknown thread source is an error, because it decides whether the whole thread is interactive.
 - **Scripted threads are pending, not left out.** Their prompts may be the person's own; the person decides, and the list shows the thread source as a clue.
+- **A message is read from the record handed to the model, checked against the completed item.** A turn that is aborted after the message was sent writes no completed item, so reading completed items alone loses the message (6 of 144 in the logs of 2026-11-16 to 11-20). The two records are redundant statements of one fact; they are compared, and a difference is an unknown format, not something to resolve by preferring one.
 
 ## Risks / Trade-offs
 

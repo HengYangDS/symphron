@@ -33,3 +33,27 @@ The extraction SHALL record a message of a Codex session log as the person's own
 
 - **WHEN** a session log states a thread source that is not in the criteria
 - **THEN** extraction stops with an error naming that source
+
+### Requirement: A Codex user message is read from two records that agree
+
+The extraction SHALL take a user message from the message the client handed to the model and marked as the user's text. When the turn also reports completed user messages, their number and their text SHALL equal those marked as the user's text; a difference SHALL stop the run.
+
+#### Scenario: A message with no completed item
+
+- **WHEN** a message marked as the user's text has no completed item in its turn
+- **THEN** it is returned, sorted by the trigger of its turn, and its evidence says no completed item was recorded
+
+#### Scenario: Content the client injected
+
+- **WHEN** a user-role message is marked with a kind other than the user's text
+- **THEN** it is not returned
+
+#### Scenario: A completed message never marked as the user's text
+
+- **WHEN** a turn reports a completed user message and marks no message of that turn as the user's text
+- **THEN** extraction stops with an error naming the completed message
+
+#### Scenario: Texts that differ
+
+- **WHEN** a completed user message carries a text other than the one handed to the model
+- **THEN** extraction stops with an error naming the completed message

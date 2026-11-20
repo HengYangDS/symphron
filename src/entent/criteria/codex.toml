@@ -1,11 +1,15 @@
 # What a Codex session log states about who sent a message.
 # Checked against logs written by the client versions listed here.
 agent = "codex"
-checked_versions = ["0.170.0"]
+checked_versions = ["0.169.0", "0.169.1", "0.170.0"]
 
 # `turn_attribution.turn_trigger` values that mean the person's input box started the turn.
 # The client that starts a turn declares this label; it is not proof against a client that lies.
 own_turn_triggers = ["composer"]
+
+# `content_item_kinds` of a user-role message the client hands to the model: this value marks text sent
+# as the user's; every other value is content the client injected (instructions, environment, goals).
+user_text_kinds = ["user.text"]
 
 # `session_meta.source` -> kind of thread. A table value there is a sub-agent thread, left out whole.
 [thread_source]
