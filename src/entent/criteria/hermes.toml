@@ -1,0 +1,20 @@
+# What a Hermes session store states about a message.
+# Checked against a store written by the client versions listed here.
+agent = "hermes"
+checked_versions = ["0.23.2"]
+
+# Columns the extraction reads; a store without one of them is an unknown format.
+message_columns = ["session_id", "role", "content", "display_kind", "_compressed_summary", "observed", "active", "compacted", "message_uid", "timestamp"]
+session_columns = ["id", "source", "model_config"]
+
+# `messages.content` holding structured parts starts with this marker, followed by JSON.
+content_json_prefix = "\u0000json:"
+
+# `messages.display_kind` values on rows the client produced itself.
+generated_display_kinds = ["model_switch", "hidden", "process_complete", "skill_invocation", "auto_continue", "async_delegation_complete"]
+
+# Key in `sessions.model_config` that marks a session delegated from another one.
+delegate_marker = "_delegate_from"
+
+# `sessions.source` values. None of them is evidence of who typed; the value is shown as a clue.
+session_sources = ["desktop", "cli", "tui", "oneshot", "cron", "tool", "kanban", "local"]
