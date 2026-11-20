@@ -183,6 +183,23 @@ class ExtractClaudeCode(unittest.TestCase):
         self.assertEqual([m.text for m in result.messages], ["Keep going."])
         self.assertEqual(result.unreadable_lines, 1)
 
+    def test_prompt_source_that_agrees_with_a_human_origin_leaves_the_message_own(self):
+        result = self.run_on([user("Typed in a terminal.", "u-40", origin={"kind": "human"}, promptSource="typed")])
+
+        self.assertEqual([(m.source, m.evidence) for m in result.messages], [("own", "origin.kind=human")])
+
+    def test_human_origin_beside_a_generated_prompt_source_is_pending_and_counted(self):
+        result = self.run_on([user("Says human, says system.", "u-41", origin={"kind": "human"}, promptSource="system")])
+
+        self.assertEqual([(m.source, m.evidence) for m in result.messages], [("pending", "origin.kind=human contradicts promptSource=system")])
+        self.assertEqual(result.counts["contradictions"], 1)
+
+    def test_prompt_source_the_criteria_do_not_know_beside_a_human_origin_stops_the_run(self):
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([user("From a new surface.", "u-42", origin={"kind": "human"}, promptSource="telepathy")])
+
+        self.assertIn("telepathy", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

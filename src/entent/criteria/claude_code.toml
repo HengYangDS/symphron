@@ -17,6 +17,13 @@ other_prefixes = ["<bash-input>", "<command-name>", "<local-command-stdout>", "<
 queued_attachment = "queued_command"
 
 # `origin.kind` -> class of the message.
+# `promptSource` beside `origin.kind = "human"`. The first list agrees with a person's input; the second
+# is what the client writes on content it produced itself, so it contradicts a human origin.
+# Any other value beside a human origin stops the run.
+[prompt_source]
+agrees_with_human = ["typed", "sdk"]
+contradicts_human = ["system"]
+
 [origin]
 human = "own"
 peer = "relayed"
