@@ -3,3 +3,12 @@
 # The marker must capture `entry` and `version`.
 marker = '\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]'
 restatement_phrases = ["我这样理解", "I read this as"]
+
+# Words are redacted before they are stored. The scanner is gitleaks, run on each text through its
+# `stdin` mode; a found secret is replaced by `mark`, with `{rule}` the scanner's rule id. If the scanner
+# is missing, too old or fails, nothing is stored.
+[redaction]
+scanner = "gitleaks"
+minimum_version = "8.0.0"
+deadline_seconds = 60
+mark = "[已遮:{rule}]"

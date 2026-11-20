@@ -10,6 +10,9 @@ import functools
 import hashlib
 import json
 import os
+import re
+import shutil
+import subprocess
 import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
@@ -31,6 +34,10 @@ class LedgerFault(Exception):
 
 class RewrittenWords(Exception):
     """An entry comes back under a stored key with a different text."""
+
+
+class RedactionUnavailable(Exception):
+    """The secret scanner cannot run, so words are not stored."""
 
 
 def _line(prev: str, entry: dict) -> bytes:
@@ -167,11 +174,60 @@ def word_key(entry: dict) -> tuple:
     return ("words", entry["agent"], entry["session"], entry["message_id"], entry["timestamp"], question)
 
 
+def _redaction() -> dict:
+    return tomllib.loads((resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8"))["redaction"]
+
+
+def _scanner() -> str | None:
+    return shutil.which(_redaction()["scanner"])
+
+
+def _redact(texts: list[str]) -> list[tuple[str, int]]:
+    """Each text with every secret the scanner finds replaced by a mark naming its rule, and the number
+    of places replaced. One scanner run per text; a scanner that cannot run raises RedactionUnavailable."""
+    rules, scanner = _redaction(), _scanner()
+    if scanner is None or not os.access(scanner, os.X_OK):
+        raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
+    try:
+        version = subprocess.run([scanner, "version"], capture_output=True, text=True, timeout=rules["deadline_seconds"], stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
+    found = tuple(int(n) for n in re.findall(r"\d+", version.stdout)[:3])
+    if version.returncode != 0 or found < tuple(int(n) for n in rules["minimum_version"].split(".")):
+        raise RedactionUnavailable(f"{rules['scanner']} {version.stdout.strip()!r} is older than {rules['minimum_version']} or failed")
+    out = []
+    for text in texts:
+        try:
+            run = subprocess.run([scanner, "stdin", "--no-banner", "--no-color", "--log-level", "error", "--redact=0",
+                                  "--report-format", "json", "--report-path", "-", "--exit-code", "0"],
+                                 input=text, capture_output=True, text=True, timeout=rules["deadline_seconds"])
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
+        if run.returncode != 0:
+            raise RedactionUnavailable(f"{rules['scanner']} exited {run.returncode}: {run.stderr.strip()[:200]}")
+        try:
+            findings = json.loads(run.stdout or "[]")
+        except ValueError:
+            raise RedactionUnavailable(f"{rules['scanner']} wrote a report that is not JSON") from None
+        redacted, places = text, 0
+        for secret, rule in sorted({(f["Secret"], f["RuleID"]) for f in findings if f.get("Secret")}, key=lambda pair: -len(pair[0])):
+            count = redacted.count(secret)
+            if count:
+                redacted = redacted.replace(secret, rules["mark"].format(rule=rule))
+                places += count
+        out.append((redacted, places))
+    return out
+
+
 def store_words(path: Path, messages: Iterable[Message]) -> tuple[int, int]:
-    """Store extracted messages once each; a stored message never changes."""
-    batch = []
+    """Store extracted messages once each, with secrets redacted; a stored message never changes."""
+    messages = list(messages)
     for message in messages:
         if hashlib.sha256(message.text.encode("utf-8")).hexdigest() != message.sha256:
             raise ValueError(f"message {message.message_id!r} carries a hash that is not the hash of its text")
-        batch.append({"kind": "words"} | {name: value for name, value in asdict(message).items() if value is not None})
+    batch = []
+    for message, (text, places) in zip(messages, _redact([m.text for m in messages])):
+        fields = {name: value for name, value in asdict(message).items() if value is not None}
+        fields |= {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "redacted": places}
+        batch.append({"kind": "words"} | fields)
     return append(path, batch, key=word_key)

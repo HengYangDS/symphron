@@ -164,5 +164,49 @@ class Words(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
 
+
+# An invented token in the shape of a GitHub personal access token; it grants nothing.
+TOKEN = "ghp_" + "Xy3kQ7mN2pL9vR4tW8zB1cD5fG6hJ0aS2dF4"
+
+
+class Redaction(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = Path(self.folder.name) / "words.jsonl"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_text_with_a_secret(self):
+        store_words(self.path, [message(f"use this token: {TOKEN} for the run")])
+        entry = next(entries(self.path))
+        self.assertNotIn(TOKEN, entry["text"])
+        self.assertTrue(entry["text"].startswith("use this token: ") and entry["text"].endswith(" for the run"))
+        self.assertIn("github-pat", entry["text"])
+        self.assertEqual(entry["redacted"], 1)
+        self.assertEqual(entry["sha256"], hashlib.sha256(entry["text"].encode()).hexdigest())
+
+    def test_a_text_without_a_secret(self):
+        store_words(self.path, [message("keep the old name")])
+        entry = next(entries(self.path))
+        self.assertEqual((entry["text"], entry["redacted"]), ("keep the old name", 0))
+
+    def test_the_same_message_stored_twice_after_redaction(self):
+        batch = [message(f"token {TOKEN}")]
+        self.assertEqual(store_words(self.path, batch), (1, 0))
+        self.assertEqual(store_words(self.path, batch), (0, 1))
+
+    def test_the_scanner_cannot_run(self):
+        from unittest import mock
+
+        from symphron import record
+
+        with mock.patch.object(record, "_scanner", return_value="/nonexistent/gitleaks"):
+            with self.assertRaises(record.RedactionUnavailable):
+                store_words(self.path, [message("keep the old name")])
+        self.assertFalse(self.path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
+
