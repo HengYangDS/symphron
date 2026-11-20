@@ -252,6 +252,55 @@ class ExtractClaudeCode(unittest.TestCase):
             ],
         )
 
+    def test_offer_is_answered_only_by_the_message_that_directly_follows_it(self):
+        offer = assistant_tool_use("mcp__ccd_turn__wrap_up", "t-60", {"recap": "Draft ready.", "ask": "Publish the draft?", "actions": [{"label": "Continue"}]})
+        question = "Which layout?"
+        form = assistant_tool_use("AskUserQuestion", "t-61", {"questions": [{"question": question}]})
+        answered = user([{"type": "tool_result", "tool_use_id": "t-61", "content": "answered"}], "o-1", toolUseResult={"answers": {question: "Landscape"}})
+        between = {
+            "a newer form's answer": [form, answered],
+            "a relayed message": [user("Please rebase.", "o-2", origin={"kind": "peer", "from": "session-harbor"})],
+            "a generated record": [user("<task-notification>done</task-notification>", "o-3", origin={"kind": "task-notification"})],
+            "a message whose origin is not stated": [user("Who sent this?", "o-4")],
+        }
+        for name, records in between.items():
+            with self.subTest(between=name):
+                result = self.run_on([offer, *records, user("Continue", "o-9", origin={"kind": "human"})])
+
+                self.assertEqual([(m.source, m.question) for m in result.messages if m.message_id == "o-9"], [("own", None)])
+
+    def test_result_of_the_offering_tool_itself_does_not_withdraw_the_offer(self):
+        offer = assistant_tool_use("mcp__ccd_turn__wrap_up", "t-62", {"recap": "Draft ready.", "ask": "Publish the draft?", "actions": [{"label": "Continue"}]})
+        result_of_the_call = user([{"type": "tool_result", "tool_use_id": "t-62", "content": "shown"}], "o-5")
+        result = self.run_on([offer, result_of_the_call, user("Continue", "o-6", origin={"kind": "human"})])
+
+        self.assertEqual([(m.source, m.question) for m in result.messages], [("control", "Publish the draft?")])
+
+    def test_user_role_message_in_a_record_type_the_criteria_do_not_know_stops_the_run(self):
+        record = user("Typed here?", "o-7", origin={"kind": "human"}) | {"type": "new_envelope"}
+
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([record])
+
+        self.assertIn("new_envelope", str(raised.exception))
+
+    def test_copy_of_a_request_sent_to_the_model_is_not_a_user_record(self):
+        copy = user("Sent to the model.", "o-8") | {"type": "api-request-blob"}
+        result = self.run_on([copy])
+
+        self.assertEqual((result.messages, dict(result.left_out)), ([], {}))
+
+    def test_line_in_another_encoding_is_counted_as_unreadable(self):
+        good = json.dumps(user("Still here.", "o-10", origin={"kind": "human"})).encode()
+        utf16 = json.dumps(user("In another encoding.", "o-11", origin={"kind": "human"})).encode("utf-16")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.jsonl"
+            path.write_bytes(good + b"\n" + utf16)
+            result = extract_claude_code(path)
+
+        self.assertEqual([m.text for m in result.messages], ["Still here."])
+        self.assertEqual(result.unreadable_lines, 1)
+
     def test_message_sent_while_the_agent_was_working_is_kept_by_its_stated_origin(self):
         def queued(prompt, uuid, origin=None, mode="prompt"):
             attachment = {"type": "queued_command", "prompt": prompt, "commandMode": mode}

@@ -29,6 +29,12 @@ human = "own"
 peer = "relayed"
 task-notification = "other"
 
+# Record types that carry a message with the user's role. `read` are extracted; `copies` repeat
+# what was sent to the model and are not read; a user-role message in any other type stops the run.
+[user_role_records]
+read = ["user"]
+copies = ["api-request-blob"]
+
 # Tools through which the agent asks and the person answers.
 [[control]]
 tool = "AskUserQuestion"

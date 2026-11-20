@@ -199,7 +199,7 @@ For every agent, the extraction SHALL do exactly one of three things with a user
 
 #### Scenario: Structured content that cannot be read
 
-- **WHEN** a Hermes user row holds structured content that is not a list of parts
+- **WHEN** a Hermes user row holds structured content that is not a list of parts, or is nested too deep to parse
 - **THEN** extraction stops with an error naming the message
 
 #### Scenario: A message that repeats a copied one
@@ -214,7 +214,7 @@ For every agent, the extraction SHALL do exactly one of three things with a user
 
 ### Requirement: A session file is read one record per line feed
 
-The extraction SHALL split a session file at line feeds only, and SHALL count as unreadable a line that is not UTF-8, not JSON, nested too deep to parse, or not an object.
+The extraction SHALL split a session file at line feeds only, SHALL read each line as UTF-8, and SHALL count as unreadable a line that is not UTF-8, not JSON, nested too deep to parse, or not an object.
 
 #### Scenario: A line separator inside a record
 
@@ -223,8 +223,8 @@ The extraction SHALL split a session file at line feeds only, and SHALL count as
 
 #### Scenario: A line that cannot be decoded or parsed
 
-- **WHEN** a session file holds a line that is not UTF-8 and a line nested too deep to parse
-- **THEN** both are counted as unreadable and the rest is read
+- **WHEN** a session file holds a line that is not UTF-8, a line in another Unicode encoding and a line nested too deep to parse
+- **THEN** each is counted as unreadable and the rest is read
 
 ### Requirement: No message is returned twice
 
@@ -287,4 +287,28 @@ The extraction SHALL stop on a Hermes user row without a message uid, on rows th
 
 - **WHEN** a user row's timestamp is out of range, missing or not a number
 - **THEN** extraction stops with an error naming the message
+
+### Requirement: A user-role message in a record the criteria do not know stops the run
+
+The extraction SHALL stop when a message with the user's role sits in a record type the criteria list neither as read nor as a copy of what was sent to the model, and when a Hermes store holds a role the criteria do not list.
+
+#### Scenario: A Claude Code record type the criteria do not know
+
+- **WHEN** a record of an unlisted type carries a message with the user's role
+- **THEN** extraction stops with an error naming that type
+
+#### Scenario: A copy of a request sent to the model
+
+- **WHEN** a record of a type listed as a copy carries a message with the user's role
+- **THEN** it is neither returned nor counted
+
+#### Scenario: A Codex envelope the criteria do not know
+
+- **WHEN** a payload with the user's role sits in a record that is not a message handed to the model
+- **THEN** extraction stops with an error naming the record's type
+
+#### Scenario: A Hermes role the criteria do not know
+
+- **WHEN** a store holds a message whose role is not listed
+- **THEN** extraction stops with an error naming that role
 
