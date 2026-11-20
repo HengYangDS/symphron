@@ -37,6 +37,7 @@ class Message:
 class Extraction:
     messages: list[Message] = field(default_factory=list)
     counts: Counter = field(default_factory=Counter)
+    left_out: Counter = field(default_factory=Counter)  # reason -> user-role records not returned
     unreadable_lines: int = 0
 
 
@@ -63,6 +64,12 @@ def _keep(result: Extraction, agent: str, session: str, message_id: str, timesta
     result.counts[source] += 1
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result.messages.append(Message(source, text, digest, agent, session, message_id, timestamp, evidence, **more))
+
+
+def _leave_out(result: Extraction, reason: str) -> None:
+    """Count a user-role record that is not returned, under its reason; `counts["other"]` is their total."""
+    result.left_out[reason] += 1
+    result.counts["other"] += 1
 
 
 def _typed_text(content, reminder: re.Pattern) -> str | None:
@@ -141,7 +148,7 @@ def extract_claude_code(path: Path) -> Extraction:
             source, evidence = "pending", "no origin stated"
 
         if source == "other" or text.lstrip().startswith(prefixes):
-            result.counts["other"] += 1
+            _leave_out(result, evidence if source == "other" else "starts with a prefix the client writes")
         elif source == "relayed":
             keep(record, source, text, evidence, sender=origin.get("from"))
         elif source == "own" and offered and text in offered[2]:
@@ -157,77 +164,111 @@ def _joined_text(parts) -> str:
     return "".join(part.get("text") or "" for part in parts or [] if isinstance(part, dict))
 
 
-def _codex_thread_source(source, criteria: dict) -> tuple[str, bool]:
-    """The name of a thread's source, and whether the thread's messages are left out whole."""
-    tagged = criteria["tagged_thread_source"]
+def _codex_thread_source(source, criteria: dict) -> str:
     if isinstance(source, str) and source in criteria["thread_sources"]:
-        return source, False
-    names = sorted(source) if isinstance(source, dict) else source
-    if isinstance(source, dict) and len(names) == 1 and names[0] in tagged["left_out"]:
-        return names[0], True
-    if isinstance(source, dict) and len(names) == 1 and names[0] in tagged["named"]:
-        return names[0], False
-    raise UnknownFormat(f"thread source {names!r} is not in the criteria for {criteria['agent']}")
+        return source
+    if isinstance(source, dict) and len(source) == 1 and next(iter(source)) in criteria["tagged_thread_sources"]:
+        return next(iter(source))
+    shown = sorted(source) if isinstance(source, dict) else source
+    raise UnknownFormat(f"thread source {shown!r} is not in the criteria for {criteria['agent']}")
 
 
 def extract_codex(path: Path) -> Extraction:
     """No record of a Codex log shows who sent a message, so every message is returned as origin
-    pending with what the log states as clues. A message is read from two records that must agree:
-    the one the client handed to the model, marked as the user's text, and the item reported when it
-    completed. A message with no completed item (its turn was cut short) is still returned."""
+    pending, in the order the client handed them to the model, with what the log states as clues.
+    A message of the user's text is read from two records that must agree: the one handed to the
+    model and the item reported when it completed; a message with no completed item says so.
+    A record the criteria cannot place stops the run."""
     criteria = _criteria("codex")
-    user_text = [[kind] for kind in criteria["user_text_kinds"]]
+    agent, flag = criteria["agent"], criteria["copied_record_flag"]
+    paired, unpaired, injected = (set(criteria[name]) for name in ("user_text_kinds", "unpaired_user_kinds", "injected_kinds"))
     result = Extraction()
-    thread, source_name, left_out = None, None, False
-    triggers: dict[str, str] = {}  # turn id -> the trigger its client declared
-    stated: dict[str, list[dict]] = {}  # turn id -> messages handed to the model as the user's text
+    thread = source = parent = None
+    forked = False
+    triggers: dict[str, str | None] = {}  # turn id -> the trigger its client declared
+    said: list[dict] = []  # user messages, in the order they were handed to the model
     completed: dict[str, list[dict]] = {}  # turn id -> user messages reported as completed items
+    message_ids: set[str] = set()
+    item_ids: set[str] = set()
 
     for record in _records(path, result):
         payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+        copied = isinstance(record.get("metadata"), dict) and bool(record["metadata"].get(flag))
         if record.get("type") == "session_meta":
             if thread is None:
-                thread = payload.get("id", "")
-                source_name, left_out = _codex_thread_source(payload.get("source"), criteria)
-            elif not left_out:  # a sub-agent's log repeats the header of the thread its history was copied from
-                raise UnknownFormat(f"second session header in the log of a {source_name} thread")
-        elif payload.get("type") == "task_started":
+                thread, parent = payload.get("id"), payload.get(criteria["fork_parent_field"])
+                if not isinstance(thread, str) or not thread:
+                    raise UnknownFormat("session header without a thread id")
+                source = _codex_thread_source(payload.get("source"), criteria)
+            elif parent and not forked and payload.get("id") == parent:
+                forked = True
+            else:
+                raise UnknownFormat("second session header that is not the thread this one was forked from")
+            continue
+        started = payload.get("type") == "task_started"
+        message = record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user"
+        item = payload.get("item") if payload.get("type") == "item_completed" and isinstance(payload.get("item"), dict) else {}
+        if not (started or message or item.get("type") == "UserMessage"):
+            continue
+        if thread is None:
+            raise UnknownFormat("record before the session header")
+
+        if started:
             turn, trigger = payload.get("turn_id"), (payload.get("turn_attribution") or {}).get("turn_trigger")
             if triggers.setdefault(turn, trigger) != trigger:
                 raise UnknownFormat(f"turn {turn} starts twice with different triggers")
-        elif record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
+        elif message:
             passed = payload.get("internal_chat_message_metadata_passthrough") or {}
-            if passed.get("content_item_kinds") not in user_text:
+            kinds, found, turn = passed.get("content_item_kinds"), payload.get("id"), passed.get("turn_id")
+            if isinstance(kinds, list) and kinds and set(kinds) <= injected:
+                _leave_out(result, "injected content")
                 continue
-            if left_out or (record.get("metadata") or {}).get(criteria["copied_record_flag"]):
-                result.counts["other"] += 1
+            if not (isinstance(kinds, list) and len(kinds) == 1 and kinds[0] in paired | unpaired):
+                raise UnknownFormat(f"user message {found!r} states content kinds {kinds!r}, which the criteria for {agent} do not know")
+            if copied:
+                _leave_out(result, "copied from the forked thread")
                 continue
-            found = {"id": payload.get("id", ""), "text": _joined_text(payload.get("content")), "timestamp": record.get("timestamp", "")}
-            stated.setdefault(passed.get("turn_id"), []).append(found)
-        elif payload.get("type") == "item_completed" and (payload.get("item") or {}).get("type") == "UserMessage" and not left_out:
-            item = payload["item"]
-            found = {"id": item.get("id", ""), "text": _joined_text(item.get("content")), "timestamp": record.get("timestamp", "")}
-            completed.setdefault(payload.get("turn_id"), []).append(found)
+            if not found or found in message_ids or not turn:
+                raise UnknownFormat(f"user message {found!r} has no id of its own, repeats one, or names no turn")
+            message_ids.add(found)
+            parts = [part for part in payload.get("content") or [] if isinstance(part, dict)]
+            if not _joined_text(parts).strip():
+                _leave_out(result, "no text")
+                continue
+            not_text = sum(1 for part in parts if "text" not in part)
+            said.append({"id": found, "turn": turn, "kind": kinds[0], "text": _joined_text(parts), "timestamp": record.get("timestamp", ""), "not_text": not_text})
+        else:
+            found = item.get("id")
+            if record.get("type") != "event_msg" or copied or payload.get("thread_id", thread) != thread or not found or found in item_ids:
+                raise UnknownFormat(f"completed user message {found!r} is not a plain event of this thread with an id of its own")
+            item_ids.add(found)
+            completed.setdefault(payload.get("turn_id"), []).append({"id": found, "text": _joined_text(item.get("content")), "timestamp": record.get("timestamp", "")})
 
-    if thread is None and (stated or completed):
-        raise UnknownFormat("no session header before the messages of this log")
-    for turn in dict.fromkeys([*stated, *completed]):
-        given, done = stated.get(turn, []), completed.get(turn, [])
-        if done and len(done) != len(given):
-            ids = ", ".join(m["id"] for m in done)
-            raise UnknownFormat(f"turn {turn}: {len(done)} completed user message(s) ({ids}) against {len(given)} marked as user text")
-        for position, message in enumerate(given):
-            final = done[position] if done else None
-            if final and final["text"] != message["text"]:
-                raise UnknownFormat(f"turn {turn}: completed user message {final['id']} differs from the text handed to the model")
-            trigger = triggers.get(turn)
-            clues = [f"turn_trigger={trigger}" if trigger else "no turn trigger stated", f"thread source={source_name}"]
-            if position:
+    seen, matched = Counter(), Counter()  # per turn: messages of the user's text so far, completed items matched so far
+    for message in said:
+        turn, final = message["turn"], None
+        if message["kind"] in paired:
+            trigger, done = triggers.get(turn), completed.get(turn, [])
+            clues = [f"turn_trigger={trigger} (declared by the client)" if trigger else "no turn trigger stated", f"thread source={source}"]
+            if seen[turn]:
                 clues.append("not the first message of its turn")
-            if final is None:
+            seen[turn] += 1
+            if matched[turn] < len(done) and done[matched[turn]]["text"] == message["text"]:
+                final = done[matched[turn]]
+                matched[turn] += 1
+            else:
                 clues.append("no completed item for this message")
-            kept = final or message
-            _keep(result, criteria["agent"], thread, kept["id"], kept["timestamp"], "pending", kept["text"], "; ".join(clues))
+        else:
+            clues = [f"content kind={message['kind']}", f"thread source={source}"]
+        if message["not_text"]:
+            clues.append(f"{message['not_text']} content part(s) that are not text")
+        if forked:
+            clues.append("log of a thread forked from another")
+        kept = final or message
+        _keep(result, agent, thread, kept["id"], kept["timestamp"], "pending", kept["text"], "; ".join(clues))
+    for turn, done in completed.items():
+        if matched[turn] < len(done):
+            raise UnknownFormat(f"turn {turn}: completed user message {done[matched[turn]]['id']} matches no message handed to the model as the user's text")
     return result
 
 
@@ -271,8 +312,9 @@ def extract_hermes(path: Path) -> Extraction:
             delegated = criteria["delegate_marker"] in json.loads(row["session_config"] or "{}")
         except (json.JSONDecodeError, TypeError):
             delegated = False
-        if delegated or kind in generated or row["_compressed_summary"] or row["observed"]:
-            result.counts["other"] += 1
+        reasons = {"delegate session": delegated, f"display kind {kind}": kind in generated, "compaction summary": row["_compressed_summary"], "observed only": row["observed"]}
+        if any(reasons.values()):
+            _leave_out(result, next(reason for reason, holds in reasons.items() if holds))
             continue
         said.setdefault((row["session_id"], row["message_uid"] or str(row["id"])), []).append(row)
 

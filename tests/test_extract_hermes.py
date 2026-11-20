@@ -134,25 +134,26 @@ class ExtractHermes(unittest.TestCase):
 
         self.assertEqual([m.text for m in result.messages], ["After it."])
         self.assertEqual(result.counts["other"], 1)
+        self.assertEqual(result.left_out, {"compaction summary": 1})
 
     def test_generated_display_kind_is_left_out_and_counted(self):
         result = self.run_on([session()], [{"content": "model changed", "display_kind": "model_switch"}])
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.counts["other"], 1)
+        self.assertEqual(result.left_out, {"display kind model_switch": 1})
 
     def test_row_the_gateway_only_observed_is_left_out(self):
         result = self.run_on([session()], [{"content": "Chatter in a group.", "observed": 1}])
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.counts["other"], 1)
+        self.assertEqual(result.left_out, {"observed only": 1})
 
     def test_delegate_child_session_is_left_out_whole(self):
         child = session("desktop", "sess-child", model_config=json.dumps({"_delegate_from": SESSION}))
         result = self.run_on([session(), child], [{"content": "Summarise the diff.", "session_id": "sess-child"}])
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.counts["other"], 1)
+        self.assertEqual(result.left_out, {"delegate session": 1})
 
     def test_rows_of_other_roles_are_not_messages(self):
         result = self.run_on([session()], [{"role": "assistant", "content": "Done."}, {"role": "tool", "content": "ok"}])

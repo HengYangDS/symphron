@@ -2,17 +2,12 @@
 
 ### Requirement: No Codex message is recorded as the person's own words
 
-The extraction SHALL return every user message of a Codex session log as origin pending, because no record of the log shows who sent a message. Its evidence SHALL name the trigger the client declared for its turn and the source of its thread, and SHALL say when the message is not the first of its turn.
+The extraction SHALL return every user message of a Codex session log as origin pending, in the order the client handed them to the model, because no record of the log shows who sent a message. The evidence SHALL name the trigger the client declared for the message's turn, as declared by the client, and the source of its thread.
 
 #### Scenario: A turn the input box started
 
 - **WHEN** a message belongs to a turn whose declared trigger is the input box
 - **THEN** it is returned as origin pending, with that trigger and the thread source named
-
-#### Scenario: A scripted run
-
-- **WHEN** a message belongs to a thread started by a scripted run
-- **THEN** it is returned as origin pending, with the trigger and the thread source named
 
 #### Scenario: No trigger
 
@@ -29,64 +24,102 @@ The extraction SHALL return every user message of a Codex session log as origin 
 - **WHEN** two start records of one turn declare different triggers
 - **THEN** extraction stops with an error naming that turn
 
+#### Scenario: Turns that interleave
+
+- **WHEN** a message of one turn is handed to the model between two messages of another
+- **THEN** the three are returned in the order they were handed to the model
+
 ### Requirement: A Codex thread is identified by the first header of its log
 
-The extraction SHALL take the thread and its source from the first session header of a log, SHALL leave out whole a thread whose source the criteria list as left out, and SHALL stop on a source the criteria do not know.
+The extraction SHALL take the thread and its source from the first session header of a log, SHALL name the source in the evidence whatever kind of thread it is, and SHALL stop on a source the criteria do not know, on a header without a thread id and on a record that comes before the header.
 
-#### Scenario: A sub-agent thread
+#### Scenario: A sub-agent's or an internal thread
 
-- **WHEN** the first header of a session log states a sub-agent's source
-- **THEN** none of its messages is returned and each is counted as left out
-
-#### Scenario: A header copied into a sub-agent's log
-
-- **WHEN** a sub-agent's log holds a second header, copied from the thread it was forked from
-- **THEN** the log is still read as the sub-agent's and none of its messages is returned
-
-#### Scenario: A second header in another log
-
-- **WHEN** a log that is not left out holds a second session header
-- **THEN** extraction stops with an error
+- **WHEN** the first header states a tagged source the criteria list
+- **THEN** the thread's messages are returned as origin pending with that source named
 
 #### Scenario: A thread source the criteria do not know
 
 - **WHEN** a session log states a plain or tagged thread source that is not in the criteria
 - **THEN** extraction stops with an error naming that source
 
-#### Scenario: No header
+#### Scenario: A record before the header
 
-- **WHEN** a session log holds user messages and no session header
+- **WHEN** a turn start, a user message or a completed user message comes before the first session header
 - **THEN** extraction stops with an error
 
-### Requirement: A record copied from another thread is not a message of this thread
+### Requirement: A forked thread's log is read as its own thread
 
-The extraction SHALL leave out, and count, a user message whose record is marked as copied from the thread this one was forked from.
+The extraction SHALL accept one second session header only when it is the thread that the first header names as its fork parent, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message of such a log that the log is a fork.
 
-#### Scenario: A copied message
+#### Scenario: A fork
 
-- **WHEN** a user message's record carries the mark of a copied record
-- **THEN** it is not returned and is counted as left out
+- **WHEN** a log's first header names a parent, its second header is that parent, and it holds a copied message and a new one
+- **THEN** only the new message is returned, its evidence says the log is a fork, and the copy is counted as left out
+
+#### Scenario: A second header that is not the parent
+
+- **WHEN** a log holds a second session header that the first header does not name as its fork parent
+- **THEN** extraction stops with an error
 
 ### Requirement: A Codex user message is read from two records that agree
 
-The extraction SHALL take a user message from the message the client handed to the model and marked as the user's text. When the turn also reports completed user messages, their number and their text SHALL equal those marked as the user's text; a difference SHALL stop the run.
+The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, belongs to another thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run.
 
 #### Scenario: A message with no completed item
 
 - **WHEN** a message marked as the user's text has no completed item in its turn
 - **THEN** it is returned as origin pending, and its evidence says no completed item was recorded
 
-#### Scenario: Content the client injected
+#### Scenario: A turn cut short after its first message
 
-- **WHEN** a user-role message is marked with a kind other than the user's text
-- **THEN** it is not returned
-
-#### Scenario: A completed message never marked as the user's text
-
-- **WHEN** a turn reports a completed user message and marks no message of that turn as the user's text
-- **THEN** extraction stops with an error naming the completed message
+- **WHEN** a turn holds two messages and a completed item for the first only
+- **THEN** both are returned, and the evidence of the second says no completed item was recorded
 
 #### Scenario: Texts that differ
 
 - **WHEN** a completed user message carries a text other than the one handed to the model
 - **THEN** extraction stops with an error naming the completed message
+
+#### Scenario: A completed message of another thread
+
+- **WHEN** a completed user message names a thread other than the log's
+- **THEN** extraction stops with an error naming the completed message
+
+### Requirement: The kind of a Codex user-role message decides whether it is a message
+
+The extraction SHALL return a user-role message whose stated content kinds are exactly one kind the criteria list as the user's, SHALL leave out and count one whose kinds are all listed as injected, and SHALL stop on any other statement of kinds, on a message without an id of its own and on one that names no turn.
+
+#### Scenario: The goal set for a thread
+
+- **WHEN** a user-role message states the kind of a thread's goal
+- **THEN** it is returned as origin pending, as stored, with that kind named in the evidence
+
+#### Scenario: Content the client injected
+
+- **WHEN** every kind a user-role message states is listed as injected
+- **THEN** it is not returned and is counted as left out
+
+#### Scenario: A kind the criteria do not know
+
+- **WHEN** a user-role message states an unknown kind, a mix of the user's kind with another, or no kind
+- **THEN** extraction stops with an error
+
+#### Scenario: A message with no text
+
+- **WHEN** a message of the user's kind holds no text
+- **THEN** it is not returned and is counted as left out
+
+#### Scenario: Content that is not text
+
+- **WHEN** a message holds text and a part that is not text
+- **THEN** the text is returned and the evidence says how many parts are not text
+
+### Requirement: An extraction counts what it leaves out, by reason
+
+Every extraction SHALL count each user-role record it does not return under the reason it was left out.
+
+#### Scenario: Records left out for different reasons
+
+- **WHEN** a session record holds records left out for different reasons
+- **THEN** the result gives a count for each reason, and their sum is the number of records left out
