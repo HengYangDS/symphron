@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
@@ -213,4 +215,64 @@ def extract_codex(path: Path) -> Extraction:
                 evidence += "; no completed item for this message"
             kept = final or message
             _keep(result, criteria["agent"], thread, kept["id"], kept["timestamp"], source, kept["text"], evidence)
+    return result
+
+
+def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) -> None:
+    present = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    missing = [column for column in wanted if column not in present]
+    if missing:
+        raise UnknownFormat(f"table {table} has no column {', '.join(missing)}; not a store the criteria for {agent} know")
+
+
+def extract_hermes(path: Path) -> Extraction:
+    """Every user message of a Hermes session store, read-only. The store states no author for a
+    message, so each one is returned as origin pending with the source of its session as a clue.
+    The store may hold several copies of one message (a rewritten transcript keeps the old rows);
+    rows that share a session and a message uid are one message."""
+    criteria = _criteria("hermes")
+    agent, prefix = criteria["agent"], criteria["content_json_prefix"]
+    generated, sources = set(criteria["generated_display_kinds"]), set(criteria["session_sources"])
+    result = Extraction()
+
+    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        db.row_factory = sqlite3.Row
+        _columns(db, "messages", criteria["message_columns"], agent)
+        _columns(db, "sessions", criteria["session_columns"], agent)
+        rows = db.execute(
+            "SELECT m.*, s.source AS session_source, s.model_config AS session_config FROM messages m "
+            "JOIN sessions s ON s.id = m.session_id WHERE m.role = 'user' ORDER BY m.id"
+        ).fetchall()
+    finally:
+        db.close()
+
+    said: dict[tuple[str, str], list[sqlite3.Row]] = {}  # (session, message uid) -> the stored copies of one message
+    for row in rows:
+        source, kind = row["session_source"], row["display_kind"]
+        if source not in sources:
+            raise UnknownFormat(f"session source {source!r} is not in the criteria for {agent}")
+        if kind is not None and kind not in generated:
+            raise UnknownFormat(f"display kind {kind!r} is not in the criteria for {agent}")
+        try:
+            delegated = criteria["delegate_marker"] in json.loads(row["session_config"] or "{}")
+        except (json.JSONDecodeError, TypeError):
+            delegated = False
+        if delegated or kind in generated or row["_compressed_summary"] or row["observed"]:
+            result.counts["other"] += 1
+            continue
+        said.setdefault((row["session_id"], row["message_uid"] or str(row["id"])), []).append(row)
+
+    for (session, message_id), copies in said.items():
+        standing = [copy for copy in copies if copy["active"] or copy["compacted"]]
+        row = (standing or copies)[-1]
+        content = row["content"] or ""
+        if content.startswith(prefix):
+            parts = json.loads(content[len(prefix):])
+            content = _joined_text([part for part in parts if isinstance(part, dict) and part.get("type") == "text"]) if isinstance(parts, list) else str(parts)
+        evidence = f"session source={row['session_source']}"
+        if not standing:
+            evidence += "; taken back (rewind, edit or retry)"
+        stamp = datetime.fromtimestamp(row["timestamp"], UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _keep(result, agent, session, message_id, stamp, "pending", content, evidence)
     return result
