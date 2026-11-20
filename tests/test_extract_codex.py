@@ -155,6 +155,28 @@ class ExtractCodex(unittest.TestCase):
             self.assertTrue(result.messages[0].evidence.endswith("; log of a thread forked from another"))
             self.assertEqual(result.left_out, {"copied from the forked thread": 1})
 
+    def test_log_whose_header_names_a_parent_is_a_fork_even_without_the_parents_header(self):
+        records = [meta(forked_from_id=PARENT), turn("composer", "t-0"), copied(stated("Said there.", "m-70", "t-0")), turn("composer"), said("Said here.", "i-71")]
+        result = self.run_on(records)
+
+        self.assertEqual([m.text for m in result.messages], ["Said here."])
+        self.assertTrue(result.messages[0].evidence.endswith("; log of a thread forked from another"))
+        self.assertEqual(result.left_out, {"copied from the forked thread": 1})
+
+    def test_record_marked_as_copied_in_a_log_that_names_no_parent_stops_the_run(self):
+        self.stops([meta(), turn("composer"), copied(stated("From where?", "m-72"))], "names no parent")
+
+    def test_unmarked_message_among_copied_history_stops_the_run(self):
+        records = [meta(forked_from_id=PARENT), meta("vscode", PARENT), turn("composer", "t-0"), stated("Whose is this?", "m-73", "t-0"), copied(stated("Said there.", "m-74", "t-0"))]
+
+        self.stops(records, "m-73")
+
+    def test_message_that_names_another_thread_stops_the_run(self):
+        record = stated("Not of this thread.", "m-75")
+        record["payload"]["thread_id"] = PARENT
+
+        self.stops([meta(), turn("composer"), record], "m-75")
+
     def test_second_header_that_is_not_the_thread_this_one_was_forked_from_stops_the_run(self):
         self.stops([meta(), meta("exec", PARENT), turn("composer"), said("Whose thread?", "i-34")], "second session header")
         self.stops([meta(forked_from_id=PARENT), meta("vscode", PARENT), meta("vscode", PARENT), said("Whose thread?", "i-37")], "second session header")
@@ -191,10 +213,24 @@ class ExtractCodex(unittest.TestCase):
         self.stops([meta(), turn("composer"), stated("Once.", "m-56"), stated("Once.", "m-56")], "m-56")
 
     def test_message_with_no_text_is_left_out_and_counted(self):
-        result = self.run_on([meta(), turn("composer"), stated("", "m-57", parts=({"type": "input_image", "image_url": "data:x"},))])
+        picture = {"type": "input_image", "image_url": "data:x"}
+        for records in ([stated("", "m-57", parts=(picture,))], [stated("", "m-57", parts=(picture,)), completed("", "i-57")]):
+            result = self.run_on([meta(), turn("composer"), *records])
 
-        self.assertEqual(result.messages, [])
-        self.assertEqual(result.left_out, {"no text": 1})
+            self.assertEqual(result.messages, [])
+            self.assertEqual(result.left_out, {"no text": 1})
+
+    def test_content_part_that_is_not_an_object_is_named_beside_the_text(self):
+        result = self.run_on([meta(), turn("composer"), stated("Text and a hole.", "m-76", parts=(None,))])
+
+        self.assertEqual([m.text for m in result.messages], ["Text and a hole."])
+        self.assertIn("1 content part(s) that are not text", result.messages[0].evidence)
+
+    def test_content_that_is_not_a_list_of_parts_stops_the_run(self):
+        record = stated("x", "m-77")
+        record["payload"]["content"] = "a bare string"
+
+        self.stops([meta(), turn("composer"), record], "m-77")
 
     # The two records of one message.
 
@@ -226,8 +262,19 @@ class ExtractCodex(unittest.TestCase):
     def test_completed_message_in_another_envelope_stops_the_run(self):
         self.stops([meta(), turn("composer"), stated("Mine.", "m-59"), completed("Mine.", "i-59") | {"type": "response_item"}], "i-59")
 
+    def test_completed_message_that_names_no_thread_stops_the_run(self):
+        record = completed("Mine.", "i-78")
+        del record["payload"]["thread_id"]
+
+        self.stops([meta(), turn("composer"), stated("Mine.", "m-78"), record], "i-78")
+
+    def test_two_returned_messages_never_share_an_id(self):
+        records = [meta(), turn("composer", "t-1"), stated("Cut short.", "i-79", "t-1"), turn("composer", "t-2"), said("Completed.", "i-79", "t-2")]
+
+        self.stops(records, "i-79")
+
     def test_completed_message_marked_as_copied_stops_the_run(self):
-        self.stops([meta(), turn("composer"), stated("Mine.", "m-60"), copied(completed("Mine.", "i-60"))], "i-60")
+        self.stops([meta(forked_from_id=PARENT), turn("composer"), copied(stated("Theirs.", "m-60")), copied(completed("Theirs.", "i-60"))], "i-60")
 
     def test_completed_message_id_that_appears_twice_stops_the_run(self):
         self.stops([meta(), turn("composer"), said("Once.", "i-61"), completed("Once.", "i-61")], "i-61")

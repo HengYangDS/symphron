@@ -87,6 +87,7 @@ class ExtractHermes(unittest.TestCase):
         result = self.run_on([session()], copies)
 
         self.assertEqual([(m.text, m.message_id, m.evidence) for m in result.messages], [("Rename the module.", "uid-a", "session source=desktop")])
+        self.assertEqual(result.left_out, {"another stored copy of a returned message": 2})
 
     def test_message_whose_every_copy_was_taken_back_says_so_once(self):
         copies = [{"content": "Drop the table.", "message_uid": "uid-b", "active": 0, "compacted": 0}] * 2

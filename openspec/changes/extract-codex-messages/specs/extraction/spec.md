@@ -50,12 +50,27 @@ The extraction SHALL take the thread and its source from the first session heade
 
 ### Requirement: A forked thread's log is read as its own thread
 
-The extraction SHALL accept one second session header only when it is the thread that the first header names as its fork parent, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message of such a log that the log is a fork.
+The extraction SHALL treat a log whose first header names a fork parent as a fork, SHALL accept one second session header only when it is that parent, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message of such a log that the log is a fork. A record marked as copied in a log that names no parent, and a message that is not marked and sits before a copied record, SHALL stop the run, because whose they are cannot be told.
 
 #### Scenario: A fork
 
 - **WHEN** a log's first header names a parent, its second header is that parent, and it holds a copied message and a new one
 - **THEN** only the new message is returned, its evidence says the log is a fork, and the copy is counted as left out
+
+#### Scenario: A fork without the parent's header
+
+- **WHEN** a log's first header names a parent and the log holds a copied message and a new one, with no second header
+- **THEN** only the new message is returned and its evidence says the log is a fork
+
+#### Scenario: An unmarked message among copied history
+
+- **WHEN** a message that is not marked as copied comes before a record that is
+- **THEN** extraction stops with an error naming that message
+
+#### Scenario: A copy in a log that names no parent
+
+- **WHEN** a record is marked as copied and the log's first header names no fork parent
+- **THEN** extraction stops with an error
 
 #### Scenario: A second header that is not the parent
 
@@ -64,7 +79,7 @@ The extraction SHALL accept one second session header only when it is the thread
 
 ### Requirement: A Codex user message is read from two records that agree
 
-The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, belongs to another thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run.
+The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run. No two returned messages SHALL share an id.
 
 #### Scenario: A message with no completed item
 
@@ -83,12 +98,17 @@ The extraction SHALL take a user message from the message the client handed to t
 
 #### Scenario: A completed message of another thread
 
-- **WHEN** a completed user message names a thread other than the log's
+- **WHEN** a completed user message names a thread other than the log's, or names none
 - **THEN** extraction stops with an error naming the completed message
+
+#### Scenario: Two messages that would share an id
+
+- **WHEN** a message with no completed item and a completed message of another turn carry the same id
+- **THEN** extraction stops with an error naming that id
 
 ### Requirement: The kind of a Codex user-role message decides whether it is a message
 
-The extraction SHALL return a user-role message whose stated content kinds are exactly one kind the criteria list as the user's, SHALL leave out and count one whose kinds are all listed as injected, and SHALL stop on any other statement of kinds, on a message without an id of its own and on one that names no turn.
+The extraction SHALL return a user-role message whose stated content kinds are exactly one kind the criteria list as the user's, SHALL leave out and count one whose kinds are all listed as injected, and SHALL stop on any other statement of kinds, on a message without an id of its own, on one that names no turn or another thread, and on one whose content is not a list of parts.
 
 #### Scenario: The goal set for a thread
 
@@ -107,19 +127,34 @@ The extraction SHALL return a user-role message whose stated content kinds are e
 
 #### Scenario: A message with no text
 
-- **WHEN** a message of the user's kind holds no text
+- **WHEN** a message of the user's kind holds no text, with or without a completed item that holds none either
 - **THEN** it is not returned and is counted as left out
+
+#### Scenario: A message that names another thread
+
+- **WHEN** a user-role message names a thread other than the log's
+- **THEN** extraction stops with an error naming that message
 
 #### Scenario: Content that is not text
 
-- **WHEN** a message holds text and a part that is not text
+- **WHEN** a message holds text and a part that is not text or not an object
 - **THEN** the text is returned and the evidence says how many parts are not text
 
 ### Requirement: An extraction counts what it leaves out, by reason
 
-Every extraction SHALL count each user-role record it does not return under the reason it was left out.
+Every extraction SHALL count each user-role record it does not return under the reason it was left out, including a record that holds nothing the person typed, a tool result, answers whose question is not in the record, and a further stored copy of a message already returned.
 
 #### Scenario: Records left out for different reasons
 
 - **WHEN** a session record holds records left out for different reasons
 - **THEN** the result gives a count for each reason, and their sum is the number of records left out
+
+#### Scenario: A record with nothing the person typed
+
+- **WHEN** a Claude Code user record holds only a block the client added, only a picture, or no content
+- **THEN** it is not returned and is counted under that reason
+
+#### Scenario: Stored copies of one message
+
+- **WHEN** a Hermes store holds three rows of one message
+- **THEN** the message is returned once and two rows are counted as further copies
