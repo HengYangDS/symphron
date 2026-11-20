@@ -107,6 +107,37 @@ class ExtractClaudeCode(unittest.TestCase):
         self.assertEqual(result.messages, [])
         self.assertEqual(result.left_out, {"no typed text": 4})
 
+    def test_form_returned_with_no_answer_is_left_out_and_counted(self):
+        asking = assistant_tool_use("AskUserQuestion", "t-50", {"questions": [{"question": "Which layout?"}]})
+        empty = user([{"type": "tool_result", "tool_use_id": "t-50", "content": "dismissed"}], "n-6", toolUseResult={"questions": [{"question": "Which layout?"}], "answers": {}})
+        result = self.run_on([asking, empty])
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.left_out, {"form returned with no answer": 1})
+
+    def test_typed_text_beside_a_tool_result_stops_the_run(self):
+        mixed = [{"type": "tool_result", "tool_use_id": "t-51", "content": "ok"}, {"type": "text", "text": "And also rename it."}]
+        for extra in ({}, {"toolUseResult": {"answers": {}}}):
+            with self.assertRaises(UnknownFormat) as raised:
+                self.run_on([user(mixed, "n-7", origin={"kind": "human"}, **extra)])
+
+            self.assertIn("n-7", str(raised.exception))
+
+    def test_message_without_a_record_id_stops_the_run(self):
+        record = user("Whose is this?", "n-8", origin={"kind": "human"})
+        del record["uuid"]
+
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([record])
+
+        self.assertIn("no id", str(raised.exception))
+
+    def test_line_that_is_not_an_object_is_counted_as_unreadable(self):
+        result = self.run_on(["[1, 2]", '"a bare string"', user("Still here.", "n-9", origin={"kind": "human"})])
+
+        self.assertEqual([m.text for m in result.messages], ["Still here."])
+        self.assertEqual(result.unreadable_lines, 2)
+
     def test_answers_whose_question_is_not_in_the_record_are_left_out_and_counted(self):
         orphan = user(
             [{"type": "tool_result", "tool_use_id": "t-404", "content": "answered"}],

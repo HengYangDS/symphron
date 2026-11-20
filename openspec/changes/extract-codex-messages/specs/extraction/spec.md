@@ -136,7 +136,7 @@ The extraction SHALL return a user-role message whose stated content kinds are e
 
 #### Scenario: A message that names another thread
 
-- **WHEN** a user-role message names a thread other than the log's
+- **WHEN** a user-role message, of the user's kind or injected, names a thread other than the log's
 - **THEN** extraction stops with an error naming that message
 
 #### Scenario: Content that is not text
@@ -162,3 +162,53 @@ Every extraction SHALL count each user-role record it does not return under the 
 
 - **WHEN** a Hermes store holds three rows of one message
 - **THEN** the message is returned once and two rows are counted as further copies
+
+#### Scenario: A form returned with no answer
+
+- **WHEN** a Claude Code record answers a known form with no answer, or with empty ones only
+- **THEN** it is not returned and is counted under that reason
+
+#### Scenario: A message with no text in a Hermes store
+
+- **WHEN** a Hermes user row holds no text, or structured content with no text part
+- **THEN** it is not returned and is counted as holding no text
+
+### Requirement: Every user-role record is returned, counted or stops the run
+
+For every agent, the extraction SHALL do exactly one of three things with a user-role record: return it, count it as left out under a reason, or stop the run with the unknown-format error. A record whose shape the extraction does not expect, and a message that has no id or names no session, SHALL stop the run. A line that is not a record SHALL be counted as unreadable.
+
+#### Scenario: Mutated records
+
+- **WHEN** one value, key, record or the order of two records of a valid session record is changed at random, many times from a fixed seed
+- **THEN** each run either stops with the unknown-format error or returns and counts, between them, exactly as many user-role records as the input holds
+
+#### Scenario: A line that is not a record
+
+- **WHEN** a line of a session file is valid JSON and not an object
+- **THEN** it is counted as unreadable and the rest is read
+
+#### Scenario: Typed text beside a tool result
+
+- **WHEN** a Claude Code user record holds a tool result and typed text
+- **THEN** extraction stops with an error naming the record
+
+#### Scenario: A row whose session is missing
+
+- **WHEN** a Hermes user row names a session that is not in the store
+- **THEN** extraction stops with an error naming that session
+
+#### Scenario: Structured content that cannot be read
+
+- **WHEN** a Hermes user row holds structured content that is not a list of parts
+- **THEN** extraction stops with an error naming the message
+
+#### Scenario: A message that repeats a copied one
+
+- **WHEN** a Codex message that is not marked as copied carries the id of a record that is
+- **THEN** extraction stops with an error naming that id
+
+#### Scenario: A completed message with a part that is not an object
+
+- **WHEN** a completed Codex user message holds a content part that is not an object
+- **THEN** extraction stops with an error naming the completed message
+

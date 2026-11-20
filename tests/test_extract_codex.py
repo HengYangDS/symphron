@@ -172,10 +172,16 @@ class ExtractCodex(unittest.TestCase):
         self.stops(records, "m-73")
 
     def test_message_that_names_another_thread_stops_the_run(self):
-        record = stated("Not of this thread.", "m-75")
-        record["payload"]["thread_id"] = PARENT
+        for kinds in (("user.text",), ("environments.environment_context",)):
+            record = stated("Not of this thread.", "m-75", kinds=kinds)
+            record["payload"]["thread_id"] = PARENT
 
-        self.stops([meta(), turn("composer"), record], "m-75")
+            self.stops([meta(), turn("composer"), record], "m-75")
+
+    def test_unmarked_message_that_repeats_a_copied_one_stops_the_run(self):
+        records = [meta(forked_from_id=PARENT), turn("composer", "t-0"), copied(stated("Said there.", "m-80", "t-0")), stated("Said there.", "m-80", "t-0")]
+
+        self.stops(records, "m-80")
 
     def test_second_header_that_is_not_the_thread_this_one_was_forked_from_stops_the_run(self):
         self.stops([meta(), meta("exec", PARENT), turn("composer"), said("Whose thread?", "i-34")], "second session header")
@@ -272,6 +278,12 @@ class ExtractCodex(unittest.TestCase):
         records = [meta(), turn("composer", "t-1"), stated("Cut short.", "i-79", "t-1"), turn("composer", "t-2"), said("Completed.", "i-79", "t-2")]
 
         self.stops(records, "i-79")
+
+    def test_completed_message_with_a_part_that_is_not_text_stops_the_run(self):
+        record = completed("Mine.", "i-81")
+        record["payload"]["item"]["content"].append(None)
+
+        self.stops([meta(), turn("composer"), stated("Mine.", "m-81"), record], "i-81")
 
     def test_completed_message_marked_as_copied_stops_the_run(self):
         self.stops([meta(forked_from_id=PARENT), turn("composer"), copied(stated("Theirs.", "m-60")), copied(completed("Theirs.", "i-60"))], "i-60")

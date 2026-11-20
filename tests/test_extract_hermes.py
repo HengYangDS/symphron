@@ -67,6 +67,27 @@ class ExtractHermes(unittest.TestCase):
         result = self.run_on([session()], [{"content": "\x00json:" + json.dumps(parts)}])
 
         self.assertEqual([m.text for m in result.messages], ["Look at this one."])
+        self.assertEqual([m.evidence for m in result.messages], ["session source=desktop; 1 content part(s) that are not text"])
+
+    def test_message_with_no_text_is_left_out_and_counted(self):
+        picture = "\x00json:" + json.dumps([{"type": "image_url", "image_url": {"url": "data:x"}}])
+        result = self.run_on([session()], [{"content": ""}, {"content": None}, {"content": picture}])
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.left_out, {"no text": 3})
+
+    def test_structured_content_that_cannot_be_read_stops_the_run(self):
+        for content in ("\x00json:{not json", "\x00json:" + json.dumps({"type": "text", "text": "not a list"})):
+            with self.assertRaises(UnknownFormat) as raised:
+                self.run_on([session()], [{"content": content}])
+
+            self.assertIn("uid-1", str(raised.exception))
+
+    def test_message_whose_session_is_not_in_the_store_stops_the_run(self):
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([session()], [{"content": "From nowhere.", "session_id": "sess-missing"}])
+
+        self.assertIn("sess-missing", str(raised.exception))
 
     def test_message_archived_by_a_compaction_is_still_returned(self):
         result = self.run_on([session()], [{"content": "Said before the compaction.", "active": 0, "compacted": 1}])
@@ -87,7 +108,7 @@ class ExtractHermes(unittest.TestCase):
         result = self.run_on([session()], copies)
 
         self.assertEqual([(m.text, m.message_id, m.evidence) for m in result.messages], [("Rename the module.", "uid-a", "session source=desktop")])
-        self.assertEqual(result.left_out, {"another stored copy of a returned message": 2})
+        self.assertEqual(result.left_out, {"another stored copy of the same message": 2})
 
     def test_message_whose_every_copy_was_taken_back_says_so_once(self):
         copies = [{"content": "Drop the table.", "message_uid": "uid-b", "active": 0, "compacted": 0}] * 2

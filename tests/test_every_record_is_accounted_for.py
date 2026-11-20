@@ -1,0 +1,156 @@
+"""One rule for every extraction, checked on seeded mutations of invented records: a user-role record is
+returned, counted as left out under a reason, or stops the run with UnknownFormat. Nothing else happens to it."""
+
+import copy
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+
+import test_extract_claude_code as claude_code
+import test_extract_codex as codex
+import test_extract_hermes as hermes
+
+from entent.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
+
+ROUNDS = 400
+JUNK = [None, "", "x", 0, 1, [], {}, [None], {"type": "text", "text": "junk"}, codex.PARENT, "user.goal", "t-1", "m-2", "i-2"]
+
+
+def paths(node, here=()):
+    """Every place in a record that can be changed."""
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
+        yield here + (key,)
+        yield from paths(value, here + (key,))
+
+
+def mutate(records, rng):
+    """Change one thing: a value, a missing key, a repeated record, or the order of two records."""
+    records = copy.deepcopy(records)
+    choice, index = rng.random(), rng.randrange(len(records))
+    if choice < 0.1:
+        records.insert(rng.randrange(len(records) + 1), copy.deepcopy(records[index]))
+    elif choice < 0.2:
+        other = rng.randrange(len(records))
+        records[index], records[other] = records[other], records[index]
+    else:
+        *parents, last = rng.choice(list(paths(records[index])))
+        node = records[index]
+        for key in parents:
+            node = node[key]
+        if rng.random() < 0.3 and isinstance(node, dict):
+            del node[last]
+        else:
+            node[last] = copy.deepcopy(rng.choice(JUNK))
+    return records
+
+
+def jsonl(folder, records):
+    path = Path(folder) / "records.jsonl"
+    path.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+    return path
+
+
+class EveryRecordIsAccountedFor(unittest.TestCase):
+    def runs(self, base, extract, write, user_records, seed, change=mutate):
+        """Each mutated input whose run did not stop, with its result and its number of user-role records."""
+        rng, finished = random.Random(seed), []
+        with tempfile.TemporaryDirectory() as folder:
+            for number in range(ROUNDS):
+                records = change(base, rng) if number else base
+                try:
+                    result = extract(write(folder, records))
+                except UnknownFormat:
+                    continue
+                self.assertEqual(sum(result.left_out.values()), result.counts["other"], records)
+                for m in result.messages:
+                    self.assertTrue(m.text.strip() and isinstance(m.session, str) and isinstance(m.message_id, str) and m.session and m.message_id, records)
+                finished.append((records, result, user_records(records)))
+        self.assertGreater(len(finished), ROUNDS // 10)  # the base input runs, and so do many mutations
+        return finished
+
+    def test_codex(self):
+        base = [
+            codex.meta(forked_from_id=codex.PARENT),
+            codex.meta("vscode", codex.PARENT),
+            codex.turn("composer", "t-0"),
+            codex.copied(codex.stated("Said in the parent.", "m-0", "t-0")),
+            codex.stated("<environment_context>cwd</environment_context>", "m-1", "t-1", kinds=("environments.environment_context",)),
+            codex.stated("<wrapper>Ship the importer.</wrapper>", "m-2", "g-1", kinds=("user.goal",)),
+            codex.turn("composer", "t-1"),
+            *codex.said("Start the migration.", "i-3", "t-1"),
+            *codex.said("Also update the docs.", "i-4", "t-1"),
+            codex.turn("queue", "t-2"),
+            codex.stated("Cut short.", "m-5", "t-2"),
+        ]
+
+        def user_records(records):
+            payloads = [r.get("payload") for r in records if isinstance(r, dict) and r.get("type") == "response_item"]
+            return sum(1 for p in payloads if isinstance(p, dict) and p.get("type") == "message" and p.get("role") == "user")
+
+        for records, result, expected in self.runs(base, extract_codex, jsonl, user_records, seed=1):
+            self.assertEqual(len(result.messages) + sum(result.left_out.values()), expected, records)
+            self.assertEqual(len({m.message_id for m in result.messages}), len(result.messages), records)
+            self.assertEqual({m.source for m in result.messages} - {"pending"}, set())
+
+    def test_claude_code(self):
+        question = "Which layout?"
+        asking = claude_code.assistant_tool_use("AskUserQuestion", "t-1", {"questions": [{"question": question}]})
+        answered = [{"type": "tool_result", "tool_use_id": "t-1", "content": "answered"}]
+        base = [
+            claude_code.user("Keep the public API unchanged.", "u-1", origin={"kind": "human"}, promptSource="typed"),
+            claude_code.user("Please rebase.", "u-2", origin={"kind": "peer", "from": "session-harbor"}),
+            claude_code.user("<task-notification>done</task-notification>", "u-3", origin={"kind": "task-notification"}),
+            claude_code.user([{"type": "tool_result", "tool_use_id": "t-9", "content": "ok"}], "u-4"),
+            asking,
+            claude_code.user(answered, "u-5", toolUseResult={"questions": [{"question": question}], "answers": {question: "Landscape"}}),
+            claude_code.user([{"type": "text", "text": "<system-reminder>\nnote\n</system-reminder>\n"}, {"type": "text", "text": "Typed after it."}], "u-6", origin={"kind": "human"}),
+            {"type": "attachment", "uuid": "u-7", "sessionId": claude_code.SESSION, "timestamp": "2031-01-02T03:04:06.000Z", "attachment": {"type": "queued_command", "prompt": "Sent while you worked.", "origin": {"kind": "human"}}},
+            claude_code.user("Who sent this is not stated.", "u-8"),
+        ]
+
+        def user_records(records):
+            queued = [r for r in records if isinstance(r, dict) and r.get("type") == "attachment" and isinstance(r.get("attachment"), dict) and r["attachment"].get("type") == "queued_command"]
+            return sum(1 for r in records if isinstance(r, dict) and r.get("type") == "user") + len(queued)
+
+        for records, result, expected in self.runs(base, extract_claude_code, jsonl, user_records, seed=2):
+            ids = [r.get("uuid") for r in records if isinstance(r, dict)]
+            if len(set(map(str, ids))) == len(ids):  # each record has its own id, so messages can be traced to records
+                self.assertEqual(len({m.message_id for m in result.messages}) + sum(result.left_out.values()), expected, records)
+
+    def test_hermes(self):
+        child = hermes.session("desktop", "sess-child", model_config=json.dumps({"_delegate_from": hermes.SESSION}))
+        sessions = [hermes.session(), hermes.session("cron", "sess-2"), child]
+        rows = [
+            {"content": "Keep the public API unchanged."},
+            {"content": "Rename the module.", "message_uid": "uid-a", "active": 0},
+            {"content": "Rename the module.", "message_uid": "uid-a"},
+            {"content": "\x00json:" + json.dumps([{"type": "text", "text": "Look at "}, {"type": "image_url", "image_url": {"url": "data:x"}}])},
+            {"content": "[summary]", "_compressed_summary": 1},
+            {"content": "model changed", "display_kind": "model_switch"},
+            {"content": "Run the nightly check.", "session_id": "sess-2"},
+            {"content": "Summarise the diff.", "session_id": "sess-child"},
+            {"role": "assistant", "content": "Done."},
+        ]
+        junk = [None, "", "x", 0, 1, "\x00json:{", "\x00json:[]", "\x00json:{}", "sess-2", "sess-missing", "uid-a", "hologram"]
+
+        def write(folder, records):
+            Path(folder, "state.db").unlink(missing_ok=True)
+            return hermes.store(folder, sessions, records)
+
+        def user_records(records):
+            return sum(1 for r in records if r.get("role", "user") == "user")
+
+        def change(base, rng):
+            records = copy.deepcopy(base)
+            row = rng.choice(records)
+            row[rng.choice(["role", "content", "display_kind", "_compressed_summary", "observed", "active", "compacted", "message_uid", "session_id"])] = rng.choice(junk)
+            return records
+
+        for records, result, expected in self.runs(rows, extract_hermes, write, user_records, seed=3, change=change):
+            self.assertEqual(len(result.messages) + sum(result.left_out.values()), expected, records)
+
+
+if __name__ == "__main__":
+    unittest.main()

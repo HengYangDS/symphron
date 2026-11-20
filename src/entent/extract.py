@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -41,6 +42,19 @@ class Extraction:
     unreadable_lines: int = 0
 
 
+def _stops_on_an_unexpected_shape(extract):
+    """A record whose shape the code does not expect stops the run, like a value the criteria do not know."""
+
+    @functools.wraps(extract)
+    def run(path: Path) -> Extraction:
+        try:
+            return extract(path)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
+            raise UnknownFormat(f"a record has a shape this extraction does not expect ({type(error).__name__}: {error})") from error
+
+    return run
+
+
 def _criteria(name: str) -> dict:
     source = resources.files("entent") / "criteria" / f"{name}.toml"
     return tomllib.loads(source.read_text(encoding="utf-8"))
@@ -58,9 +72,13 @@ def _records(path: Path, result: Extraction):
             continue
         if isinstance(record, dict):
             yield record
+        else:
+            result.unreadable_lines += 1
 
 
 def _keep(result: Extraction, agent: str, session: str, message_id: str, timestamp: str, source: str, text: str, evidence: str, **more) -> None:
+    if not all(isinstance(value, str) and value for value in (session, message_id)):
+        raise UnknownFormat(f"a {agent} message has no id or names no session, so it cannot be cited")
     result.counts[source] += 1
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result.messages.append(Message(source, text, digest, agent, session, message_id, timestamp, evidence, **more))
@@ -72,16 +90,15 @@ def _leave_out(result: Extraction, reason: str) -> None:
     result.counts["other"] += 1
 
 
-def _typed_text(content, reminder: re.Pattern) -> tuple[str | None, str]:
-    """The text of a record without blocks the client added; when it holds none, the reason."""
+def _typed_text(content, reminder: re.Pattern) -> tuple[str, bool]:
+    """The text a record holds apart from blocks the client added, and whether it holds a tool result."""
     blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
-    if any(b.get("type") == "tool_result" for b in blocks):
-        return None, "tool result"
     texts = [content] if isinstance(content, str) else [b.get("text", "") for b in blocks if b.get("type") == "text"]
     text = "".join(t for t in texts if not reminder.fullmatch(t))
-    return (text if text.strip() else None), "no typed text"
+    return text, any(b.get("type") == "tool_result" for b in blocks)
 
 
+@_stops_on_an_unexpected_shape
 def extract_claude_code(path: Path) -> Extraction:
     criteria = _criteria("claude_code")
     tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
@@ -120,18 +137,20 @@ def extract_claude_code(path: Path) -> Extraction:
         elif record.get("type") != "user":
             continue
 
+        text, tool_result = _typed_text(content, reminder)
+        if tool_result and text.strip():
+            raise UnknownFormat(f"record {record.get('uuid')!r} holds typed text beside a tool result")
         answers = (record.get("toolUseResult") or {}).get("answers") if isinstance(record.get("toolUseResult"), dict) else None
         if isinstance(answers, dict) and isinstance(content, list):
-            tool = next((asked[b.get("tool_use_id")] for b in content if b.get("tool_use_id") in asked), None)
-            if tool is None:
-                _leave_out(result, "answers whose question is not in this record")
+            tool = next((asked[b.get("tool_use_id")] for b in content if isinstance(b, dict) and b.get("tool_use_id") in asked), None)
+            answers = {question: str(answer) for question, answer in answers.items() if str(answer).strip()}
+            if tool is None or not answers:
+                _leave_out(result, "form returned with no answer" if tool else "answers whose question is not in this record")
             for question, answer in answers.items() if tool else ():
-                keep(record, "control", str(answer), "toolUseResult.answers", control=tool, question=question)
+                keep(record, "control", answer, "toolUseResult.answers", control=tool, question=question)
             continue
-
-        text, reason = _typed_text(content, reminder)
-        if text is None:
-            _leave_out(result, reason)
+        if not text.strip():
+            _leave_out(result, "tool result" if tool_result else "no typed text")
             continue
         origin = record.get("origin")
         if isinstance(origin, dict):
@@ -176,6 +195,7 @@ def _codex_thread_source(source, criteria: dict) -> str:
     raise UnknownFormat(f"thread source {shown!r} is not in the criteria for {criteria['agent']}")
 
 
+@_stops_on_an_unexpected_shape
 def extract_codex(path: Path) -> Extraction:
     """No record of a Codex log shows who sent a message, so every message is returned as origin
     pending, in the order the client handed them to the model, with what the log states as clues.
@@ -227,26 +247,36 @@ def extract_codex(path: Path) -> Extraction:
         elif message:
             passed = payload.get("internal_chat_message_metadata_passthrough") or {}
             kinds, found, turn = passed.get("content_item_kinds"), payload.get("id"), passed.get("turn_id")
+            if payload.get("thread_id", thread) != thread:
+                raise UnknownFormat(f"user message {found!r} names another thread")
             if isinstance(kinds, list) and kinds and set(kinds) <= injected:
                 _leave_out(result, "injected content")
                 continue
             if not (isinstance(kinds, list) and len(kinds) == 1 and kinds[0] in paired | unpaired):
                 raise UnknownFormat(f"user message {found!r} states content kinds {kinds!r}, which the criteria for {agent} do not know")
+            parts = payload.get("content")
+            problems = {"has no id": not found, "repeats an id": found in message_ids, "names no turn": not turn, "holds no list of content parts": not isinstance(parts, list)}
+            for problem in (problem for problem, holds in problems.items() if holds):
+                raise UnknownFormat(f"user message {found!r} {problem}")
+            message_ids.add(found)
             if copied:
                 _leave_out(result, "copied from the forked thread")
                 continue
-            parts = payload.get("content")
-            if not found or found in message_ids or not turn or payload.get("thread_id", thread) != thread or not isinstance(parts, list):
-                raise UnknownFormat(f"user message {found!r} has no id of its own, repeats one, names no turn or another thread, or holds no list of content parts")
-            message_ids.add(found)
             not_text = sum(1 for part in parts if not isinstance(part, dict) or "text" not in part)
             said.append({"id": found, "turn": turn, "kind": kinds[0], "text": _joined_text(parts), "timestamp": record.get("timestamp", ""), "not_text": not_text})
         else:
-            found = item.get("id")
-            if record.get("type") != "event_msg" or copied or payload.get("thread_id") != thread or not found or found in item_ids:
-                raise UnknownFormat(f"completed user message {found!r} is not a plain event of this thread with an id of its own")
+            found, parts = item.get("id"), item.get("content")
+            problems = {
+                "sits in another envelope": record.get("type") != "event_msg",
+                "is marked as copied": copied,
+                "does not name this thread": payload.get("thread_id") != thread,
+                "has no id or repeats one": not found or found in item_ids,
+                "holds a content part that is not an object": not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts),
+            }
+            for problem in (problem for problem, holds in problems.items() if holds):
+                raise UnknownFormat(f"completed user message {found!r} {problem}")
             item_ids.add(found)
-            completed.setdefault(payload.get("turn_id"), []).append({"id": found, "text": _joined_text(item.get("content")), "timestamp": record.get("timestamp", "")})
+            completed.setdefault(payload.get("turn_id"), []).append({"id": found, "text": _joined_text(parts), "timestamp": record.get("timestamp", "")})
 
     seen, matched = Counter(), Counter()  # per turn: messages of the user's text so far, completed items matched so far
     returned: set[str] = set()
@@ -290,6 +320,7 @@ def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) 
         raise UnknownFormat(f"table {table} has no column {', '.join(missing)}; not a store the criteria for {agent} know")
 
 
+@_stops_on_an_unexpected_shape
 def extract_hermes(path: Path) -> Extraction:
     """Every user message of a Hermes session store, read-only. The store states no author for a
     message, so each one is returned as origin pending with the source of its session as a clue.
@@ -306,8 +337,8 @@ def extract_hermes(path: Path) -> Extraction:
         _columns(db, "messages", criteria["message_columns"], agent)
         _columns(db, "sessions", criteria["session_columns"], agent)
         rows = db.execute(
-            "SELECT m.*, s.source AS session_source, s.model_config AS session_config FROM messages m "
-            "JOIN sessions s ON s.id = m.session_id WHERE m.role = 'user' ORDER BY m.id"
+            "SELECT m.*, s.id AS session_found, s.source AS session_source, s.model_config AS session_config FROM messages m "
+            "LEFT JOIN sessions s ON s.id = m.session_id WHERE m.role = 'user' ORDER BY m.id"
         ).fetchall()
     finally:
         db.close()
@@ -315,6 +346,8 @@ def extract_hermes(path: Path) -> Extraction:
     said: dict[tuple[str, str], list[sqlite3.Row]] = {}  # (session, message uid) -> the stored copies of one message
     for row in rows:
         source, kind = row["session_source"], row["display_kind"]
+        if row["session_found"] is None:
+            raise UnknownFormat(f"message row {row['id']} names session {row['session_id']!r}, which is not in the store")
         if source not in sources:
             raise UnknownFormat(f"session source {source!r} is not in the criteria for {agent}")
         if kind is not None and kind not in generated:
@@ -331,14 +364,25 @@ def extract_hermes(path: Path) -> Extraction:
 
     for (session, message_id), copies in said.items():
         for _ in copies[1:]:
-            _leave_out(result, "another stored copy of a returned message")
+            _leave_out(result, "another stored copy of the same message")
         standing = [copy for copy in copies if copy["active"] or copy["compacted"]]
         row = (standing or copies)[-1]
-        content = row["content"] or ""
+        content, not_text = row["content"] or "", 0
         if content.startswith(prefix):
-            parts = json.loads(content[len(prefix):])
-            content = _joined_text([part for part in parts if isinstance(part, dict) and part.get("type") == "text"]) if isinstance(parts, list) else str(parts)
+            try:
+                parts = json.loads(content[len(prefix):])
+            except json.JSONDecodeError:
+                parts = None
+            if not isinstance(parts, list):
+                raise UnknownFormat(f"message {message_id!r} holds structured content that is not a list of parts")
+            texts = [part for part in parts if isinstance(part, dict) and part.get("type") == "text"]
+            content, not_text = _joined_text(texts), len(parts) - len(texts)
+        if not content.strip():
+            _leave_out(result, "no text")
+            continue
         evidence = f"session source={row['session_source']}"
+        if not_text:
+            evidence += f"; {not_text} content part(s) that are not text"
         if not standing:
             evidence += "; taken back (rewind, edit or retry)"
         stamp = datetime.fromtimestamp(row["timestamp"], UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
