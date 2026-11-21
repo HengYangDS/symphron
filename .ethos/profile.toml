@@ -1,0 +1,6 @@
+profile_id = "symphron"
+
+[openspec]
+material_paths = [
+  "**",
+]
