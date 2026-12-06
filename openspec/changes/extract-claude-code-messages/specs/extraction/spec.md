@@ -95,3 +95,17 @@ The extraction SHALL compare the prompt source a record states with the origin i
 
 - **WHEN** a record states a person as its origin and a prompt source that is not in the criteria
 - **THEN** extraction stops with an error naming that prompt source
+
+### Requirement: A client version outside the checked list is counted
+
+The extraction SHALL read the client version from each record that carries it and count one `unchecked_version` for each record whose version is not in the criteria's `checked_versions`. A version not in the list does not stop the run.
+
+#### Scenario: A session record from a checked client version
+
+- **WHEN** a system record carries a client version that is in the criteria's `checked_versions`
+- **THEN** no unchecked version is counted and extraction continues
+
+#### Scenario: A session record from an unchecked client version
+
+- **WHEN** a system record carries a client version that is not in the criteria's `checked_versions`
+- **THEN** one `unchecked_version` is counted and extraction continues with the remaining records

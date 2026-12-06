@@ -54,6 +54,8 @@ def extract_claude_code(path: Path) -> Extraction:
     prefixes = tuple(criteria["other_prefixes"])
     carriers = criteria["user_role_records"]
 
+    checked = set(criteria["checked_versions"])
+
     result = Extraction()
     asked: dict[str, str] = {}  # tool_use id -> form control that asked
     offered: tuple[str, str, set[str]] | None = None  # buttons shown just before the next reply
@@ -72,6 +74,8 @@ def extract_claude_code(path: Path) -> Extraction:
         )
 
     for record in _records(path, result):
+        if record.get("type") == "system" and record.get("version") not in checked:
+            result.counts["unchecked_version"] += 1
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
         content = message.get("content")
 
