@@ -1,0 +1,38 @@
+## Purpose
+
+The repository's single declaration of where it is published, which of its release tags are
+protected, and which version a release carries.
+
+## ADDED Requirements
+
+### Requirement: Publication peers are declared once
+
+The repository SHALL name its publication peers in the `publication` table of `.ethos/release.toml`, and a tool SHALL read peers from no other source.
+
+#### Scenario: Both forges are declared
+
+- **WHEN** `.ethos/release.toml` declares both peers and `ethos publish --ref refs/heads/dev --probe-remote` runs
+- **THEN** the command derives a publication request naming both peers instead of reporting `publication_peers_missing`
+
+#### Scenario: A peer without a CI surface declared as `ci_cd`
+
+- **WHEN** a peer declares the `ci_cd` capability and no CI surface file exists
+- **THEN** ETHOS reports the missing surface and publishes nothing
+
+### Requirement: Release tags are protected
+
+The declaration SHALL protect the tag namespace that releases use.
+
+#### Scenario: A release tag is created
+
+- **WHEN** the repository releases version `0.1.0` under the declared policy
+- **THEN** the tag `v0.1.0` is created and the declaration's `[protected_refs]` names `v*`
+
+### Requirement: The release carries one version
+
+`VERSION`, `pyproject.toml` and `CHANGELOG.md` SHALL name the same released version.
+
+#### Scenario: The first release
+
+- **WHEN** the first release is prepared
+- **THEN** `VERSION` and `pyproject.toml` read `0.1.0` and `CHANGELOG.md` has a `[0.1.0]` section dated the release day
