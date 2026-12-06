@@ -12,7 +12,13 @@ from dataclasses import asdict, dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from symphron.extract import Extraction, UnknownFormat, _criteria, _records, _stops_on_an_unexpected_shape
+from symphron.extract import (
+    Extraction,
+    UnknownFormat,
+    _criteria,
+    _records,
+    _stops_on_an_unexpected_shape,
+)
 
 
 @dataclass(frozen=True)
@@ -48,20 +54,38 @@ class QuestionLog:
 
 
 def conventions() -> dict:
-    return tomllib.loads((resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8"))
+    return tomllib.loads(
+        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
+    )
 
 
 def question_key(entry: dict) -> tuple:
-    return ("shown", entry["agent"], entry["session"], entry["message_id"], entry["timestamp"], entry["position"], entry["kind"])
+    return (
+        "shown",
+        entry["agent"],
+        entry["session"],
+        entry["message_id"],
+        entry["timestamp"],
+        entry["position"],
+        entry["kind"],
+    )
 
 
 def _refused_calls(path: Path, markers: list[str]) -> set[str]:
     """Ids of tool calls whose result is an error that marks a refusal before the tool ran."""
     refused, ignored = set(), Extraction()
     for record in _records(path, ignored):
-        content = (record.get("message") or {}).get("content") if isinstance(record.get("message"), dict) else None
+        content = (
+            (record.get("message") or {}).get("content")
+            if isinstance(record.get("message"), dict)
+            else None
+        )
         for block in content if record.get("type") == "user" and isinstance(content, list) else []:
-            if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "tool_result"
+                and block.get("is_error")
+            ):
                 said = block.get("content")
                 said = said if isinstance(said, str) else json.dumps(said, ensure_ascii=False)
                 if any(marker in said for marker in markers):
@@ -83,7 +107,7 @@ def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[s
 
 @_stops_on_an_unexpected_shape
 def read_claude_code_questions(path: Path) -> QuestionLog:
-    criteria, rules = _criteria("claude_code"), conventions()
+    criteria, rules = _criteria("claude-code"), conventions()
     seen_rules = criteria["assistant"]
     shown, unshown = set(seen_rules["shown_blocks"]), set(seen_rules["unshown_blocks"])
     flags, models = seen_rules["unshown_flags"], set(seen_rules["unshown_models"])
@@ -92,7 +116,9 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
     phrases = tuple(rules["restatement_phrases"])
     refused = _refused_calls(path, seen_rules["refused_before_shown"])
     log = QuestionLog()
-    read: set[tuple] = set()  # each assistant record once; a repeat is not in the records this was checked on
+    read: set[tuple] = (
+        set()
+    )  # each assistant record once; a repeat is not in the records this was checked on
 
     def named(text: str) -> tuple[str | None, int | None]:
         """The one entry and version a text names; two or more different ones are ambiguous and name none."""
@@ -102,16 +128,36 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
         return next(iter(found)) if len(found) == 1 else (None, None)
 
     def add(record: dict, kind: str, position: int, text: str, *, control=None) -> None:
-        session, message_id, timestamp = record.get("sessionId"), record.get("uuid"), record.get("timestamp")
+        session, message_id, timestamp = (
+            record.get("sessionId"),
+            record.get("uuid"),
+            record.get("timestamp"),
+        )
         if not all(isinstance(value, str) and value for value in (session, message_id, timestamp)):
-            raise UnknownFormat(f"assistant record {message_id!r} lacks an id, a session or a time, so what it showed cannot be cited")
+            raise UnknownFormat(
+                f"assistant record {message_id!r} lacks an id, a session or a time, so what it showed cannot be cited"
+            )
         entry, version = named(text)
         if entry is None and kind == "question":
             log.counts["unmarked questions"] += 1
         if entry is None and kind == "restatement":
             log.unmarked_restatements.append(Place(message_id, position))
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        log.questions.append(Shown(kind, criteria["agent"], session, message_id, timestamp, position, text, digest, entry, version, control))
+        log.questions.append(
+            Shown(
+                kind,
+                criteria["agent"],
+                session,
+                message_id,
+                timestamp,
+                position,
+                text,
+                digest,
+                entry,
+                version,
+                control,
+            )
+        )
         log.counts[kind] += 1
 
     def control_questions(control: dict, asks) -> list[str]:
@@ -120,10 +166,14 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
         if control["shape"] == "form":
             listed = asks.get(control["questions"])
             if not isinstance(listed, list) or not all(isinstance(q, dict) for q in listed):
-                raise UnknownFormat(f"{control['tool']} was called with questions that are not a list of objects")
+                raise UnknownFormat(
+                    f"{control['tool']} was called with questions that are not a list of objects"
+                )
             questions = [q.get(control["question"]) for q in listed]
         else:
-            questions = [] if asks.get(control["question"]) is None else [asks.get(control["question"])]
+            questions = (
+                [] if asks.get(control["question"]) is None else [asks.get(control["question"])]
+            )
         if not all(isinstance(q, str) and q.strip() for q in questions):
             raise UnknownFormat(f"{control['tool']} was called with a question that is not text")
         return questions
@@ -133,27 +183,37 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
             continue
         message = record.get("message")
         if not isinstance(message, dict) or not isinstance(message.get("content"), list):
-            raise UnknownFormat(f"assistant record {record.get('uuid')!r} holds no list of content blocks")
+            raise UnknownFormat(
+                f"assistant record {record.get('uuid')!r} holds no list of content blocks"
+            )
         blocks = message["content"]
         kinds = {block.get("type") for block in blocks}
         if kinds - shown - unshown:
-            raise UnknownFormat(f"assistant record {record.get('uuid')!r} holds block type(s) {sorted(kinds - shown - unshown)}, which the criteria for {criteria['agent']} do not know")
+            raise UnknownFormat(
+                f"assistant record {record.get('uuid')!r} holds block type(s) {sorted(kinds - shown - unshown)}, which the criteria for {criteria['agent']} do not know"
+            )
         if any(record.get(flag) for flag in flags) or message.get("model") in models:
             log.counts["not shown"] += 1
             continue
         identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
         if identity in read:
-            raise UnknownFormat(f"assistant record {record.get('uuid')!r} appears twice, so what it showed would be logged twice")
+            raise UnknownFormat(
+                f"assistant record {record.get('uuid')!r} appears twice, so what it showed would be logged twice"
+            )
         read.add(identity)
         position = 0
         for block in blocks:
             if block.get("type") == "text":
                 text = block.get("text")
                 if not isinstance(text, str):
-                    raise UnknownFormat(f"assistant record {record.get('uuid')!r} holds a text block without text")
+                    raise UnknownFormat(
+                        f"assistant record {record.get('uuid')!r} holds a text block without text"
+                    )
                 for piece in _segments(text, phrases, rules["marker"]):
                     bare = marker.sub("", piece).strip()
-                    if any(phrase in piece for phrase in phrases) or (marker.search(piece) and not bare.endswith(("?", "？"))):
+                    if any(phrase in piece for phrase in phrases) or (
+                        marker.search(piece) and not bare.endswith(("?", "？"))
+                    ):
                         add(record, "restatement", position, piece)
                     elif bare.endswith(("?", "？")):
                         add(record, "question", position, piece)

@@ -1,0 +1,125 @@
+"""The extraction primitives every agent's session reader shares."""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import tomllib
+from collections import Counter
+from dataclasses import dataclass
+from dataclasses import field
+from importlib import resources
+from pathlib import Path
+
+
+class UnknownFormat(Exception):
+    """A record states something the criteria do not know."""
+
+
+@dataclass(frozen=True)
+class Message:
+    source: str  # "own", "relayed", "control" or "pending"
+    text: str
+    sha256: str
+    agent: str
+    session: str
+    message_id: str
+    timestamp: str
+    evidence: str
+    sender: str | None = None
+    control: str | None = None
+    question: str | None = None
+
+
+@dataclass
+class Extraction:
+    messages: list[Message] = field(default_factory=list)
+    counts: Counter = field(default_factory=Counter)
+    left_out: Counter = field(default_factory=Counter)  # reason -> user-role records not returned
+    unreadable_lines: int = 0
+    returned: set = field(default_factory=set, repr=False)  # what identifies each returned message
+
+
+def _stops_on_an_unexpected_shape(extract):
+    """A record whose shape the code does not expect stops the run, like a value the criteria do not know."""
+
+    @functools.wraps(extract)
+    def run(path: Path) -> Extraction:
+        try:
+            return extract(path)
+        except (
+            AttributeError,
+            IndexError,
+            KeyError,
+            RecursionError,
+            TypeError,
+            ValueError,
+        ) as error:
+            raise UnknownFormat(
+                f"a record has a shape this extraction does not expect ({type(error).__name__}: {error})"
+            ) from error
+
+    return run
+
+
+def _criteria(name: str) -> dict:
+    source = resources.files("symphron") / "criteria" / f"{name}.toml"
+    return tomllib.loads(source.read_text(encoding="utf-8"))
+
+
+def _records(path: Path, result: Extraction):
+    """The JSON records of a session file, one per line feed, in UTF-8. A line that is not UTF-8,
+    not JSON, nested too deep to parse or not an object is counted, not guessed."""
+    with open(path, "rb") as lines:
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line.decode("utf-8"))
+            except (ValueError, RecursionError):
+                record = None
+            if isinstance(record, dict):
+                yield record
+            else:
+                result.unreadable_lines += 1
+
+
+def _keep(
+    result: Extraction,
+    agent: str,
+    session: str,
+    message_id: str,
+    timestamp: str,
+    source: str,
+    text: str,
+    evidence: str,
+    *,
+    unique=None,
+    **more,
+) -> None:
+    """Return a message. `unique` is what identifies it where the record id alone does; otherwise the
+    record id, its time and, for an answer of a form, its question do."""
+    if not all(isinstance(value, str) and value for value in (session, message_id, timestamp)):
+        raise UnknownFormat(
+            f"{agent} message {message_id!r} lacks an id, a session or a time, so it cannot be cited"
+        )
+    identity = unique or (session, message_id, timestamp, more.get("question"))
+    if identity in result.returned:
+        raise UnknownFormat(f"{agent} message {message_id!r} would be returned twice")
+    result.returned.add(identity)
+    result.counts[source] += 1
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    result.messages.append(
+        Message(source, text, digest, agent, session, message_id, timestamp, evidence, **more)
+    )
+
+
+def _leave_out(result: Extraction, reason: str) -> None:
+    """Count a user-role record that is not returned, under its reason; `counts["other"]` is their total."""
+    result.left_out[reason] += 1
+    result.counts["other"] += 1
+
+
+def _joined_text(parts) -> str:
+    return "".join(part.get("text") or "" for part in parts or [] if isinstance(part, dict))
