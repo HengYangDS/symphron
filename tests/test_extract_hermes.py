@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from hermes_store import SESSION, HermesStore, session, store
+
 from symphron.extract import UnknownFormat, extract_hermes
 
 
@@ -338,6 +339,29 @@ class ExtractHermes(HermesStore):
             self.run_on([session("hovercraft")], [{"content": "Hello."}])
 
         self.assertIn("hovercraft", str(raised.exception))
+
+    def test_model_config_that_is_not_valid_json_stops_the_run(self):
+        bad = session(model_config="not json")
+        self.stops([bad], [{"content": "Hello."}], SESSION)
+
+    def test_model_config_that_is_not_an_object_stops_the_run(self):
+        import json
+
+        bad = session(model_config=json.dumps([1, 2, 3]))
+        self.stops([bad], [{"content": "Hello."}], SESSION)
+
+    def test_a_branch_session_whose_parent_is_not_in_the_store_stops_the_run(self):
+        import json
+
+        orphan = session(
+            "desktop",
+            "sess-orphan",
+            model_config=json.dumps({"_branched_from": "sess-missing"}),
+        )
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([orphan], [{"content": "Hello.", "session_id": "sess-orphan"}])
+
+        self.assertIn("sess-missing", str(raised.exception))
 
     def test_display_kind_the_criteria_do_not_know_stops_the_run(self):
         with self.assertRaises(UnknownFormat) as raised:

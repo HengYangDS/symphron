@@ -4,7 +4,7 @@ agent = "hermes"
 checked_versions = ["0.23.2", "0.23.5"]
 
 # Columns the extraction reads; a store without one of them is an unknown format.
-message_columns = ["session_id", "role", "content", "display_kind", "_compressed_summary", "observed", "active", "compacted", "message_uid", "timestamp", "tool_name"]
+message_columns = ["id", "session_id", "role", "content", "display_kind", "_compressed_summary", "observed", "active", "compacted", "message_uid", "timestamp", "tool_name"]
 session_columns = ["id", "source", "model_config"]
 
 # `messages.content` holding structured parts starts with this marker, followed by JSON.
@@ -47,3 +47,7 @@ status = "status"
 answer = "user_response"
 answered_statuses = ["answered"]
 unanswered_statuses = ["skipped", "unanswered"]
+# Outcomes the client states on this tool's row; the message is what the person answered, so a
+# row that holds no responses under a known outcome states nothing (e.g. a question that timed
+# out), and an outcome outside the list stops the run.
+outcomes = ["submitted", "timed_out"]
