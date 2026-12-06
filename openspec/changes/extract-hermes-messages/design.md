@@ -2,6 +2,12 @@
 
 Read on Hermes 0.23.2: table `messages` (`role`, `content`, `api_content`, `display_kind`, `_compressed_summary`, `observed`, `active`, `compacted`, `message_uid`, `timestamp`) and table `sessions` (`source`, `model_config`).
 
+## Goals / Non-Goals
+
+**Goals:** read the store read-only; return one message per `message_uid`, its text from `content`; keep an archived message standing and say when a message was taken back; leave out generated rows and delegate child sessions, counted.
+
+**Non-Goals:** reading `api_content` as the person's text; grouping copies across sessions; inferring the person from the session source; writing to the store or to a live session; carrying a display kind or source the criteria do not know.
+
 ## Decisions
 
 - **The typed text is `content`, never `api_content`.** `api_content` is what was sent to the model: the same text with injected context appended. Recording it would put the client's words in the person's mouth.
