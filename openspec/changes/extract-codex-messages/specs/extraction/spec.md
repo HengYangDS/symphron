@@ -1,3 +1,9 @@
+## Purpose
+
+Reads a coding agent's session record and returns each message with the evidence of its
+origin, so that a person's own words can be told apart from what an agent generated or
+another session relayed.
+
 ## ADDED Requirements
 
 ### Requirement: No Codex message is recorded as the person's own words
