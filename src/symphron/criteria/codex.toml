@@ -11,8 +11,8 @@ checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0"]
 # `content_item_kinds` of a user-role message, as the client states them. A message carries exactly
 # one of the first two groups; a list made only of the third is content the client injected; anything
 # else stops the run.
-user_text_kinds = ["user.text"]  # text sent as the user's; reported again as a completed item when its turn completes
-unpaired_user_kinds = ["user.goal"]  # the goal set for a thread, inside the client's wrapper; no completed item exists for it
+user_text_kinds = ["user.text"] # text sent as the user's; reported again as a completed item when its turn completes
+unpaired_user_kinds = ["user.goal"] # the goal set for a thread, inside the client's wrapper; no completed item exists for it
 injected_kinds = [
   "additional_content.goal_objective",
   "agents_md.instructions",
