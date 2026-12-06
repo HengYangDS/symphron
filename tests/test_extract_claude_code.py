@@ -480,6 +480,38 @@ class ExtractClaudeCode(unittest.TestCase):
 
         self.assertIn("telepathy", str(raised.exception))
 
+    def test_a_version_outside_the_checked_list_is_counted_and_the_run_continues(self):
+        record = {
+            "type": "system",
+            "uuid": "s-1",
+            "sessionId": SESSION,
+            "timestamp": "2031-01-02T03:04:01.000Z",
+            "version": "9.9.9",
+        }
+        result = self.run_on(
+            [record, user("Ship the orchard report.", "u-50", origin={"kind": "human"})]
+        )
+
+        self.assertEqual(result.counts["unchecked_version"], 1)
+        self.assertEqual(
+            [(m.source, m.text) for m in result.messages], [("own", "Ship the orchard report.")]
+        )
+
+    def test_a_checked_version_is_not_counted(self):
+        record = {
+            "type": "system",
+            "uuid": "s-2",
+            "sessionId": SESSION,
+            "timestamp": "2031-01-02T03:04:01.000Z",
+            "version": "2.1.325",
+        }
+        result = self.run_on(
+            [record, user("Ship the orchard report.", "u-51", origin={"kind": "human"})]
+        )
+
+        self.assertEqual(result.counts["unchecked_version"], 0)
+        self.assertEqual(len(result.messages), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
