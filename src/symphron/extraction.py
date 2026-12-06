@@ -125,4 +125,9 @@ def _leave_out(result: Extraction, reason: str) -> None:
 
 
 def _joined_text(parts) -> str:
-    return "".join(part.get("text") or "" for part in parts or [] if isinstance(part, dict))
+    """The text of the parts that hold one; a part whose text is not a string holds none."""
+    return "".join(
+        part["text"]
+        for part in parts or []
+        if isinstance(part, dict) and isinstance(part.get("text"), str)
+    )

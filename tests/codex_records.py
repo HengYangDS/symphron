@@ -29,7 +29,7 @@ def turn(trigger, turn_id="t-1"):
     }
 
 
-def stated(text, message_id, turn_id="t-1", kinds=("user.text",), parts=()):
+def stated(text, message_id, turn_id="t-1", kinds=("user.text",), parts=(), thread_id=None):
     """The message as the client hands it to the model, with the kind the client states for it."""
     passthrough = {"turn_id": turn_id, "content_item_kinds": list(kinds)}
     content = [{"type": "input_text", "text": text}, *parts]
@@ -40,6 +40,8 @@ def stated(text, message_id, turn_id="t-1", kinds=("user.text",), parts=()):
         "content": content,
         "internal_chat_message_metadata_passthrough": passthrough,
     }
+    if thread_id is not None:
+        payload["thread_id"] = thread_id
     return {"timestamp": "2031-01-02T03:04:02.000Z", "type": "response_item", "payload": payload}
 
 

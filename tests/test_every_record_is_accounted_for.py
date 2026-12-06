@@ -127,6 +127,12 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
             *codex.said("Also update the docs.", "i-4", "t-1"),
             codex.turn("queue", "t-2"),
             codex.stated("Cut short.", "m-5", "t-2"),
+            codex.turn("composer", "t-3"),
+            codex.stated(
+                codex.wrapper(("Ship the importer?", "Yes."), ("Ship it now?", "No.")),
+                "m-6",
+                "t-3",
+            ),
         ]
 
         def user_records(records):
@@ -144,13 +150,11 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
         for records, result, expected in self.runs(
             base, extract_codex, jsonl, user_records, seed=1
         ):
+            citing = {(m.session, m.message_id, m.timestamp) for m in result.messages}
             self.assertEqual(
-                len(result.messages) + sum(result.left_out.values()), expected, records
-            )
-            self.assertEqual(
-                len({m.message_id for m in result.messages}), len(result.messages), records
-            )
-            self.assertEqual({m.source for m in result.messages} - {"pending"}, set())
+                len(citing) + sum(result.left_out.values()), expected, records
+            )  # one record per identity cited: the answers of one form cite one
+            self.assertEqual({m.source for m in result.messages} - {"pending", "control"}, set())
             header = next(
                 r["payload"]["id"]
                 for r in records
