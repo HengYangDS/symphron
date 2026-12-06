@@ -1,5 +1,21 @@
+# The one toolchain owner of the repository: the ETHOS pin and the verbs bootstrap, check and fix.
+# Run from the repository root: mise install --locked, then mise run bootstrap | check | fix.
+
 [tools]
 "github:HengYangDS/ethos" = "0.2.0-beta.11"
 
 [settings]
+locked = true
 locked_verify_provenance = true
+
+[tasks.bootstrap]
+description = "Synchronize the Python environment from the tracked lock"
+run = "uv sync --locked"
+
+[tasks.check]
+description = "Verify the lock, run the suite and validate the specifications"
+run = "uv lock --check && PYTHONPATH=src python3.12 -m unittest discover -s tests && openspec validate --all --strict"
+
+[tasks.fix]
+description = "Regenerate the lockfiles from their manifests"
+run = "uv lock && mise lock"
