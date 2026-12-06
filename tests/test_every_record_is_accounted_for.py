@@ -12,6 +12,7 @@ from pathlib import Path
 import test_extract_claude_code as claude_code
 import test_extract_codex as codex
 import test_extract_hermes as hermes
+from codex_records import wrapper
 
 from symphron.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
 
@@ -129,7 +130,7 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
             codex.stated("Cut short.", "m-5", "t-2"),
             codex.turn("composer", "t-3"),
             codex.stated(
-                codex.wrapper(("Ship the importer?", "Yes."), ("Ship it now?", "No.")),
+                wrapper(("Ship the importer?", "Yes."), ("Ship it now?", "No.")),
                 "m-6",
                 "t-3",
             ),
