@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from pathlib import Path
 
@@ -28,6 +29,44 @@ def _codex_thread_source(source, criteria: dict) -> str:
         return next(iter(source))
     shown = sorted(source) if isinstance(source, dict) else source
     raise UnknownFormat(f"thread source {shown!r} is not in the criteria for {criteria['agent']}")
+
+
+def _question_replies(text: str, criteria: dict) -> list[dict] | None:
+    """The questions answered through the client's question control, in the order the client wrote
+    them, or None when the text is not such a reply. The wrapper in any other form stops the run."""
+    rule = criteria["question_reply"]
+    opened, closed = rule["open"], rule["close"]
+    stripped = text.strip()
+    if opened not in stripped:
+        return None
+    if not (stripped.startswith(opened) and stripped.endswith(closed)):
+        raise UnknownFormat("a message holds the question-control wrapper in another form")
+    try:
+        items = json.loads(stripped[len(opened) : -len(closed)])
+    except ValueError as error:
+        raise UnknownFormat(f"a question-control reply holds no JSON array ({error})") from error
+    if not isinstance(items, list):
+        raise UnknownFormat("a question-control reply holds no JSON array")
+    replies = []
+    for item in items:
+        if not isinstance(item, dict) or any(
+            not isinstance(item.get(name), str) for name in rule["item_fields"]
+        ):
+            raise UnknownFormat(
+                f"a question-control reply holds an item that is not {rule['item_fields']}"
+            )
+        try:
+            call = json.loads(item["questionItemId"])
+        except ValueError as error:
+            raise UnknownFormat(
+                f"a question-control reply names a call that is no JSON array ({error})"
+            ) from error
+        position = rule["tool_position"]
+        tool = call[position] if isinstance(call, list) and len(call) > position else None
+        if not isinstance(tool, str) or not tool:
+            raise UnknownFormat("a question-control reply names no tool")
+        replies.append({"control": tool, "question": item["question"], "answer": item["answer"]})
+    return replies
 
 
 @_stops_on_an_unexpected_shape
@@ -193,6 +232,25 @@ def extract_codex(path: Path) -> Extraction:
         if parent:
             clues.append("in the log of a forked thread, not marked as copied from its parent")
         kept = final or message
+        replies = _question_replies(kept["text"], criteria)
+        if replies is not None:
+            answered = [reply for reply in replies if reply["answer"].strip()]
+            if not answered:
+                _leave_out(result, "no answer")
+            for reply in answered:
+                _keep(
+                    result,
+                    agent,
+                    thread,
+                    kept["id"],
+                    kept["timestamp"],
+                    "control",
+                    reply["answer"],
+                    "; ".join([f"question control={reply['control']}", *clues]),
+                    control=reply["control"],
+                    question=reply["question"],
+                )
+            continue
         if not kept["text"].strip():
             _leave_out(result, "no text")
             continue

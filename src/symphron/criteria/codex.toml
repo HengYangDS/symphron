@@ -31,3 +31,15 @@ tagged_thread_sources = ["subagent", "internal", "custom"]
 # carries copies of that thread's records, each marked with this key of the record's `metadata`.
 fork_parent_field = "forked_from_id"
 copied_record_flag = "inherited_user_message"
+
+# A reply the person gives through the client's question control arrives as one message of the
+# user's text whose whole text is this wrapper around a JSON array, checked on 12 replies written by
+# 0.169.0-alpha.11.1 (a turn's `turn_trigger` does not tell them: a typed message can arrive in the
+# same turn). Each item names the call that asked, the question and the answer; the tool is the
+# element at `tool_position` of the call named by `questionItemId`, itself a JSON array. A message
+# that holds the wrapper in any other form stops the run.
+[question_reply]
+open = "<send_user_message_question_reply>"
+close = "</send_user_message_question_reply>"
+item_fields = ["questionItemId", "question", "answer"]
+tool_position = 0
