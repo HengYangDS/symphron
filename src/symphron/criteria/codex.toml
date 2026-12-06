@@ -39,6 +39,7 @@ copied_record_flag = "inherited_user_message"
 # element at `tool_position` of the call named by `questionItemId`, itself a JSON array. A message
 # that holds the wrapper in any other form stops the run.
 [question_reply]
+shape = "form" # every reply of this control answers one question of one record
 open = "<send_user_message_question_reply>"
 close = "</send_user_message_question_reply>"
 item_fields = ["questionItemId", "question", "answer"]

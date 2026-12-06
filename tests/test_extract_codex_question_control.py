@@ -1,8 +1,23 @@
 """Replies given through Codex's question control, on invented records only."""
 
 import json
+import tempfile
+from pathlib import Path
 
-from codex_records import DECLARED, CodexCase, meta, said, stated, turn, wrapper
+from codex_records import (
+    DECLARED,
+    PARENT,
+    CodexCase,
+    completed,
+    copied,
+    meta,
+    said,
+    stated,
+    turn,
+    wrapper,
+)
+
+from symphron.record import store_words
 
 
 class QuestionControl(CodexCase):
@@ -128,3 +143,73 @@ class QuestionControl(CodexCase):
         )
 
         self.stops([meta(), turn("composer"), *said(reply, "i-60")], "names a call")
+
+    def test_two_answers_of_one_wrapper_are_stored_once(self):
+        reply = wrapper(("Update all ten?", "One at a time."), ("May I delete?", "Yes."))
+
+        result = self.run_on([meta(), turn("composer"), *said(reply, "i-61")])
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "words.jsonl"
+            self.assertEqual(store_words(path, result.messages), (2, 0))
+            self.assertEqual(store_words(path, result.messages), (0, 2))
+
+    def test_a_copied_record_that_names_the_thread_it_came_from_is_left_out(self):
+        result = self.run_on(
+            [
+                meta(forked_from_id=PARENT),
+                meta("vscode", PARENT),
+                turn("composer"),
+                copied(stated("Said in the parent.", "m-70", "t-0", thread_id=PARENT)),
+                *said("New in the fork.", "i-71"),
+            ]
+        )
+
+        self.assertEqual([m.text for m in result.messages], ["New in the fork."])
+        self.assertEqual(result.left_out["copied from the forked thread"], 1)
+
+    def test_a_text_part_whose_text_is_another_type_is_named_beside_the_text(self):
+        result = self.run_on(
+            [
+                meta(),
+                turn("composer"),
+                stated("Valid.", "m-72", parts=({"type": "input_text", "text": 7},)),
+                completed("Valid.", "i-72"),
+            ]
+        )
+
+        self.assertEqual(result.messages[0].text, "Valid.")
+        self.assertIn("1 content part(s) that are not text", result.messages[0].evidence)
+
+    def test_a_record_whose_payload_is_not_an_object_stops_the_run(self):
+        broken = stated("Ship it.", "m-73") | {"payload": "garbage"}
+
+        self.stops([meta(), turn("composer"), broken], "holds a payload that is not an object")
+
+    def test_an_item_completed_that_holds_no_object_stops_the_run(self):
+        broken = completed("Ship it.", "i-74")
+        broken["payload"]["item"] = "garbage"
+
+        self.stops([meta(), turn("composer"), broken], "holds an item that is not an object")
+
+    def test_an_unknown_user_role_payload_names_its_type(self):
+        record = stated("Ship it.", "m-75") | {
+            "payload": {"type": "user_message", "role": "user", "id": "m-75"}
+        }
+
+        self.stops([meta(), turn("composer"), record], "a user-role payload of type 'user_message'")
+
+    def test_two_answers_that_state_the_same_question_stop_the_run(self):
+        reply = wrapper(("Update all ten?", "One at a time."), ("Update all ten?", "All at once."))
+
+        self.stops([meta(), turn("composer"), *said(reply, "i-62")], "would be returned twice")
+
+    def test_a_reply_with_one_blank_answer_returns_the_answered_one(self):
+        reply = wrapper(("Update all ten?", "   "), ("May I delete?", "Yes."))
+
+        result = self.run_on([meta(), turn("composer"), *said(reply, "i-63")])
+
+        self.assertEqual(
+            [(m.question, m.text) for m in result.messages], [("May I delete?", "Yes.")]
+        )
+        self.assertEqual(result.left_out, {})

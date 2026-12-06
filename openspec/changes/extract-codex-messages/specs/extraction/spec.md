@@ -89,7 +89,7 @@ The extraction SHALL accept one second session header only when it is the parent
 
 ### Requirement: A Codex user message is read from two records that agree
 
-The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run. No two returned messages SHALL share an id.
+The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run.
 
 #### Scenario: A message with no completed item
 
@@ -273,7 +273,7 @@ The extraction SHALL split a session file at line feeds only, SHALL read each li
 
 ### Requirement: No message is returned twice
 
-The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them.
+The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them; an answer that is only whitespace SHALL be left out, and a reply whose every answer is blank SHALL be counted as left out.
 
 #### Scenario: A form with two answers
 

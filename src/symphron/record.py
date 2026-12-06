@@ -190,10 +190,10 @@ def append(path: Path, batch: Iterable[dict], *, key=None) -> tuple[int, int]:
 
 
 @functools.cache
-def _form_controls() -> frozenset:
-    """(agent, control) pairs whose one record answers several questions, from the criteria
-    files."""
-    pairs = set()
+def _form_controls() -> tuple[frozenset, frozenset]:
+    """The (agent, tool) pairs whose one record answers several questions, and the agents every
+    control reply of which answers one question of such a record, from the criteria files."""
+    pairs, agents = set(), set()
     for source in (resources.files("symphron") / "criteria").iterdir():
         if source.name.endswith(".toml"):
             criteria = tomllib.loads(source.read_text(encoding="utf-8"))
@@ -202,15 +202,18 @@ def _form_controls() -> frozenset:
                 for c in criteria.get("control", [])
                 if c.get("shape") == "form"
             )
-    return frozenset(pairs)
+            if criteria.get("question_reply", {}).get("shape") == "form":
+                agents.add(criteria["agent"])
+    return frozenset(pairs), frozenset(agents)
 
 
 def word_key(entry: dict) -> tuple:
     """What identifies a message: its agent, session, record id and time; for an answer of a form,
     which answers several questions in one record, its question as well."""
+    pairs, agents = _form_controls()
     question = (
         entry.get("question")
-        if (entry["agent"], entry.get("control")) in _form_controls()
+        if (entry["agent"], entry.get("control")) in pairs or entry["agent"] in agents
         else None
     )
     return (

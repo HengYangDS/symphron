@@ -90,8 +90,14 @@ def extract_codex(path: Path) -> Extraction:
     message_ids: set[str] = set()
     item_ids: set[str] = set()
 
+    understood = {"session_meta", "event_msg", "response_item"}  # the record types this reads
     for record in _records(path, result):
-        payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+        held = record.get("payload")
+        if record.get("type") in understood and not isinstance(held, dict):
+            raise UnknownFormat(
+                f"a record of type {record.get('type')!r} holds a payload that is not an object"
+            )
+        payload = held if isinstance(held, dict) else {}
         copied = isinstance(record.get("metadata"), dict) and bool(record["metadata"].get(flag))
         if record.get("type") == "session_meta":
             if thread is None:
@@ -119,15 +125,17 @@ def extract_codex(path: Path) -> Extraction:
             and payload.get("type") == "message"
             and payload.get("role") == "user"
         )
-        item = (
-            payload.get("item")
-            if payload.get("type") == "item_completed" and isinstance(payload.get("item"), dict)
-            else {}
-        )
+        item = {}
+        if payload.get("type") == "item_completed":
+            item = payload.get("item")
+            if not isinstance(item, dict):
+                raise UnknownFormat(
+                    f"an item_completed record holds an item that is not an object: {item!r}"
+                )
         if payload.get("role") == "user" and not message:
             raise UnknownFormat(
-                f"a user-role payload sits in a record of type {record.get('type')!r}, "
-                f"which the criteria for {agent} do not know"
+                f"a user-role payload of type {payload.get('type')!r} sits in a record of type "
+                f"{record.get('type')!r}, which the criteria for {agent} do not know"
             )
         if not (started or message or item.get("type") == "UserMessage"):
             continue
@@ -148,11 +156,14 @@ def extract_codex(path: Path) -> Extraction:
                 payload.get("id"),
                 passed.get("turn_id"),
             )
-            if payload.get("thread_id", thread) != thread:
-                raise UnknownFormat(f"user message {found!r} names another thread")
             if not found or found in message_ids:
                 raise UnknownFormat(f"user message {found!r} has no id or repeats one")
             message_ids.add(found)
+            if copied:
+                _leave_out(result, "copied from the forked thread")
+                continue
+            if payload.get("thread_id", thread) != thread:
+                raise UnknownFormat(f"user message {found!r} names another thread")
             if isinstance(kinds, list) and kinds and set(kinds) <= injected:
                 _leave_out(result, "injected content")
                 continue
@@ -168,9 +179,6 @@ def extract_codex(path: Path) -> Extraction:
             }
             for problem in (problem for problem, holds in problems.items() if holds):
                 raise UnknownFormat(f"user message {found!r} {problem}")
-            if copied:
-                _leave_out(result, "copied from the forked thread")
-                continue
             not_text = sum(
                 1
                 for part in parts
