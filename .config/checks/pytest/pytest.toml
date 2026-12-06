@@ -1,0 +1,5 @@
+# Pytest settings of the repository. ETHOS passes this file with -c and the repository root as
+# --rootdir; the suite is the tests directory it discovers.
+[pytest]
+minversion = "9.2"
+testpaths = ["tests"]

@@ -4,3 +4,35 @@ profile_id = "symphron"
 material_paths = [
   "**",
 ]
+
+# The two code axes ETHOS requires of a repository with Python source. The providers run the
+# repository's own declared toolchain: Ruff at the Python target for static analysis, and pytest
+# with the carriers under `.config/checks/` for the suite and its coverage.
+[proof]
+code_correctness_gates = [
+  "static",
+  "behavior",
+]
+
+[proof.code_correctness_map]
+behavior = "behavior"
+static-analysis = "static"
+
+[[proof.gates]]
+id = "static"
+kind = "lint"
+providers = ["ethos.adapters.gates.code_quality:static_report"]
+asset_classes = ["python-code"]
+dimensions = ["static-analysis"]
+evidence_class = "proof"
+trust_bearing = true
+
+[[proof.gates]]
+id = "behavior"
+kind = "test"
+providers = ["ethos.adapters.gates.python_quality:behavior_report"]
+asset_classes = ["python-code", "tests"]
+dimensions = ["behavior", "coverage"]
+evidence_class = "proof"
+trust_bearing = true
+timeout_seconds = 600
