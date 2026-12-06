@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
-from symphron.extraction import Extraction
-from symphron.extraction import UnknownFormat
-from symphron.extraction import _criteria
-from symphron.extraction import _joined_text
-from symphron.extraction import _keep
-from symphron.extraction import _leave_out
-from symphron.extraction import _stops_on_an_unexpected_shape
+from symphron.extraction import (
+    Extraction,
+    UnknownFormat,
+    _criteria,
+    _joined_text,
+    _keep,
+    _leave_out,
+    _stops_on_an_unexpected_shape,
+)
 
 
 def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) -> None:
