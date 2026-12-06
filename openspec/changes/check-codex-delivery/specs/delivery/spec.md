@@ -1,3 +1,8 @@
+## Purpose
+
+Puts the record's view in front of a coding agent's session at the lifecycle moments the
+agent offers, and reports plainly whether that delivery happens where it is enabled.
+
 ## ADDED Requirements
 
 ### Requirement: The delivery hook acts only where it is enabled
