@@ -9,11 +9,12 @@ description = "Keeps a person's own words, the agent's marked readings of them a
 requires-python = ">=3.12"
 dependencies = []
 
-# The repository's proof reads a JUnit report and a coverage report of every source file; unittest
-# writes neither. pytest runs the unittest suite unchanged and, with pytest-cov, records both. This
-# is tooling only: the tests stay unittest-based and the runtime stays standard-library only.
+# The repository's proof reads a JUnit report, an events log and a coverage report of every source
+# file; unittest writes none of them. pytest runs the unittest suite unchanged, and pytest-cov and
+# pytest-reportlog record the reports. This is tooling only: the tests stay unittest-based and the
+# runtime stays standard-library only.
 [dependency-groups]
-dev = ["pytest>=9.2", "pytest-cov>=7.1"]
+dev = ["pytest>=9.2", "pytest-cov>=7.1", "pytest-reportlog>=1.0.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/symphron"]
