@@ -96,6 +96,16 @@ The extraction SHALL take a user message from the message the client handed to t
 - **WHEN** a message marked as the user's text has no completed item in its turn
 - **THEN** it is returned as origin pending, and its evidence says no completed item was recorded
 
+#### Scenario: The id and time of a message a completed item reports
+
+- **WHEN** a message marked as the user's text has a completed item of its turn with the same text
+- **THEN** the returned message carries that completed item's id and time
+
+#### Scenario: The id and time of a message no completed item reports
+
+- **WHEN** a message marked as the user's text has no completed item
+- **THEN** the returned message carries its own record's id and time
+
 #### Scenario: A turn cut short after its first message
 
 - **WHEN** a turn holds two messages and a completed item for the first only
@@ -149,6 +159,35 @@ The extraction SHALL return a user-role message whose stated content kinds are e
 
 - **WHEN** a message holds text and a part that is not text or not an object
 - **THEN** the text is returned and the evidence says how many parts are not text
+
+### Requirement: A reply given through Codex's question control is a control reply
+
+The extraction SHALL return a message of the user's text whose whole text is the client's question-control wrapper as one control reply per question answered, each with the tool that asked, the question and the answer, and SHALL stop on a wrapper in any other form. The trigger of the turn SHALL be kept as a clue; it does not by itself make a message a reply, because a person can type in the turn a reply started.
+
+#### Scenario: Two questions answered in one message
+
+- **WHEN** a message of the user's text answers two questions through the question control
+- **THEN** it is returned as two control replies, in the order the client wrote them, each with its question and its answer
+
+#### Scenario: A typed message in the turn a reply came in
+
+- **WHEN** a turn the question control started also carries a message the person typed
+- **THEN** the typed message is returned as origin pending
+
+#### Scenario: A reply with no completed item
+
+- **WHEN** a question-control reply has no completed item in its turn
+- **THEN** each reply carries the message's own record id and time
+
+#### Scenario: Every answer blank
+
+- **WHEN** every answer in the wrapper is blank
+- **THEN** the message is not returned and is counted as left out
+
+#### Scenario: The wrapper in another form
+
+- **WHEN** a message holds the wrapper without its closing tag, around no JSON array, or with an item that is not a call, a question and an answer
+- **THEN** extraction stops with an error
 
 ### Requirement: An extraction counts what it leaves out, by reason
 
