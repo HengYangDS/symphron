@@ -1,5 +1,7 @@
 """Extraction of a Codex session log, on invented records only."""
 
+import unittest
+
 from codex_records import (
     DECLARED,
     PARENT,
@@ -11,7 +13,6 @@ from codex_records import (
     said,
     stated,
     turn,
-    wrapper,
 )
 
 
