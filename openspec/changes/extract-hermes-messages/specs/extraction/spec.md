@@ -40,6 +40,11 @@ The extraction SHALL return each user message of a Hermes session store verbatim
 - **WHEN** no copy of a user message is live or archived by a compaction
 - **THEN** it is returned once as origin pending and its evidence says it was taken back
 
+#### Scenario: A row of another role
+
+- **WHEN** a row's role is one the criteria list as not the user's
+- **THEN** it is not returned and is not counted as a message left out
+
 ### Requirement: Rows the Hermes client produced are left out
 
 The extraction SHALL leave out, and count, every user-role row the client produced itself, and every row of a delegate child session.
@@ -63,6 +68,63 @@ The extraction SHALL leave out, and count, every user-role row the client produc
 
 - **WHEN** a session is marked as delegated from another session
 - **THEN** none of its messages is returned and each is counted as left out
+
+### Requirement: A reply to the question control is a control reply with its question
+
+The extraction SHALL return each answered response in a `clarify` tool row as a control reply carrying its question and its answer, and SHALL count each skipped or unanswered response as left out.
+
+#### Scenario: An answered question
+
+- **WHEN** a `clarify` tool row holds a response whose status is answered
+- **THEN** the answer is returned as a control reply with its question and with the tool row as its place
+
+#### Scenario: A multi-select answer
+
+- **WHEN** an answered response holds several items
+- **THEN** its items are returned in order, joined by `"; "`
+
+#### Scenario: A question that was not answered
+
+- **WHEN** a response is skipped or left unanswered
+- **THEN** no message is returned for it and it is counted as left out
+
+#### Scenario: A status the criteria do not know
+
+- **WHEN** a response states a status the criteria do not list
+- **THEN** extraction stops with an error naming that status
+
+### Requirement: A mid-turn steer is returned as the person's text
+
+The extraction SHALL return a user row whose display kind marks a mid-turn steer with the client's wrapper removed, and SHALL stop when such a row holds the wrapper in another form.
+
+#### Scenario: A steer
+
+- **WHEN** a user row is marked as a steer and holds the client's out-of-band wrapper around its text
+- **THEN** its text without the wrapper is returned as origin pending and its evidence says it was a mid-turn steer
+
+#### Scenario: A steer in another form
+
+- **WHEN** a user row marked as a steer does not hold the wrapper exactly
+- **THEN** extraction stops with an error naming the row
+
+#### Scenario: A copy of a steer that lost its marker
+
+- **WHEN** a message the store marks as a steer also has a copy whose row does not carry that display kind
+- **THEN** the message is returned once, as a mid-turn steer, with the wrapper removed
+
+### Requirement: A message copied into a branch session is returned once
+
+The extraction SHALL return a message whose identifier appears in a branch session once, in the session where it was first said, and SHALL count the copies it leaves out.
+
+#### Scenario: A branch copy
+
+- **WHEN** a branch child session holds a copy of a parent message under the same message identifier
+- **THEN** one message is returned in the parent session and the copy is counted as left out
+
+#### Scenario: The same identifier in unrelated sessions
+
+- **WHEN** two sessions that are not in one branch lineage hold the same message identifier
+- **THEN** each is returned as its own message, as before
 
 ### Requirement: Unknown structure in a Hermes store stops the run
 

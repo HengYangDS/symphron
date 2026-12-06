@@ -22,4 +22,4 @@ None.
 
 New criteria file `criteria/hermes.toml` and function `extract_hermes`; the store is opened read-only through the standard library's `sqlite3`.
 
-Out of scope: replies given through Hermes's question control and the questions the agent asked (none exists in the store this was checked against; both come with the question log), and deduplication across forked sessions.
+Out of scope: the questions the agent asked outside the `clarify` tool, and writing to the store or to a live session.
