@@ -12,6 +12,7 @@ from hermes_store import (
     session,
     steer,
 )
+
 from symphron.extract import UnknownFormat
 from symphron.record import store_words
 
@@ -115,6 +116,29 @@ class ExtractHermesAnswers(HermesStore):
 
         self.stops([session()], rows, "described")
 
+    def test_a_control_row_with_no_responses_under_a_known_outcome_is_skipped(self):
+        rows = [
+            {
+                "role": "tool",
+                "tool_name": "clarify",
+                "content": clarify(outcome="timed_out"),
+            }
+        ]
+        result = self.run_on([session()], rows)
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.counts.get("other", 0), 0)
+
+    def test_an_outcome_the_criteria_do_not_know_stops_the_run(self):
+        rows = [
+            {
+                "role": "tool",
+                "tool_name": "clarify",
+                "content": clarify(response("Ship it?", "answered", "Yes."), outcome="abandoned"),
+            }
+        ]
+        self.stops([session()], rows, "abandoned")
+
     def test_a_control_row_that_holds_no_responses_stops_the_run(self):
         for content in (
             "not json",
@@ -181,7 +205,9 @@ class ExtractHermesAnswers(HermesStore):
             ],
         )
 
-    def test_a_message_copied_into_a_branch_session_is_returned_once_in_the_parent(self):
+    def test_a_message_copied_into_a_branch_session_is_returned_once_in_the_parent(
+        self,
+    ):
         child = session(
             "desktop",
             "sess-child",

@@ -4,43 +4,51 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC
+from datetime import datetime
 from pathlib import Path
 
-from symphron.extraction import (
-    Extraction,
-    UnknownFormat,
-    _criteria,
-    _joined_text,
-    _keep,
-    _leave_out,
-    _stops_on_an_unexpected_shape,
-)
+from symphron.extraction import Extraction
+from symphron.extraction import UnknownFormat
+from symphron.extraction import _criteria
+from symphron.extraction import _joined_text
+from symphron.extraction import _keep
+from symphron.extraction import _leave_out
+from symphron.extraction import _stops_on_an_unexpected_shape
 
 
 def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) -> None:
     present = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
     missing = [column for column in wanted if column not in present]
     if missing:
-        raise UnknownFormat(
+        msg = (
             f"table {table} has no column {', '.join(missing)}; "
             f"not a store the criteria for {agent} know"
         )
+        raise UnknownFormat(msg)
 
 
 def _config(session: sqlite3.Row) -> dict:
-    """A session's model configuration; a value that is not an object states nothing."""
-    try:
-        config = json.loads(session["model_config"] or "{}")
-    except (json.JSONDecodeError, TypeError):
+    """A session's model configuration; stops if the value is present but not a JSON object."""
+    raw = session["model_config"]
+    if raw is None or raw == "":
         return {}
-    return config if isinstance(config, dict) else {}
+    try:
+        config = json.loads(raw)
+    except (json.JSONDecodeError, RecursionError) as error:
+        msg = f"session {session['id']!r} has a model_config that is not valid JSON"
+        raise UnknownFormat(msg) from error
+    if not isinstance(config, dict):
+        msg = f"session {session['id']!r} has a model_config that is not an object"
+        raise UnknownFormat(msg)
+    return config
 
 
 def _uid(row: sqlite3.Row) -> str:
     uid = row["message_uid"]
     if not isinstance(uid, str) or not uid:
-        raise UnknownFormat(f"message row {row['id']} has no message uid")
+        msg = f"message row {row['id']} has no message uid"
+        raise UnknownFormat(msg)
     return uid
 
 
@@ -48,7 +56,8 @@ def _when(row: sqlite3.Row, message_id: str) -> str:
     try:
         return datetime.fromtimestamp(row["timestamp"], UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (OverflowError, OSError, TypeError, ValueError) as error:
-        raise UnknownFormat(f"message {message_id!r} has a timestamp that is not a time") from error
+        msg = f"message {message_id!r} has a timestamp that is not a time"
+        raise UnknownFormat(msg) from error
 
 
 def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
@@ -60,9 +69,8 @@ def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
     except (json.JSONDecodeError, RecursionError):
         parts = None
     if not isinstance(parts, list):
-        raise UnknownFormat(
-            f"message {message_id!r} holds structured content that is not a list of parts"
-        )
+        msg = f"message {message_id!r} holds structured content that is not a list of parts"
+        raise UnknownFormat(msg)
     texts = [part for part in parts if isinstance(part, dict) and part.get("type") == "text"]
     return _joined_text(texts), len(parts) - len(texts)
 
@@ -71,10 +79,11 @@ def _steered(content: str, message_id: str, opening: str, closing: str) -> str:
     """The person's text inside the client's out-of-band wrapper; any other form stops the run."""
     head, tail = opening + "\n", "\n" + closing
     if not (content.startswith(head) and content.endswith(tail)):
-        raise UnknownFormat(
+        msg = (
             f"message {message_id!r} is marked as a mid-turn steer but does not hold the "
             "client's wrapper exactly"
         )
+        raise UnknownFormat(msg)
     return content[len(head) : -len(tail)]
 
 
@@ -85,7 +94,8 @@ def extract_hermes(path: Path) -> Extraction:
     and an answer given through the question control is returned with its question. The store may
     hold several copies of one message: rows of one session that share a message uid are one
     message, and a copy the client made for a branch session is returned once, where it was
-    first said."""
+    first said.
+    """
     criteria = _criteria("hermes")
     agent, prefix = criteria["agent"], criteria["content_json_prefix"]
     generated = set(criteria["generated_display_kinds"])
@@ -102,13 +112,13 @@ def extract_hermes(path: Path) -> Extraction:
         sessions: dict[str, dict] = {}
         for session in db.execute("SELECT id, source, model_config FROM sessions"):
             if session["id"] in sessions:
-                raise UnknownFormat(f"two session rows share the id {session['id']!r}")
+                msg = f"two session rows share the id {session['id']!r}"
+                raise UnknownFormat(msg)
             config = _config(session)
             parent = config.get(criteria["branch_parent_marker"])
             if parent is not None and (not isinstance(parent, str) or not parent):
-                raise UnknownFormat(
-                    f"session {session['id']!r} names a branch parent that is not a session id"
-                )
+                msg = f"session {session['id']!r} names a branch parent that is not a session id"
+                raise UnknownFormat(msg)
             sessions[session["id"]] = {
                 "source": session["source"],
                 "delegated": criteria["delegate_marker"] in config,
@@ -116,10 +126,19 @@ def extract_hermes(path: Path) -> Extraction:
             }
         for (role,) in db.execute("SELECT DISTINCT role FROM messages"):
             if role != criteria["user_role"] and role not in criteria["other_roles"]:
-                raise UnknownFormat(f"message role {role!r} is not in the criteria for {agent}")
+                msg = f"message role {role!r} is not in the criteria for {agent}"
+                raise UnknownFormat(msg)
         rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
     finally:
         db.close()
+
+    for sid, s in sessions.items():
+        if s["parent"] is not None and s["parent"] not in sessions:
+            msg = (
+                f"session {sid!r} names {s['parent']!r} as a branch parent, "
+                "but that session is not in the store"
+            )
+            raise UnknownFormat(msg)
 
     def lineage(session_id: str) -> tuple[str, int]:
         """The session its branch line starts at, and how many branches lie between."""
@@ -127,9 +146,8 @@ def extract_hermes(path: Path) -> Extraction:
         while (parent := sessions[session_id]["parent"]) is not None:
             depth += 1
             if parent in seen:
-                raise UnknownFormat(f"session {session_id!r} is its own branch ancestor")
-            if parent not in sessions:
-                return parent, depth
+                msg = f"session {session_id!r} is its own branch ancestor"
+                raise UnknownFormat(msg)
             seen.add(parent)
             session_id = parent
         return session_id, depth
@@ -138,18 +156,21 @@ def extract_hermes(path: Path) -> Extraction:
     for row in rows:
         session = sessions.get(row["session_id"])
         if session is None:
-            raise UnknownFormat(
+            msg = (
                 f"message row {row['id']} names session {row['session_id']!r}, "
                 "which is not in the store"
             )
+            raise UnknownFormat(msg)
         source = session["source"]
         if source not in sources:
-            raise UnknownFormat(f"session source {source!r} is not in the criteria for {agent}")
+            msg = f"session source {source!r} is not in the criteria for {agent}"
+            raise UnknownFormat(msg)
         role, kind = row["role"], row["display_kind"]
 
         if role == criteria["user_role"]:
             if kind is not None and kind != steer_kind and kind not in generated:
-                raise UnknownFormat(f"display kind {kind!r} is not in the criteria for {agent}")
+                msg = f"display kind {kind!r} is not in the criteria for {agent}"
+                raise UnknownFormat(msg)
             reasons = {
                 "delegate session": session["delegated"],
                 f"display kind {kind}": kind in generated,
@@ -188,46 +209,62 @@ def extract_hermes(path: Path) -> Extraction:
         if control is None or role != control["role"]:
             continue  # another tool's result, not a message the person gave
         message_id = _uid(row)
-        if session["delegated"]:
-            _leave_out(result, "delegate session")
+        client_marks = {
+            "delegate session": session["delegated"],
+            f"display kind {kind}": kind in generated,
+            "compaction summary": row["_compressed_summary"],
+            "observed only": row["observed"],
+        }
+        if any(client_marks.values()):
+            _leave_out(result, next(reason for reason, holds in client_marks.items() if holds))
             continue
         try:
             payload = json.loads(row["content"] or "")
         except (json.JSONDecodeError, RecursionError):
             payload = None
-        responses = payload.get(control["responses"]) if isinstance(payload, dict) else None
-        outcome = payload.get(control["outcome"]) if isinstance(payload, dict) else None
-        if not isinstance(responses, list) or not responses or not isinstance(outcome, str):
-            raise UnknownFormat(
-                f"question control row {message_id!r} holds no responses with an outcome"
-            )
+        if not isinstance(payload, dict):
+            msg = f"question control row {message_id!r} holds content that is not an object"
+            raise UnknownFormat(msg)
+        outcome = payload.get(control["outcome"])
+        responses = payload.get(control["responses"])
+        if not isinstance(outcome, str):
+            msg = f"question control row {message_id!r} holds no outcome"
+            raise UnknownFormat(msg)
+        if outcome not in control["outcomes"]:
+            msg = f"question control outcome {outcome!r} is not in the criteria for {agent}"
+            raise UnknownFormat(msg)
+        if not isinstance(responses, list):
+            msg = f"question control row {message_id!r} holds responses that are not a list"
+            raise UnknownFormat(msg)
+        if not responses:
+            continue  # a known outcome with no responses states nothing
         for response in responses:
             if not isinstance(response, dict):
-                raise UnknownFormat(
-                    f"question control row {message_id!r} holds a response that is not an object"
-                )
+                msg = f"question control row {message_id!r} holds a response that is not an object"
+                raise UnknownFormat(msg)
             question, status = (
                 response.get(control["question"]),
                 response.get(control["status"]),
             )
             if not isinstance(question, str) or not question:
-                raise UnknownFormat(
-                    f"question control row {message_id!r} holds a response without a question"
-                )
+                msg = f"question control row {message_id!r} holds a response without a question"
+                raise UnknownFormat(msg)
             if status in control["answered_statuses"]:
                 answer = response.get(control["answer"])
                 if isinstance(answer, list) and all(isinstance(item, str) for item in answer):
                     answer = "; ".join(answer)
                 if not isinstance(answer, str) or not answer:
-                    raise UnknownFormat(
+                    msg = (
                         f"question control row {message_id!r} holds an answered question "
                         "without an answer"
                     )
+                    raise UnknownFormat(msg)
             elif status in control["unanswered_statuses"]:
                 _leave_out(result, "no answer")
                 continue
             else:
-                raise UnknownFormat(f"answer status {status!r} is not in the criteria for {agent}")
+                msg = f"answer status {status!r} is not in the criteria for {agent}"
+                raise UnknownFormat(msg)
             events.append(
                 {
                     "session": row["session_id"],
@@ -253,9 +290,8 @@ def extract_hermes(path: Path) -> Extraction:
 
     for copies in said.values():
         if len({copy["content"].strip() for copy in copies}) > 1:
-            raise UnknownFormat(
-                f"rows that share the message uid {copies[0]['uid']!r} hold different texts"
-            )
+            msg = f"rows that share the message uid {copies[0]['uid']!r} hold different texts"
+            raise UnknownFormat(msg)
         holder = min((copy["session"] for copy in copies), key=depths.__getitem__)
         for copy in copies:
             if copy["session"] != holder:
@@ -268,10 +304,11 @@ def extract_hermes(path: Path) -> Extraction:
         if chosen["source"] == "control":
             text, evidence = chosen["text"], chosen["evidence"]
         else:
-            steered = any(copy["steer"] for copy in kept)
+            steered = any(copy["steer"] for copy in copies)
             if steered:
+                marked = next(copy for copy in copies if copy["steer"])
                 text = _steered(
-                    chosen["content"],
+                    marked["content"],
                     chosen["uid"],
                     criteria["steer_open"],
                     criteria["steer_close"],

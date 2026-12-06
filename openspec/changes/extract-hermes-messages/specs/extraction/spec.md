@@ -88,10 +88,25 @@ The extraction SHALL return each answered response in a `clarify` tool row as a 
 - **WHEN** a response is skipped or left unanswered
 - **THEN** no message is returned for it and it is counted as left out
 
+#### Scenario: A control row that holds no responses
+
+- **WHEN** a control row holds no responses and states an outcome the criteria list
+- **THEN** no message and no count comes from it
+
+#### Scenario: An outcome the criteria do not know
+
+- **WHEN** a control row states an outcome the criteria do not list
+- **THEN** extraction stops with an error naming that outcome
+
 #### Scenario: A status the criteria do not know
 
 - **WHEN** a response states a status the criteria do not list
 - **THEN** extraction stops with an error naming that status
+
+#### Scenario: A control row the client marked itself
+
+- **WHEN** a control row carries a mark the criteria list as the client's own
+- **THEN** it is not returned and is counted as left out under that mark
 
 ### Requirement: A mid-turn steer is returned as the person's text
 
