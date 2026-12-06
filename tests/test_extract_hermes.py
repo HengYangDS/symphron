@@ -1,75 +1,28 @@
-"""Extraction of a Hermes session store, on a store the test builds from invented rows."""
+"""Extraction of a Hermes session store's user messages, on invented rows."""
 
 import json
-import sqlite3
 import tempfile
-import unittest
 from pathlib import Path
 
+from hermes_store import SESSION, HermesStore, session, store
 from symphron.extract import UnknownFormat, extract_hermes
 
-SESSION = "sess-invented-1"
-MESSAGE_COLUMNS = (
-    "session_id, role, content, api_content, display_kind, _compressed_summary, observed, "
-    "active, compacted, message_uid, timestamp"
-)
 
-
-def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY KEY"):
-    """A session store with the columns the extraction reads; rows are dicts with defaults."""
-    path = Path(folder) / "state.db"
-    columns = [c.strip() for c in MESSAGE_COLUMNS.split(",") if c.strip() != drop_column]
-    with sqlite3.connect(path) as db:
-        db.execute(
-            f"CREATE TABLE sessions (id TEXT {session_key}, source TEXT NOT NULL, "
-            "model_config TEXT)"
-        )
-        db.execute(
-            f"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(columns)})"
-        )
-        for session in sessions:
-            db.execute(
-                "INSERT INTO sessions VALUES (?, ?, ?)",
-                (session["id"], session["source"], session.get("model_config")),
-            )
-        for number, message in enumerate(messages, start=1):
-            row = {
-                "session_id": SESSION,
-                "role": "user",
-                "content": "",
-                "api_content": None,
-                "display_kind": None,
-                "_compressed_summary": 0,
-                "observed": 0,
-                "active": 1,
-                "compacted": 0,
-                "message_uid": f"uid-{number}",
-                "timestamp": 1924992000.0 + number,
-            } | message
-            db.execute(
-                f"INSERT INTO messages ({', '.join(columns)}) "
-                f"VALUES ({', '.join('?' for _ in columns)})",
-                [row[c] for c in columns],
-            )
-    db.close()
-    return path
-
-
-def session(source="desktop", session_id=SESSION, **more):
-    return {"id": session_id, "source": source, **more}
-
-
-class ExtractHermes(unittest.TestCase):
-    def run_on(self, sessions, messages, **more):
-        with tempfile.TemporaryDirectory() as folder:
-            return extract_hermes(store(folder, sessions, messages, **more))
-
+class ExtractHermes(HermesStore):
     def test_message_of_an_interactive_session_is_pending_with_the_session_source(self):
         result = self.run_on([session()], [{"content": "Keep the public API unchanged."}])
 
         self.assertEqual(
             [
-                (m.source, m.text, m.agent, m.session, m.message_id, m.timestamp, m.evidence)
+                (
+                    m.source,
+                    m.text,
+                    m.agent,
+                    m.session,
+                    m.message_id,
+                    m.timestamp,
+                    m.evidence,
+                )
                 for m in result.messages
             ],
             [
@@ -86,7 +39,11 @@ class ExtractHermes(unittest.TestCase):
         )
 
     def test_no_message_is_ever_the_persons_own_words(self):
-        sessions = [session("desktop"), session("cli", "sess-2"), session("cron", "sess-3")]
+        sessions = [
+            session("desktop"),
+            session("cli", "sess-2"),
+            session("cron", "sess-3"),
+        ]
         messages = [
             {"content": "One."},
             {"content": "Two.", "session_id": "sess-2"},
@@ -146,16 +103,15 @@ class ExtractHermes(unittest.TestCase):
 
             self.assertIn("uid-1", str(raised.exception))
 
-    def stops(self, sessions, messages, naming, **more):
-        with self.assertRaises(UnknownFormat) as raised:
-            self.run_on(sessions, messages, **more)
-        self.assertIn(naming, str(raised.exception))
-
     def test_role_the_criteria_do_not_know_stops_the_run(self):
         self.stops([session()], [{"role": "User", "content": "Typed here?"}], "User")
 
     def test_structured_content_nested_too_deep_stops_the_run(self):
-        self.stops([session()], [{"content": "\x00json:" + "[" * 100_000 + "]" * 100_000}], "uid-1")
+        self.stops(
+            [session()],
+            [{"content": "\x00json:" + "[" * 100_000 + "]" * 100_000}],
+            "uid-1",
+        )
 
     def test_copies_that_hold_different_texts_stop_the_run(self):
         copies = [
@@ -175,7 +131,10 @@ class ExtractHermes(unittest.TestCase):
 
     def test_two_session_rows_with_one_id_stop_the_run(self):
         self.stops(
-            [session(), session("cron")], [{"content": "Whose session?"}], SESSION, session_key=""
+            [session(), session("cron")],
+            [{"content": "Whose session?"}],
+            SESSION,
+            session_key="",
         )
 
     def test_timestamp_that_is_not_a_time_stops_the_run(self):
@@ -184,13 +143,17 @@ class ExtractHermes(unittest.TestCase):
 
     def test_message_whose_session_is_not_in_the_store_stops_the_run(self):
         with self.assertRaises(UnknownFormat) as raised:
-            self.run_on([session()], [{"content": "From nowhere.", "session_id": "sess-missing"}])
+            self.run_on(
+                [session()],
+                [{"content": "From nowhere.", "session_id": "sess-missing"}],
+            )
 
         self.assertIn("sess-missing", str(raised.exception))
 
     def test_message_archived_by_a_compaction_is_still_returned(self):
         result = self.run_on(
-            [session()], [{"content": "Said before the compaction.", "active": 0, "compacted": 1}]
+            [session()],
+            [{"content": "Said before the compaction.", "active": 0, "compacted": 1}],
         )
 
         self.assertEqual(
@@ -200,7 +163,8 @@ class ExtractHermes(unittest.TestCase):
 
     def test_message_the_person_took_back_says_so(self):
         result = self.run_on(
-            [session()], [{"content": "Delete everything.", "active": 0, "compacted": 0}]
+            [session()],
+            [{"content": "Delete everything.", "active": 0, "compacted": 0}],
         )
 
         self.assertEqual(
@@ -210,8 +174,18 @@ class ExtractHermes(unittest.TestCase):
 
     def test_copies_of_one_message_are_returned_once(self):
         copies = [
-            {"content": "Rename the module.", "message_uid": "uid-a", "active": 0, "compacted": 0},
-            {"content": "Rename the module.", "message_uid": "uid-a", "active": 0, "compacted": 0},
+            {
+                "content": "Rename the module.",
+                "message_uid": "uid-a",
+                "active": 0,
+                "compacted": 0,
+            },
+            {
+                "content": "Rename the module.",
+                "message_uid": "uid-a",
+                "active": 0,
+                "compacted": 0,
+            },
             {"content": "Rename the module.", "message_uid": "uid-a", "active": 1},
         ]
         result = self.run_on([session()], copies)
@@ -224,19 +198,39 @@ class ExtractHermes(unittest.TestCase):
 
     def test_message_whose_every_copy_was_taken_back_says_so_once(self):
         copies = [
-            {"content": "Drop the table.", "message_uid": "uid-b", "active": 0, "compacted": 0}
+            {
+                "content": "Drop the table.",
+                "message_uid": "uid-b",
+                "active": 0,
+                "compacted": 0,
+            }
         ] * 2
         result = self.run_on([session()], copies)
 
         self.assertEqual(
             [(m.text, m.evidence) for m in result.messages],
-            [("Drop the table.", "session source=desktop; taken back (rewind, edit or retry)")],
+            [
+                (
+                    "Drop the table.",
+                    "session source=desktop; taken back (rewind, edit or retry)",
+                )
+            ],
         )
 
     def test_text_of_a_copy_that_still_stands_is_the_one_returned(self):
         copies = [
-            {"content": "Deploy on Monday.\n", "message_uid": "uid-c", "active": 0, "compacted": 0},
-            {"content": "Deploy on Monday.", "message_uid": "uid-c", "active": 0, "compacted": 1},
+            {
+                "content": "Deploy on Monday.\n",
+                "message_uid": "uid-c",
+                "active": 0,
+                "compacted": 0,
+            },
+            {
+                "content": "Deploy on Monday.",
+                "message_uid": "uid-c",
+                "active": 0,
+                "compacted": 1,
+            },
         ]
         result = self.run_on([session()], copies)
 
@@ -309,10 +303,13 @@ class ExtractHermes(unittest.TestCase):
 
     def test_delegate_child_session_is_left_out_whole(self):
         child = session(
-            "desktop", "sess-child", model_config=json.dumps({"_delegate_from": SESSION})
+            "desktop",
+            "sess-child",
+            model_config=json.dumps({"_delegate_from": SESSION}),
         )
         result = self.run_on(
-            [session(), child], [{"content": "Summarise the diff.", "session_id": "sess-child"}]
+            [session(), child],
+            [{"content": "Summarise the diff.", "session_id": "sess-child"}],
         )
 
         self.assertEqual(result.messages, [])
@@ -321,8 +318,17 @@ class ExtractHermes(unittest.TestCase):
     def test_rows_of_other_roles_are_not_messages(self):
         result = self.run_on(
             [session()],
-            [{"role": "assistant", "content": "Done."}, {"role": "tool", "content": "ok"}],
+            [
+                {"role": "assistant", "content": "Done."},
+                {"role": "tool", "content": "ok"},
+            ],
         )
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.counts["other"], 0)
+
+    def test_a_session_meta_row_the_client_wrote_is_not_a_message(self):
+        result = self.run_on([session()], [{"role": "session_meta", "content": None}])
 
         self.assertEqual(result.messages, [])
         self.assertEqual(result.counts["other"], 0)
@@ -353,7 +359,3 @@ class ExtractHermes(unittest.TestCase):
 
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["state.db"])
-
-
-if __name__ == "__main__":
-    unittest.main()
