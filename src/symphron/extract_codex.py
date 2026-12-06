@@ -71,7 +71,8 @@ def extract_codex(path: Path) -> Extraction:
             raise UnknownFormat("record marked as copied in a log whose header names no parent")
         if copied and said:
             raise UnknownFormat(
-                f"user message {said[-1]['id']} sits before a record copied from the forked thread, so whose it is cannot be told"
+                f"user message {said[-1]['id']} sits before a record copied from the forked "
+                "thread, so whose it is cannot be told"
             )
         started = payload.get("type") == "task_started"
         message = (
@@ -86,7 +87,8 @@ def extract_codex(path: Path) -> Extraction:
         )
         if payload.get("role") == "user" and not message:
             raise UnknownFormat(
-                f"a user-role payload sits in a record of type {record.get('type')!r}, which the criteria for {agent} do not know"
+                f"a user-role payload sits in a record of type {record.get('type')!r}, "
+                f"which the criteria for {agent} do not know"
             )
         if not (started or message or item.get("type") == "UserMessage"):
             continue
@@ -117,7 +119,8 @@ def extract_codex(path: Path) -> Extraction:
                 continue
             if not (isinstance(kinds, list) and len(kinds) == 1 and kinds[0] in paired | unpaired):
                 raise UnknownFormat(
-                    f"user message {found!r} states content kinds {kinds!r}, which the criteria for {agent} do not know"
+                    f"user message {found!r} states content kinds {kinds!r}, "
+                    f"which the criteria for {agent} do not know"
                 )
             parts = payload.get("content")
             problems = {
@@ -207,6 +210,7 @@ def extract_codex(path: Path) -> Extraction:
     for turn, done in completed.items():
         if matched[turn] < len(done):
             raise UnknownFormat(
-                f"turn {turn}: completed user message {done[matched[turn]]['id']} matches no message handed to the model as the user's text"
+                f"turn {turn}: completed user message {done[matched[turn]]['id']} matches no "
+                "message handed to the model as the user's text"
             )
     return result

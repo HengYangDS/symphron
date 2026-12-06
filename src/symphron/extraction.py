@@ -7,8 +7,7 @@ import hashlib
 import json
 import tomllib
 from collections import Counter
-from dataclasses import dataclass
-from dataclasses import field
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
@@ -42,7 +41,8 @@ class Extraction:
 
 
 def _stops_on_an_unexpected_shape(extract):
-    """A record whose shape the code does not expect stops the run, like a value the criteria do not know."""
+    """A record whose shape the code does not expect stops the run, like a value the criteria
+    do not know."""
 
     @functools.wraps(extract)
     def run(path: Path) -> Extraction:
@@ -57,7 +57,8 @@ def _stops_on_an_unexpected_shape(extract):
             ValueError,
         ) as error:
             raise UnknownFormat(
-                f"a record has a shape this extraction does not expect ({type(error).__name__}: {error})"
+                f"a record has a shape this extraction does not expect "
+                f"({type(error).__name__}: {error})"
             ) from error
 
     return run
@@ -98,11 +99,12 @@ def _keep(
     unique=None,
     **more,
 ) -> None:
-    """Return a message. `unique` is what identifies it where the record id alone does; otherwise the
-    record id, its time and, for an answer of a form, its question do."""
+    """Return a message. `unique` is what identifies it where the record id alone does;
+    otherwise the record id, its time and, for an answer of a form, its question do."""
     if not all(isinstance(value, str) and value for value in (session, message_id, timestamp)):
         raise UnknownFormat(
-            f"{agent} message {message_id!r} lacks an id, a session or a time, so it cannot be cited"
+            f"{agent} message {message_id!r} lacks an id, a session or a time, "
+            "so it cannot be cited"
         )
     identity = unique or (session, message_id, timestamp, more.get("question"))
     if identity in result.returned:
@@ -116,7 +118,8 @@ def _keep(
 
 
 def _leave_out(result: Extraction, reason: str) -> None:
-    """Count a user-role record that is not returned, under its reason; `counts["other"]` is their total."""
+    """Count a user-role record that is not returned, under its reason; `counts["other"]` is
+    their total."""
     result.left_out[reason] += 1
     result.counts["other"] += 1
 

@@ -27,10 +27,17 @@ def main() -> int:
 
     event = payload.get("hook_event_name", "")
     source = payload.get("source")
-    entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, "source": source, "session": payload.get("session_id")}
+    entry = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "event": event,
+        "source": source,
+        "session": payload.get("session_id"),
+    }
     with open(data / "deliveries.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps(entry) + "\n")
-    print(f"symphron delivery check: {event}{f' ({source})' if source else ''} reached this session.")
+    print(
+        f"symphron delivery check: {event}{f' ({source})' if source else ''} reached this session."
+    )
     return 0
 
 

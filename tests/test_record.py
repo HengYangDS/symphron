@@ -1,7 +1,6 @@
 """The append-only ledger and the words store, on temporary folders and invented messages."""
 
 import hashlib
-import json
 import multiprocessing
 import tempfile
 import unittest
@@ -14,8 +13,16 @@ from symphron.record import LedgerFault, RewrittenWords, append, entries, store_
 def message(text="keep the old name", session="sess-invented", record="rec-1", **more):
     import hashlib
 
-    fields = dict(source="own", text=text, sha256=hashlib.sha256(text.encode()).hexdigest(), agent="claude-code",
-                  session=session, message_id=record, timestamp="2031-01-02T03:04:05.000Z", evidence="origin.kind=human")
+    fields = dict(
+        source="own",
+        text=text,
+        sha256=hashlib.sha256(text.encode()).hexdigest(),
+        agent="claude-code",
+        session=session,
+        message_id=record,
+        timestamp="2031-01-02T03:04:05.000Z",
+        evidence="origin.kind=human",
+    )
     return Message(**(fields | more))
 
 
@@ -84,7 +91,7 @@ class Ledger(unittest.TestCase):
         append(self.path, [{"key": "a"}])
         prev = hashlib.sha256(self.path.read_bytes()).hexdigest()
         with open(self.path, "a") as ledger:
-            ledger.write('{"entry":{"key":"\\ud800"},"prev":"%s"}\n' % prev)
+            ledger.write(f'{{"entry":{{"key":"\\ud800"}},"prev":"{prev}"}}\n')
         with self.assertRaises(LedgerFault) as raised:
             verify(self.path)
         self.assertEqual(raised.exception.line, 2)
@@ -104,7 +111,10 @@ class Ledger(unittest.TestCase):
 
     def test_two_writers_at_once(self):
         context = multiprocessing.get_context("spawn")
-        writers = [context.Process(target=_append_many, args=(str(self.path), name, 40)) for name in ("x", "y")]
+        writers = [
+            context.Process(target=_append_many, args=(str(self.path), name, 40))
+            for name in ("x", "y")
+        ]
         for writer in writers:
             writer.start()
         for writer in writers:
@@ -132,29 +142,63 @@ class Words(unittest.TestCase):
         store_words(self.path, [message(record="rec-1")])
         before = self.path.read_bytes()
         with self.assertRaises(RewrittenWords) as raised:
-            store_words(self.path, [message("a new one", record="rec-9"), message("keep the new name", record="rec-1")])
+            store_words(
+                self.path,
+                [
+                    message("a new one", record="rec-9"),
+                    message("keep the new name", record="rec-1"),
+                ],
+            )
         self.assertIn("rec-1", str(raised.exception))
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_a_copy_in_a_forked_session(self):
-        self.assertEqual(store_words(self.path, [message(session="sess-a"), message(session="sess-b")]), (2, 0))
+        self.assertEqual(
+            store_words(self.path, [message(session="sess-a"), message(session="sess-b")]), (2, 0)
+        )
 
     def test_one_button_reply_seen_under_another_question_is_one_message(self):
-        first = message("Yes", source="control", control="mcp__ccd_turn__wrap_up", question="Keep it?")
+        first = message(
+            "Yes", source="control", control="mcp__ccd_turn__wrap_up", question="Keep it?"
+        )
         store_words(self.path, [first])
         with self.assertRaises(RewrittenWords):
-            store_words(self.path, [message("Yes", source="control", control="mcp__ccd_turn__wrap_up", question="Rename it?")])
+            store_words(
+                self.path,
+                [
+                    message(
+                        "Yes",
+                        source="control",
+                        control="mcp__ccd_turn__wrap_up",
+                        question="Rename it?",
+                    )
+                ],
+            )
         self.assertEqual(verify(self.path), 1)
 
     def test_two_answers_of_one_form_are_two_messages(self):
-        answers = [message("Yes", source="control", control="AskUserQuestion", question=q) for q in ("First?", "Second?")]
+        answers = [
+            message("Yes", source="control", control="AskUserQuestion", question=q)
+            for q in ("First?", "Second?")
+        ]
         self.assertEqual(store_words(self.path, answers), (2, 0))
 
     def test_what_a_stored_message_keeps(self):
         reply = message("Yes", source="control", control="AskUserQuestion", question="Rename it?")
         store_words(self.path, [reply])
         entry = next(entries(self.path))
-        for name in ("text", "sha256", "agent", "session", "message_id", "timestamp", "source", "evidence", "control", "question"):
+        for name in (
+            "text",
+            "sha256",
+            "agent",
+            "session",
+            "message_id",
+            "timestamp",
+            "source",
+            "evidence",
+            "control",
+            "question",
+        ):
             self.assertEqual(entry[name], getattr(reply, name), name)
         self.assertEqual(entry["kind"], "words")
 
@@ -162,7 +206,6 @@ class Words(unittest.TestCase):
         with self.assertRaises(ValueError):
             store_words(self.path, [message(sha256="0" * 64)])
         self.assertFalse(self.path.exists())
-
 
 
 # An invented token in the shape of a GitHub personal access token; it grants nothing.
@@ -181,7 +224,9 @@ class Redaction(unittest.TestCase):
         store_words(self.path, [message(f"use this token: {TOKEN} for the run")])
         entry = next(entries(self.path))
         self.assertNotIn(TOKEN, entry["text"])
-        self.assertTrue(entry["text"].startswith("use this token: ") and entry["text"].endswith(" for the run"))
+        self.assertTrue(
+            entry["text"].startswith("use this token: ") and entry["text"].endswith(" for the run")
+        )
         self.assertIn("github-pat", entry["text"])
         self.assertEqual(entry["redacted"], 1)
         self.assertEqual(entry["sha256"], hashlib.sha256(entry["text"].encode()).hexdigest())
@@ -209,4 +254,3 @@ class Redaction(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

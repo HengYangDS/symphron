@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from symphron.extraction import (
@@ -24,7 +23,8 @@ def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) 
     missing = [column for column in wanted if column not in present]
     if missing:
         raise UnknownFormat(
-            f"table {table} has no column {', '.join(missing)}; not a store the criteria for {agent} know"
+            f"table {table} has no column {', '.join(missing)}; "
+            f"not a store the criteria for {agent} know"
         )
 
 
@@ -64,7 +64,8 @@ def extract_hermes(path: Path) -> Extraction:
         session, kind = sessions.get(row["session_id"]), row["display_kind"]
         if session is None:
             raise UnknownFormat(
-                f"message row {row['id']} names session {row['session_id']!r}, which is not in the store"
+                f"message row {row['id']} names session {row['session_id']!r}, "
+                "which is not in the store"
             )
         source = session["source"]
         if source not in sources:
