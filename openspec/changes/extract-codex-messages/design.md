@@ -2,6 +2,12 @@
 
 `task_started` carries `turn_attribution.turn_trigger`. In five days of logs on one machine: `composer` on turns started from the desktop input box, `queue` on turns started by a message another agent queued, `exec` on scripted runs, `goal` on goal continuations, and `send_user_message_async_question` twice. `session_meta.source` names the kind of thread; the client's source code (tag `rust-v0.170.0`) gives its values: the plain strings `cli`, `vscode`, `exec`, `mcp`, `unknown`, and the tagged values `custom`, `internal` and `subagent`. Each user-role message handed to the model states its `content_item_kinds`.
 
+## Goals / Non-Goals
+
+**Goals:** return, count under a reason, or stop on every user-role record, for all three agents; keep each message origin pending with the trigger of its turn and the source of its thread as its only clues; set aside a fork's copied records by the client's mark.
+
+**Non-Goals:** inferring the person from a trigger or a thread source; reading past a second header that is not the named parent; unwrapping the goal's client wrapper; a command that runs over many logs; two returned messages under one id.
+
 ## Decisions
 
 - **The log gives clues, not evidence of the person.** The trigger is a free string that the client starting a turn declares; nothing validates it. A message accepted while a turn runs keeps that turn's label, and a sub-agent's turn inherits its parent's. No per-message field found says who wrote the text. So every message is origin pending, and the person confirms it, which is the exit the record format already has. Recording input-box turns as own words was tried on 2026-11-19 and reviewed on 2026-11-20 by two reviewers: one agreed under seven conditions, one disagreed. It is withdrawn.
