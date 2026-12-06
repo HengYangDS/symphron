@@ -2,7 +2,7 @@
 # requires every product source file to be in the report and exercised.
 [tool.coverage.run]
 branch = true
-source = ["src/symphron"]
+source = ["src/symphron", "adapters"]
 data_file = "build/runtime/work/coverage/.coverage"
 
 [tool.coverage.report]
