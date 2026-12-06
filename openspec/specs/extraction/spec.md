@@ -1,0 +1,360 @@
+# extraction Specification
+
+## Purpose
+
+Reads a coding agent's session record and returns each message with the evidence of its
+origin, so that a person's own words can be told apart from what an agent generated or
+another session relayed.
+
+## Requirements
+
+### Requirement: No Codex message is recorded as the person's own words
+
+The extraction SHALL return every user message of a Codex session log as origin pending, in the order the client handed them to the model, because no record of the log shows who sent a message. The evidence SHALL name the trigger the client declared for the message's turn, as declared by the client, and the source of its thread.
+
+#### Scenario: A turn the input box started
+
+- **WHEN** a message belongs to a turn whose declared trigger is the input box
+- **THEN** it is returned as origin pending, with that trigger and the thread source named
+
+#### Scenario: No trigger
+
+- **WHEN** a message belongs to a turn that states no trigger
+- **THEN** it is returned as origin pending, and the evidence says no trigger was stated
+
+#### Scenario: A later message of a turn
+
+- **WHEN** a turn holds more than one message
+- **THEN** the evidence of each message after the first says it is not the first of its turn
+
+#### Scenario: A turn that starts twice
+
+- **WHEN** two start records of one turn declare different triggers
+- **THEN** extraction stops with an error naming that turn
+
+#### Scenario: Turns that interleave
+
+- **WHEN** a message of one turn is handed to the model between two messages of another
+- **THEN** the three are returned in the order they were handed to the model
+
+### Requirement: A Codex thread is identified by the first header of its log
+
+The extraction SHALL take the thread and its source from the first session header of a log, SHALL name the source in the evidence whatever kind of thread it is, and SHALL stop on a source the criteria do not know, on a header without a thread id and on a record that comes before the header.
+
+#### Scenario: A sub-agent's or an internal thread
+
+- **WHEN** the first header states a tagged source the criteria list
+- **THEN** the thread's messages are returned as origin pending with that source named
+
+#### Scenario: A thread source the criteria do not know
+
+- **WHEN** a session log states a plain or tagged thread source that is not in the criteria
+- **THEN** extraction stops with an error naming that source
+
+#### Scenario: A record before the header
+
+- **WHEN** a turn start, a user message or a completed user message comes before the first session header
+- **THEN** extraction stops with an error
+
+### Requirement: A forked thread's log is read as its own thread
+
+The extraction SHALL treat a log whose first header names a fork parent as a fork, SHALL leave out and count a user message whose record is marked as copied, and SHALL say on each message it returns from such a log that the log is a forked thread's and the record is not marked as copied.
+
+#### Scenario: A fork
+
+- **WHEN** a log's first header names a parent, its second header is that parent, and it holds a copied message and a new one
+- **THEN** only the new message is returned, its evidence says the log is a forked thread's and the record is not marked as copied, and the copy is counted as left out
+
+#### Scenario: A fork without the parent's header
+
+- **WHEN** a log's first header names a parent and the log holds a copied message and a new one, with no second header
+- **THEN** only the new message is returned, with the same statement in its evidence
+
+### Requirement: A record whose thread cannot be told stops the run
+
+The extraction SHALL accept one second session header only when it is the parent the first header names, and SHALL stop on any other second header, on a record marked as copied in a log that names no parent, and on a message that is not marked and sits before a copied record.
+
+#### Scenario: A second header that is not the parent
+
+- **WHEN** a log holds a second session header that the first header does not name as its fork parent
+- **THEN** extraction stops with an error
+
+#### Scenario: An unmarked message among copied history
+
+- **WHEN** a message that is not marked as copied comes before a record that is
+- **THEN** extraction stops with an error naming that message
+
+#### Scenario: A copy in a log that names no parent
+
+- **WHEN** a record is marked as copied and the log's first header names no fork parent
+- **THEN** extraction stops with an error
+
+### Requirement: A Codex user message is read from two records that agree
+
+The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run.
+
+#### Scenario: A message with no completed item
+
+- **WHEN** a message marked as the user's text has no completed item in its turn
+- **THEN** it is returned as origin pending, and its evidence says no completed item was recorded
+
+#### Scenario: The id and time of a message a completed item reports
+
+- **WHEN** a message marked as the user's text has a completed item of its turn with the same text
+- **THEN** the returned message carries that completed item's id and time
+
+#### Scenario: The id and time of a message no completed item reports
+
+- **WHEN** a message marked as the user's text has no completed item
+- **THEN** the returned message carries its own record's id and time
+
+#### Scenario: A turn cut short after its first message
+
+- **WHEN** a turn holds two messages and a completed item for the first only
+- **THEN** both are returned, and the evidence of the second says no completed item was recorded
+
+#### Scenario: Texts that differ
+
+- **WHEN** a completed user message carries a text other than the one handed to the model
+- **THEN** extraction stops with an error naming the completed message
+
+#### Scenario: A completed message of another thread
+
+- **WHEN** a completed user message names a thread other than the log's, or names none
+- **THEN** extraction stops with an error naming the completed message
+
+#### Scenario: Two messages that would share an id
+
+- **WHEN** a message with no completed item and a completed message of another turn carry the same id
+- **THEN** extraction stops with an error naming that id
+
+### Requirement: The kind of a Codex user-role message decides whether it is a message
+
+The extraction SHALL return a user-role message whose stated content kinds are exactly one kind the criteria list as the user's, SHALL leave out and count one whose kinds are all listed as injected, and SHALL stop on any other statement of kinds, on a message without an id of its own, on one that names no turn or another thread, and on one whose content is not a list of parts.
+
+#### Scenario: The goal set for a thread
+
+- **WHEN** a user-role message states the kind of a thread's goal
+- **THEN** it is returned as origin pending, as stored, with that kind named in the evidence
+
+#### Scenario: Content the client injected
+
+- **WHEN** every kind a user-role message states is listed as injected
+- **THEN** it is not returned and is counted as left out
+
+#### Scenario: A kind the criteria do not know
+
+- **WHEN** a user-role message states an unknown kind, a mix of the user's kind with another, or no kind
+- **THEN** extraction stops with an error
+
+#### Scenario: A message with no text
+
+- **WHEN** a message of the user's kind holds no text, with or without a completed item that holds none either
+- **THEN** it is not returned and is counted as left out
+
+#### Scenario: A message that names another thread
+
+- **WHEN** a user-role message, of the user's kind or injected, names a thread other than the log's
+- **THEN** extraction stops with an error naming that message
+
+#### Scenario: Content that is not text
+
+- **WHEN** a message holds text and a part that is not text or not an object
+- **THEN** the text is returned and the evidence says how many parts are not text
+
+### Requirement: A reply given through Codex's question control is a control reply
+
+The extraction SHALL return a message of the user's text whose whole text is the client's question-control wrapper as one control reply per question answered, each with the tool that asked, the question and the answer, and SHALL stop on a wrapper in any other form. The trigger of the turn SHALL be kept as a clue; it does not by itself make a message a reply, because a person can type in the turn a reply started.
+
+#### Scenario: Two questions answered in one message
+
+- **WHEN** a message of the user's text answers two questions through the question control
+- **THEN** it is returned as two control replies, in the order the client wrote them, each with its question and its answer
+
+#### Scenario: A typed message in the turn a reply came in
+
+- **WHEN** a turn the question control started also carries a message the person typed
+- **THEN** the typed message is returned as origin pending
+
+#### Scenario: A reply with no completed item
+
+- **WHEN** a question-control reply has no completed item in its turn
+- **THEN** each reply carries the message's own record id and time
+
+#### Scenario: Every answer blank
+
+- **WHEN** every answer in the wrapper is blank
+- **THEN** the message is not returned and is counted as left out
+
+#### Scenario: The wrapper in another form
+
+- **WHEN** a message holds the wrapper without its closing tag, around no JSON array, or with an item that is not a call, a question and an answer
+- **THEN** extraction stops with an error
+
+### Requirement: An extraction counts what it leaves out, by reason
+
+Every extraction SHALL count each user-role record it does not return under the reason it was left out, including a record that holds nothing the person typed, a tool result, answers whose question is not in the record, and a further stored copy of a message already returned.
+
+#### Scenario: Records left out for different reasons
+
+- **WHEN** a session record holds records left out for different reasons
+- **THEN** the result gives a count for each reason, and their sum is the number of records left out
+
+#### Scenario: A record with nothing the person typed
+
+- **WHEN** a Claude Code user record holds only a block the client added or only a picture
+- **THEN** it is not returned and is counted under that reason
+
+#### Scenario: Stored copies of one message
+
+- **WHEN** a Hermes store holds three rows of one message
+- **THEN** the message is returned once and two rows are counted as further copies
+
+#### Scenario: A form returned with no answer
+
+- **WHEN** a Claude Code record answers a known form with no answer, or with empty ones only
+- **THEN** it is not returned and is counted under that reason
+
+#### Scenario: A message with no text in a Hermes store
+
+- **WHEN** a Hermes user row holds no text, or structured content with no text part
+- **THEN** it is not returned and is counted as holding no text
+
+### Requirement: Every user-role record is returned, counted or stops the run
+
+For every agent, the extraction SHALL do exactly one of three things with a user-role record: return it, count it as left out under a reason, or stop the run with the unknown-format error. A record whose shape the extraction does not expect, and a message that lacks an id, a session or a time, SHALL stop the run. A line that is not a record SHALL be counted as unreadable.
+
+#### Scenario: Mutated records
+
+- **WHEN** one value, key, record or the order of two records of a valid session record is changed at random, many times from a fixed seed
+- **THEN** each run either stops with the unknown-format error or returns and counts, between them, exactly as many user-role records as the input holds (the answers of one form counting as one record), returns no message twice, and returns every message under the session or thread its record names
+
+#### Scenario: A line that is not a record
+
+- **WHEN** a line of a session file is valid JSON and not an object
+- **THEN** it is counted as unreadable and the rest is read
+
+#### Scenario: Typed text beside a tool result
+
+- **WHEN** a Claude Code user record holds a tool result and typed text
+- **THEN** extraction stops with an error naming the record
+
+#### Scenario: A row whose session is missing
+
+- **WHEN** a Hermes user row names a session that is not in the store
+- **THEN** extraction stops with an error naming that session
+
+#### Scenario: Structured content that cannot be read
+
+- **WHEN** a Hermes user row holds structured content that is not a list of parts, or is nested too deep to parse
+- **THEN** extraction stops with an error naming the message
+
+#### Scenario: A message that repeats a copied one
+
+- **WHEN** a Codex message that is not marked as copied carries the id of a record that is
+- **THEN** extraction stops with an error naming that id
+
+#### Scenario: A completed message with a part that is not an object
+
+- **WHEN** a completed Codex user message holds a content part that is not an object
+- **THEN** extraction stops with an error naming the completed message
+
+### Requirement: A session file is read one record per line feed
+
+The extraction SHALL split a session file at line feeds only, SHALL read each line as UTF-8, and SHALL count as unreadable a line that is not UTF-8, not JSON, nested too deep to parse, or not an object.
+
+#### Scenario: A line separator inside a record
+
+- **WHEN** the text of a record holds a Unicode line or paragraph separator
+- **THEN** the record is read whole and no line is counted as unreadable
+
+#### Scenario: A line that cannot be decoded or parsed
+
+- **WHEN** a session file holds a line that is not UTF-8, a line in another Unicode encoding and a line nested too deep to parse
+- **THEN** each is counted as unreadable and the rest is read
+
+### Requirement: No message is returned twice
+
+The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them; an answer that is only whitespace SHALL be left out, and a reply whose every answer is blank SHALL be counted as left out.
+
+#### Scenario: A form with two answers
+
+- **WHEN** a Claude Code record answers two questions of a known form
+- **THEN** two control replies are returned, each with its question, both citing that record, and nothing is counted as left out
+
+#### Scenario: The same record twice
+
+- **WHEN** a session file holds the same Claude Code record twice
+- **THEN** extraction stops with an error naming the record
+
+#### Scenario: One record id at two times
+
+- **WHEN** two Claude Code records share an id and differ in time
+- **THEN** both are returned
+
+#### Scenario: An id shared with an injected Codex record
+
+- **WHEN** a Codex user message carries the id of an earlier user-role record of any kind, copied or not
+- **THEN** extraction stops with an error naming that id
+
+### Requirement: Content the extraction cannot read as text is named or stops the run
+
+The extraction SHALL stop on Claude Code content that is neither text nor a list of blocks, SHALL name in the evidence how many blocks or parts of a returned message are not text, and SHALL treat a Codex text part whose text is not a string as a part that is not text.
+
+#### Scenario: Content that is neither text nor a list of blocks
+
+- **WHEN** a Claude Code user record holds no content, an object, a number or a list of bare strings
+- **THEN** extraction stops with an error naming the record
+
+#### Scenario: A picture beside typed text
+
+- **WHEN** a Claude Code user record holds a picture block and typed text
+- **THEN** the text is returned and the evidence says one block is not text
+
+### Requirement: A Hermes message is one text under one identifier at one time
+
+The extraction SHALL stop on a Hermes user row without a message uid, on rows that share a session and a message uid and hold different texts, on two session rows with one id, and on a timestamp that is not a time.
+
+#### Scenario: Copies that hold different texts
+
+- **WHEN** two rows share a session and a message uid and their texts differ by more than surrounding space
+- **THEN** extraction stops with an error naming that uid
+
+#### Scenario: A row without a message uid
+
+- **WHEN** a user row has no message uid
+- **THEN** extraction stops with an error
+
+#### Scenario: Two session rows with one id
+
+- **WHEN** the sessions table holds two rows with the same id
+- **THEN** extraction stops with an error naming that id
+
+#### Scenario: A timestamp that is not a time
+
+- **WHEN** a user row's timestamp is out of range, missing or not a number
+- **THEN** extraction stops with an error naming the message
+
+### Requirement: A user-role message in a record the criteria do not know stops the run
+
+The extraction SHALL stop when a message with the user's role sits in a record type the criteria list neither as read nor as a copy of what was sent to the model, and when a Hermes store holds a role the criteria do not list.
+
+#### Scenario: A Claude Code record type the criteria do not know
+
+- **WHEN** a record of an unlisted type carries a message with the user's role
+- **THEN** extraction stops with an error naming that type
+
+#### Scenario: A copy of a request sent to the model
+
+- **WHEN** a record of a type listed as a copy carries a message with the user's role
+- **THEN** it is neither returned nor counted
+
+#### Scenario: A Codex envelope the criteria do not know
+
+- **WHEN** a payload with the user's role sits in a record that is not a message handed to the model
+- **THEN** extraction stops with an error naming the record's type
+
+#### Scenario: A Hermes role the criteria do not know
+
+- **WHEN** a store holds a message whose role is not listed
+- **THEN** extraction stops with an error naming that role
