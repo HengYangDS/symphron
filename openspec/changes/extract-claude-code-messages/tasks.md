@@ -9,4 +9,4 @@
 
 ## 2. Close
 
-- [ ] 2.1 `openspec validate --all --strict` passes and the change is archived into `openspec/specs/`.
+- [x] 2.1 `openspec validate --all --strict` passes and the change is archived into `openspec/specs/`.
