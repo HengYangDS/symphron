@@ -12,8 +12,13 @@ SESSION = "11111111-2222-3333-4444-555555555555"
 
 
 def assistant(uuid, *blocks, **extra):
-    return {"type": "assistant", "uuid": uuid, "sessionId": SESSION, "timestamp": "2031-01-02T03:04:05.000Z",
-            "message": {"role": "assistant", "model": "invented-model", "content": list(blocks)}} | extra
+    return {
+        "type": "assistant",
+        "uuid": uuid,
+        "sessionId": SESSION,
+        "timestamp": "2031-01-02T03:04:05.000Z",
+        "message": {"role": "assistant", "model": "invented-model", "content": list(blocks)},
+    } | extra
 
 
 def text(value):
@@ -37,18 +42,41 @@ class QuestionLog(unittest.TestCase):
         return read_claude_code_questions(self.path)
 
     def test_a_question_asked_through_a_form(self):
-        form = {"questions": [{"question": "Keep the name? [D-14 v2]", "header": "Name", "options": []},
-                              {"question": "Write it in capitals?", "header": "Case", "options": []}]}
+        form = {
+            "questions": [
+                {"question": "Keep the name? [D-14 v2]", "header": "Name", "options": []},
+                {"question": "Write it in capitals?", "header": "Case", "options": []},
+            ]
+        }
         log = self.read(assistant("a-1", tool("AskUserQuestion", form)))
-        self.assertEqual([(q.kind, q.control, q.position, q.text) for q in log.questions],
-                         [("question", "AskUserQuestion", 0, "Keep the name? [D-14 v2]"), ("question", "AskUserQuestion", 1, "Write it in capitals?")])
+        self.assertEqual(
+            [(q.kind, q.control, q.position, q.text) for q in log.questions],
+            [
+                ("question", "AskUserQuestion", 0, "Keep the name? [D-14 v2]"),
+                ("question", "AskUserQuestion", 1, "Write it in capitals?"),
+            ],
+        )
         self.assertEqual((log.questions[0].entry, log.questions[0].version), ("D-14", 2))
         self.assertEqual(log.counts["unmarked questions"], 1)
 
     def test_a_question_with_buttons(self):
-        log = self.read(assistant("a-1", tool("mcp__ccd_turn__wrap_up", {"recap": "Done.", "ask": "Rename it? [D-14 v3]", "actions": [{"label": "Yes"}]})))
-        self.assertEqual([(q.kind, q.control, q.text, q.entry, q.version) for q in log.questions],
-                         [("question", "mcp__ccd_turn__wrap_up", "Rename it? [D-14 v3]", "D-14", 3)])
+        log = self.read(
+            assistant(
+                "a-1",
+                tool(
+                    "mcp__ccd_turn__wrap_up",
+                    {
+                        "recap": "Done.",
+                        "ask": "Rename it? [D-14 v3]",
+                        "actions": [{"label": "Yes"}],
+                    },
+                ),
+            )
+        )
+        self.assertEqual(
+            [(q.kind, q.control, q.text, q.entry, q.version) for q in log.questions],
+            [("question", "mcp__ccd_turn__wrap_up", "Rename it? [D-14 v3]", "D-14", 3)],
+        )
 
     def test_buttons_without_a_question(self):
         log = self.read(assistant("a-1", tool("mcp__ccd_turn__wrap_up", {"recap": "Done."})))
@@ -56,30 +84,46 @@ class QuestionLog(unittest.TestCase):
 
     def test_a_marked_restatement(self):
         log = self.read(assistant("a-1", text("我这样理解：先查同名公司再给名字。[C-19 v4]")))
-        self.assertEqual([(q.kind, q.entry, q.version) for q in log.questions], [("restatement", "C-19", 4)])
+        self.assertEqual(
+            [(q.kind, q.entry, q.version) for q in log.questions], [("restatement", "C-19", 4)]
+        )
         self.assertEqual(log.unmarked_restatements, [])
 
     def test_two_markers_in_one_text(self):
-        log = self.read(assistant("a-1", text("我这样理解：一。[G-1 v2]\n我这样理解：二。[G-2 v1]")))
+        log = self.read(
+            assistant("a-1", text("我这样理解：一。[G-1 v2]\n我这样理解：二。[G-2 v1]"))
+        )
         self.assertEqual([(q.entry, q.version) for q in log.questions], [("G-1", 2), ("G-2", 1)])
 
     def test_a_restatement_phrase_without_a_marker(self):
         log = self.read(assistant("a-1", text("我这样理解：先查同名公司再给名字。")))
         self.assertEqual([(q.kind, q.entry) for q in log.questions], [("restatement", None)])
-        self.assertEqual([(place.message_id, place.position) for place in log.unmarked_restatements], [("a-1", 0)])
+        self.assertEqual(
+            [(place.message_id, place.position) for place in log.unmarked_restatements],
+            [("a-1", 0)],
+        )
 
     def test_a_question_in_the_reply_text(self):
         log = self.read(assistant("a-1", text("Shall I rename it now? [D-14 v4]")))
-        self.assertEqual([(q.kind, q.entry, q.version, q.control) for q in log.questions], [("question", "D-14", 4, None)])
+        self.assertEqual(
+            [(q.kind, q.entry, q.version, q.control) for q in log.questions],
+            [("question", "D-14", 4, None)],
+        )
 
     def test_an_unmarked_question_in_the_reply_text(self):
         log = self.read(assistant("a-1", text("The build passed.\n\nShall I publish it?")))
-        self.assertEqual([(q.kind, q.text, q.entry) for q in log.questions], [("question", "Shall I publish it?", None)])
+        self.assertEqual(
+            [(q.kind, q.text, q.entry) for q in log.questions],
+            [("question", "Shall I publish it?", None)],
+        )
         self.assertEqual(log.counts["unmarked questions"], 1)
 
     def test_each_restatement_in_one_text_is_bound_on_its_own(self):
         log = self.read(assistant("a-1", text("I read this as A. [D-1 v1]\nI read this as B.")))
-        self.assertEqual([(q.text, q.entry) for q in log.questions], [("I read this as A. [D-1 v1]", "D-1"), ("I read this as B.", None)])
+        self.assertEqual(
+            [(q.text, q.entry) for q in log.questions],
+            [("I read this as A. [D-1 v1]", "D-1"), ("I read this as B.", None)],
+        )
         self.assertEqual(len(log.unmarked_restatements), 1)
 
     def test_two_versions_named_in_one_question_is_ambiguous(self):
@@ -90,9 +134,23 @@ class QuestionLog(unittest.TestCase):
 
     def test_a_control_call_refused_before_it_was_shown(self):
         form = {"questions": [{"question": "Keep it?", "header": 42}]}
-        refused = {"type": "user", "uuid": "u-1", "sessionId": SESSION, "timestamp": "2031-01-02T03:04:06.000Z",
-                   "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True,
-                                                            "content": "<tool_use_error>InputValidationError: header</tool_use_error>"}]}}
+        refused = {
+            "type": "user",
+            "uuid": "u-1",
+            "sessionId": SESSION,
+            "timestamp": "2031-01-02T03:04:06.000Z",
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "toolu_1",
+                        "is_error": True,
+                        "content": "<tool_use_error>InputValidationError: header</tool_use_error>",
+                    }
+                ],
+            },
+        }
         log = self.read(assistant("a-1", tool("AskUserQuestion", form)), refused)
         self.assertEqual(log.questions, [])
         self.assertEqual(log.counts["refused before shown"], 1)
@@ -103,7 +161,9 @@ class QuestionLog(unittest.TestCase):
 
     def test_a_button_question_that_is_not_text_stops_the_run(self):
         with self.assertRaises(UnknownFormat):
-            self.read(assistant("a-1", tool("mcp__ccd_turn__wrap_up", {"recap": "Done.", "ask": 0})))
+            self.read(
+                assistant("a-1", tool("mcp__ccd_turn__wrap_up", {"recap": "Done.", "ask": 0}))
+            )
 
     def test_a_plain_reply_is_not_logged(self):
         log = self.read(assistant("a-1", text("The tests pass.")))
@@ -111,12 +171,27 @@ class QuestionLog(unittest.TestCase):
 
     def test_what_the_person_did_not_see(self):
         log = self.read(
-            assistant("a-1", {"type": "thinking", "thinking": "我这样理解：x [D-1 v1]", "signature": "s"}),
+            assistant(
+                "a-1", {"type": "thinking", "thinking": "我这样理解：x [D-1 v1]", "signature": "s"}
+            ),
             assistant("a-2", tool("Bash", {"command": "echo '我这样理解：x [D-1 v1]'"})),
             assistant("a-3", text("我这样理解：x [D-1 v1]"), isSidechain=True),
             assistant("a-4", text("我这样理解：x [D-1 v1]"), isApiErrorMessage=True),
-            {**assistant("a-5", text("我这样理解：x [D-1 v1]")), "message": {"role": "assistant", "model": "<synthetic>", "content": [text("我这样理解：x [D-1 v1]")]}},
-            {"type": "user", "uuid": "u-1", "sessionId": SESSION, "timestamp": "2031-01-02T03:04:05.000Z", "message": {"role": "user", "content": "我这样理解：x [D-1 v1]"}},
+            {
+                **assistant("a-5", text("我这样理解：x [D-1 v1]")),
+                "message": {
+                    "role": "assistant",
+                    "model": "<synthetic>",
+                    "content": [text("我这样理解：x [D-1 v1]")],
+                },
+            },
+            {
+                "type": "user",
+                "uuid": "u-1",
+                "sessionId": SESSION,
+                "timestamp": "2031-01-02T03:04:05.000Z",
+                "message": {"role": "user", "content": "我这样理解：x [D-1 v1]"},
+            },
         )
         self.assertEqual(log.questions, [])
 
@@ -134,7 +209,18 @@ class QuestionLog(unittest.TestCase):
     def test_what_an_entry_keeps(self):
         log = self.read(assistant("a-1", text("我这样理解：x [D-1 v1]")))
         entry = log.questions[0].entry_for_ledger()
-        for name in ("kind", "agent", "session", "message_id", "timestamp", "position", "text", "sha256", "entry", "version"):
+        for name in (
+            "kind",
+            "agent",
+            "session",
+            "message_id",
+            "timestamp",
+            "position",
+            "text",
+            "sha256",
+            "entry",
+            "version",
+        ):
             self.assertIn(name, entry, name)
         self.assertEqual(entry["kind"], "restatement")
 

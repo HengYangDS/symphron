@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from symphron.extract_codex import extract_codex
+from symphron.extract_hermes import extract_hermes
 from symphron.extraction import (
     Extraction,
     Message,
@@ -15,8 +17,6 @@ from symphron.extraction import (
     _records,
     _stops_on_an_unexpected_shape,
 )
-from symphron.extract_codex import extract_codex
-from symphron.extract_hermes import extract_hermes
 
 __all__ = [
     "Message",
@@ -97,7 +97,8 @@ def extract_claude_code(path: Path) -> Extraction:
         elif record.get("type") not in carriers["read"]:
             if message.get("role") == "user" and record.get("type") not in carriers["copies"]:
                 raise UnknownFormat(
-                    f"a user-role message sits in a record of type {record.get('type')!r}, which the criteria for {criteria['agent']} do not know"
+                    f"a user-role message sits in a record of type {record.get('type')!r}, "
+                    f"which the criteria for {criteria['agent']} do not know"
                 )
             continue
 
@@ -107,7 +108,8 @@ def extract_claude_code(path: Path) -> Extraction:
             and all(isinstance(block, dict) for block in content)
         ):
             raise UnknownFormat(
-                f"record {record.get('uuid')!r} holds content that is neither text nor a list of blocks"
+                f"record {record.get('uuid')!r} holds content that is neither "
+                "text nor a list of blocks"
             )
         text, tool_result, others = _typed_text(content, reminder)
         if tool_result and text.strip():
@@ -185,7 +187,8 @@ def extract_claude_code(path: Path) -> Extraction:
                 and stated not in criteria["prompt_source"]["agrees_with_human"]
             ):
                 raise UnknownFormat(
-                    f"promptSource={stated!r} beside origin.kind={kind} is not in the criteria for {criteria['agent']}"
+                    f"promptSource={stated!r} beside origin.kind={kind} is not in the "
+                    f"criteria for {criteria['agent']}"
                 )
         elif (
             record.get("isMeta")

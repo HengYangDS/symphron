@@ -1,5 +1,6 @@
-"""The question log: each restatement and question an agent showed the person, with the entry and the
-version of the reading it names. Read from the agent's own session record; never written by the agent."""
+"""The question log: each restatement and question an agent showed the person, with the entry
+and version of the reading it names. Read from the agent's own session record; never written by
+the agent."""
 
 from __future__ import annotations
 
@@ -94,8 +95,9 @@ def _refused_calls(path: Path, markers: list[str]) -> set[str]:
 
 
 def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[str]:
-    """A reply text cut into the pieces that can each be a restatement or a question: lines, then a cut
-    before each restatement phrase, then a cut after each question mark and the marker that follows it."""
+    """A reply text cut into the pieces that can each be a restatement or a question: lines,
+    then a cut before each restatement phrase, then a cut after each question mark and the
+    marker that follows it."""
     starts = "|".join(re.escape(phrase) for phrase in phrases)
     sentence = re.compile(rf"[^?？]*[?？](?:\s*(?:{marker_source}))?|[^?？]+")
     pieces = []
@@ -121,7 +123,8 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
     )  # each assistant record once; a repeat is not in the records this was checked on
 
     def named(text: str) -> tuple[str | None, int | None]:
-        """The one entry and version a text names; two or more different ones are ambiguous and name none."""
+        """The one entry and version a text names; two or more different ones are ambiguous and
+        name none."""
         found = {(m["entry"], int(m["version"])) for m in marker.finditer(text)}
         if len(found) > 1:
             log.counts["ambiguous markers"] += 1
@@ -135,7 +138,8 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
         )
         if not all(isinstance(value, str) and value for value in (session, message_id, timestamp)):
             raise UnknownFormat(
-                f"assistant record {message_id!r} lacks an id, a session or a time, so what it showed cannot be cited"
+                f"assistant record {message_id!r} lacks an id, a session or a time, "
+                "so what it showed cannot be cited"
             )
         entry, version = named(text)
         if entry is None and kind == "question":
@@ -190,7 +194,9 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
         kinds = {block.get("type") for block in blocks}
         if kinds - shown - unshown:
             raise UnknownFormat(
-                f"assistant record {record.get('uuid')!r} holds block type(s) {sorted(kinds - shown - unshown)}, which the criteria for {criteria['agent']} do not know"
+                f"assistant record {record.get('uuid')!r} holds block type(s) "
+                f"{sorted(kinds - shown - unshown)}, which the criteria for "
+                f"{criteria['agent']} do not know"
             )
         if any(record.get(flag) for flag in flags) or message.get("model") in models:
             log.counts["not shown"] += 1
@@ -198,7 +204,8 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
         identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
         if identity in read:
             raise UnknownFormat(
-                f"assistant record {record.get('uuid')!r} appears twice, so what it showed would be logged twice"
+                f"assistant record {record.get('uuid')!r} appears twice, "
+                "so what it showed would be logged twice"
             )
         read.add(identity)
         position = 0
