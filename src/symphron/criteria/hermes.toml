@@ -4,14 +4,34 @@ agent = "hermes"
 checked_versions = ["0.23.2", "0.23.5"]
 
 # Columns the extraction reads; a store without one of them is an unknown format.
-message_columns = ["id", "session_id", "role", "content", "display_kind", "_compressed_summary", "observed", "active", "compacted", "message_uid", "timestamp", "tool_name"]
+message_columns = [
+  "id",
+  "session_id",
+  "role",
+  "content",
+  "display_kind",
+  "_compressed_summary",
+  "observed",
+  "active",
+  "compacted",
+  "message_uid",
+  "timestamp",
+  "tool_name",
+]
 session_columns = ["id", "source", "model_config"]
 
 # `messages.content` holding structured parts starts with this marker, followed by JSON.
 content_json_prefix = "\u0000json:"
 
 # `messages.display_kind` values on rows the client produced itself.
-generated_display_kinds = ["model_switch", "hidden", "process_complete", "skill_invocation", "auto_continue", "async_delegation_complete"]
+generated_display_kinds = [
+  "model_switch",
+  "hidden",
+  "process_complete",
+  "skill_invocation",
+  "auto_continue",
+  "async_delegation_complete",
+]
 
 # A mid-turn steer on a user row: the person's text wrapped in the client's out-of-band marker.
 steer_display_kind = "steer"
@@ -26,7 +46,19 @@ delegate_marker = "_delegate_from"
 branch_parent_marker = "_branched_from"
 
 # `sessions.source` values. None of them is evidence of who typed; the value is shown as a clue.
-session_sources = ["desktop", "cli", "tui", "oneshot", "cron", "tool", "kanban", "local", "gui", "wecom", "weixin"]
+session_sources = [
+  "desktop",
+  "cli",
+  "tui",
+  "oneshot",
+  "cron",
+  "tool",
+  "kanban",
+  "local",
+  "gui",
+  "wecom",
+  "weixin",
+]
 
 # `messages.role` values other than the user's. A role outside both lists stops the run.
 # `session_meta` is the client's own marker row: its content is always empty and it appears in the
@@ -38,7 +70,7 @@ other_roles = ["assistant", "tool", "session_meta"]
 # object with the questions it asked and the answer to each.
 [[control]]
 tool = "clarify"
-shape = "form"  # one row answers several questions, so the message's identity includes its question
+shape = "form"                                  # one row answers several questions, so the message's identity includes its question
 role = "tool"
 responses = "responses"
 outcome = "outcome"
