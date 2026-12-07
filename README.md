@@ -11,3 +11,7 @@ The first release is 0.1.0: extraction for Claude Code, Codex and Hermes session
 ```bash
 PYTHONPATH=src python3.12 -m unittest discover -s tests
 ```
+
+## License
+
+MIT, as [LICENSE](LICENSE) grants it.
