@@ -38,3 +38,12 @@ The declaration SHALL protect the tag namespace that releases use.
 
 - **WHEN** the first release is prepared
 - **THEN** `VERSION` and `pyproject.toml` read `0.1.0` and `CHANGELOG.md` has a `[0.1.0]` section dated the release day
+
+### Requirement: The public entry links the grant
+
+`README.md` SHALL link the license grant the repository distributes under, by a relative destination that resolves to `LICENSE`.
+
+#### Scenario: The paradigm judges the grant's public entry
+
+- **WHEN** the full proof runs on a commit where `LICENSE` is tracked and `README.md` links it
+- **THEN** the paradigm reports no `license-entry` gap
