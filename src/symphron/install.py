@@ -1,8 +1,8 @@
 """Install, check and uninstall what Symphron writes into each agent's own configuration: the
 delivery hook entries that call `symphron hook <agent>`, and the reply-form block the person
-supplies. A plan comes before any write; each applying run keeps one numbered backup and restores
-every file of the run when a write fails; an uninstall removes only what the run wrote and checks
-each file against its recorded hash."""
+supplies. A plan comes before any write; each applying run keeps one numbered backup, written
+beside a manifest before the first write, and restores every file of the run when a write fails; an
+uninstall removes only what the run wrote and checks each file against its recorded hash."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -46,10 +47,43 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _load_json(path: Path) -> dict:
+def _atomic_bytes(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Replace a file's bytes in one step, keeping its mode and its symbolic link."""
+    target = path.resolve() if path.is_symlink() else path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if mode is None and target.exists():
+        mode = target.stat().st_mode & 0o7777
+    descriptor, scratch = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    scratch_path = Path(scratch)
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError) as error:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(scratch_path, mode if mode is not None else 0o600)
+        os.replace(scratch_path, target)
+    except BaseException:
+        scratch_path.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_text(path: Path, text: str) -> None:
+    _atomic_bytes(path, text.encode("utf-8"))
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise InstallFault(f"{path} cannot be read as UTF-8 text ({error})") from None
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        value = json.loads(_read_text(path))
+    except ValueError as error:
         raise InstallFault(f"{path} cannot be read as JSON ({error})") from None
     if not isinstance(value, dict):
         raise InstallFault(f"{path} is not a JSON object")
@@ -57,7 +91,11 @@ def _load_json(path: Path) -> dict:
 
 
 def _events(document: dict) -> dict:
-    hooks = document.get("hooks", {})
+    """The document's `hooks` object, created in the document when absent."""
+    hooks = document.get("hooks")
+    if hooks is None:
+        document["hooks"] = {}
+        hooks = document["hooks"]
     if not isinstance(hooks, dict):
         raise InstallFault("the `hooks` value is not an object")
     return hooks
@@ -77,31 +115,33 @@ def _commands(groups: object) -> list[str]:
 
 
 def _states(document: dict, agent: str) -> dict:
-    events = _events(document)
-    return {
-        event: ("present" if _command(agent) in _commands(events.get(event, [])) else "missing")
-        for event in ENTRIES[agent]["events"]
-    }
+    events = document.get("hooks")
+    events = events if isinstance(events, dict) else {}
+    report = {}
+    for event in ENTRIES[agent]["events"]:
+        groups = events.get(event, [])
+        report[event] = "present" if _command(agent) in _commands(groups) else "missing"
+    return report
 
 
-def _with_entries(document: dict, agent: str) -> dict:
-    events = _events(document)
-    for event, matcher in ENTRIES[agent]["events"].items():
-        groups = events.setdefault(event, [])
-        if _command(agent) in _commands(groups):
-            continue
+def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
+    hooks = _events(document)
+    for event in events:
+        matcher = ENTRIES[agent]["events"][event]
         entry = {"type": "command", "command": _command(agent), "timeout": TIMEOUT}
         group: dict = {"hooks": [entry]}
         if matcher:
             group = {"matcher": matcher, **group}
-        groups.append(group)
+        hooks.setdefault(event, []).append(group)
     return document
 
 
-def _without_entries(document: dict, agent: str) -> dict:
-    events = _events(document)
-    for event in ENTRIES[agent]["events"]:
-        groups = events.get(event)
+def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
+    hooks = document.get("hooks")
+    if not isinstance(hooks, dict):
+        return document
+    for event in events:
+        groups = hooks.get(event)
         if not isinstance(groups, list):
             continue
         kept = []
@@ -109,13 +149,23 @@ def _without_entries(document: dict, agent: str) -> dict:
             if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
                 kept.append(group)
                 continue
-            group["hooks"] = [
+            remaining = [
                 entry
                 for entry in group["hooks"]
                 if not (isinstance(entry, dict) and entry.get("command") == _command(agent))
             ]
-            kept.append(group)
-        events[event] = kept
+            if remaining:
+                group["hooks"] = remaining
+                kept.append(group)
+            elif len(groups) > 1 or group.get("matcher"):
+                group["hooks"] = []
+                kept.append(group)
+        if kept:
+            hooks[event] = kept
+        else:
+            hooks.pop(event, None)
+    if not hooks:
+        document.pop("hooks", None)
     return document
 
 
@@ -128,99 +178,108 @@ def _block_state(text: str) -> str:
 
 
 def _with_block(text: str, body: str) -> str:
-    body = body.strip()
-    block = f"{BEGIN}\n{body}\n{END}"
-    if _block_state(text) == "broken":
+    if BEGIN in body or END in body:
+        raise InstallFault("the reply-form file contains a Symphron marker")
+    block = f"{BEGIN}\n{body.strip()}\n{END}"
+    state = _block_state(text)
+    if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
-    if _block_state(text) == "present":
-        head = text[: text.index(BEGIN)].rstrip("\n")
-        tail = text[text.index(END) + len(END) :].strip("\n")
-        parts = [part for part in (head, block, tail) if part]
-        return "\n\n".join(parts) + "\n"
-    head = text.rstrip("\n")
-    return (head + "\n\n" if head else "") + block + "\n"
+    if state == "present":
+        return text[: text.index(BEGIN)] + block + text[text.index(END) + len(END) :]
+    if not text:
+        return block + "\n"
+    separator = "\n" if text.endswith("\n\n") else "\n\n"
+    return text + separator + block + "\n"
 
 
 def _without_block(text: str) -> str:
-    if _block_state(text) == "absent":
+    state = _block_state(text)
+    if state == "absent":
         return text
-    if _block_state(text) == "broken":
+    if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
-    head = text[: text.index(BEGIN)].rstrip("\n")
-    tail = text[text.index(END) + len(END) :].strip("\n")
-    parts = [part for part in (head, tail) if part]
-    return "\n\n".join(parts) + "\n" if parts else ""
-
-
-def _write(path: Path, text: str) -> None:
-    """Replace a file in one step, so that a reader sees the old text or the new one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    scratch.write_text(text, encoding="utf-8")
-    os.replace(scratch, path)
+    return text[: text.index(BEGIN)] + text[text.index(END) + len(END) :]
 
 
 class _Run:
-    """One applying run's backup: each touched file's bytes before the first write of it."""
+    """One applying run's backup. The manifest is written before the first write of each file, so
+    an interrupted run can always be restored."""
 
     def __init__(self, state: Path):
-        self.state = state
         self.name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
         self.root = state / "install" / self.name
         self.items: list[dict] = []
-        self.finished = False
 
-    def record(self, path: Path, kind: str, agent: str | None) -> None:
+    def _persist(self) -> None:
+        if not self.items:
+            return
+        self.root.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.root, 0o700)
+        payload = json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n"
+        _atomic_bytes(self.root / "manifest.json", payload.encode("utf-8"), 0o600)
+
+    def record(self, path: Path, *, kind: str, agent: str | None, added: list[str]) -> None:
         if any(item["file"] == str(path) for item in self.items):
             return
         exists = path.exists()
-        before = path.read_bytes() if exists else None
-        if self.root.exists() is False:
+        data = path.read_bytes() if exists else None
+        item = {
+            "file": str(path),
+            "kind": kind,
+            "agent": agent,
+            "added": added,
+            "before_exists": exists,
+            "before_sha256": _sha256(data) if data is not None else None,
+            "mode": (path.stat().st_mode & 0o7777) if exists else None,
+            "before": None,
+            "after_sha256": None,
+        }
+        if data is not None:
+            name = f"before-{len(self.items)}"
             self.root.mkdir(parents=True, exist_ok=True)
-        index = len(self.items)
-        name = f"before-{index}"
-        if before is not None:
-            (self.root / name).write_bytes(before)
-        self.items.append(
-            {
-                "file": str(path),
-                "kind": kind,
-                "agent": agent,
-                "before_exists": exists,
-                "before_sha256": _sha256(before) if before is not None else None,
-                "before": name if before is not None else None,
-            }
-        )
+            os.chmod(self.root, 0o700)
+            _atomic_bytes(self.root / name, data, 0o600)
+            item["before"] = name
+        self.items.append(item)
+        self._persist()
+
+    def wrote(self, path: Path) -> None:
+        for item in self.items:
+            if item["file"] == str(path):
+                item["after_sha256"] = _sha256(path.read_bytes())
+        self._persist()
 
     def finish(self) -> None:
-        if not self.items:
-            return
-        for item in self.items:
-            path = Path(item["file"])
-            item["after_sha256"] = _sha256(path.read_bytes()) if path.exists() else None
-        self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "manifest.json").write_text(
-            json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        self.finished = True
+        self._persist()
+
+    def restore(self, item: dict) -> None:
+        path = Path(item["file"])
+        if item["before_exists"]:
+            _atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
+        else:
+            path.unlink(missing_ok=True)
 
     def rollback(self) -> None:
+        errors = []
         for item in reversed(self.items):
-            path = Path(item["file"])
-            unchanged = (
-                _sha256(path.read_bytes()) == item["before_sha256"]
-                if path.exists() and item["before_exists"]
-                else not path.exists() and not item["before_exists"]
-            )
-            if unchanged:
-                continue
-            if item["before_exists"]:
-                _write(path, (self.root / item["before"]).read_text(encoding="utf-8"))
-            else:
-                path.unlink(missing_ok=True)
+            try:
+                path = Path(item["file"])
+                unchanged = (
+                    _sha256(path.read_bytes()) == item["before_sha256"]
+                    if path.exists() and item["before_exists"]
+                    else not path.exists() and not item["before_exists"]
+                )
+                if unchanged:
+                    continue
+                self.restore(item)
+                if item["before_exists"] and _sha256(path.read_bytes()) != item["before_sha256"]:
+                    errors.append(str(path))
+            except OSError as error:
+                errors.append(f"{item['file']} ({error})")
         if self.root.exists():
             shutil.rmtree(self.root)
+        if errors:
+            raise InstallFault(f"the run could not be restored at: {', '.join(errors)}")
 
 
 def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
@@ -232,10 +291,11 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
         status = "absent"
         if present:
             try:
-                entries = _states(_load_json(path), agent)
+                entries = _states(_read_json(path), agent)
                 status = "present"
             except InstallFault:
                 status = "refused"
+                entries = {event: "unknown" for event in spec["events"]}
         agents.append(
             {
                 "name": agent,
@@ -243,41 +303,56 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
                 "present": present,
                 "status": status,
                 "entries": entries,
-                "reply_form": "unsupported",
+                "reply_form": "not requested",
             }
         )
-    soul = home / BLOCKS["hermes"]
-    agents.append(
-        {
-            "name": "hermes",
-            "file": str(soul),
-            "present": soul.exists(),
-            "status": "block only",
-            "entries": {},
-            "reply_form": "absent"
-            if not soul.exists()
-            else _block_state(soul.read_text(encoding="utf-8")),
-        }
-    )
-    codex = next(agent for agent in agents if agent["name"] == "codex")
-    block = home / BLOCKS["codex"]
-    codex["reply_form"] = (
-        "absent" if not block.exists() else _block_state(block.read_text(encoding="utf-8"))
-    )
-    if reply_form is None:
-        for agent in agents:
-            agent["reply_form"] = "not requested"
+    for carrier, relative in BLOCKS.items():
+        path = home / relative
+        if reply_form is None:
+            state_text = "not requested"
+        elif not path.exists():
+            state_text = "would create"
+        else:
+            try:
+                state_text = _block_state(_read_text(path))
+                state_text = "would replace" if state_text == "present" else state_text
+            except InstallFault:
+                state_text = "refused"
+        named = next((a for a in agents if a["name"] == carrier), None)
+        if named is None:
+            agents.append(
+                {
+                    "name": carrier,
+                    "file": str(path),
+                    "present": path.exists(),
+                    "status": "block only",
+                    "entries": {},
+                    "reply_form": state_text,
+                }
+            )
+        else:
+            named["reply_form"] = state_text
+            named["block_file"] = str(path)
     return agents
 
 
 def plan(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     """The report of what an apply would do; nothing is written."""
+    if reply_form is not None:
+        body = _read_text(reply_form)
+        if BEGIN in body or END in body:
+            raise InstallFault(f"{reply_form} contains a Symphron marker")
     return {"agents": _plan_agents(home, reply_form)}
 
 
 def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     """Write the entries and the block, one backup for the whole run; restore everything on a
     failure."""
+    body = None
+    if reply_form is not None:
+        body = _read_text(reply_form)
+        if BEGIN in body or END in body:
+            raise InstallFault(f"{reply_form} contains a Symphron marker")
     run = _Run(state)
     results = []
     try:
@@ -287,26 +362,24 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 results.append({"name": agent, "file": str(path), "status": "absent"})
                 continue
             try:
-                document = _load_json(path)
-                wanted = _with_entries(copy.deepcopy(document), agent)
+                document = _read_json(path)
+                added = [e for e, s in _states(document, agent).items() if s == "missing"]
+                if not added:
+                    results.append({"name": agent, "file": str(path), "status": "present"})
+                    continue
+                wanted = _with_entries(copy.deepcopy(document), agent, added)
             except InstallFault as fault:
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
-            if wanted == document:
-                results.append({"name": agent, "file": str(path), "status": "present"})
-                continue
-            run.record(path, "hooks", agent)
-            _write(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
+            run.record(path, kind="hooks", agent=agent, added=added)
+            _atomic_text(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
+            run.wrote(path)
             results.append({"name": agent, "file": str(path), "status": "written"})
-        if reply_form is not None:
-            try:
-                body = reply_form.read_text(encoding="utf-8")
-            except OSError as error:
-                raise InstallFault(f"{reply_form} cannot be read ({error})") from None
+        if body is not None:
             for carrier, relative in BLOCKS.items():
                 path = home / relative
-                text = path.read_text(encoding="utf-8") if path.exists() else ""
                 try:
+                    text = _read_text(path) if path.exists() else ""
                     updated = _with_block(text, body)
                 except InstallFault as fault:
                     results.append(
@@ -316,67 +389,98 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 if updated == text:
                     results.append({"name": carrier, "file": str(path), "status": "present"})
                     continue
-                run.record(path, "block", carrier)
-                _write(path, updated)
+                run.record(path, kind="block", agent=carrier, added=[])
+                _atomic_text(path, updated)
+                run.wrote(path)
                 results.append({"name": carrier, "file": str(path), "status": "written"})
         run.finish()
+    except InstallFault:
+        run.rollback()
+        raise
     except OSError as error:
         run.rollback()
         raise InstallFault(
             f"a write failed ({error}); every file of the run was restored"
         ) from None
-    return {"run": run.name if run.finished else None, "agents": results}
+    return {"run": run.name if run.items else None, "agents": results}
 
 
-def _latest_run(state: Path) -> Path:
+def _runs(state: Path) -> list[Path]:
     root = state / "install"
-    runs = sorted(path for path in root.iterdir() if path.is_dir()) if root.exists() else []
-    if not runs:
-        raise InstallFault(f"no installation run is recorded under {root}")
-    return runs[-1]
+    return sorted(path for path in root.iterdir() if path.is_dir()) if root.exists() else []
 
 
 def uninstall(state: Path) -> dict:
-    """Remove what the newest run wrote and check every file against its recorded hash."""
-    run = _latest_run(state)
-    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
-    files = []
-    for item in manifest["items"]:
-        path = Path(item["file"])
-        if not path.exists():
-            files.append({"file": str(path), "status": "missing"})
+    """Remove what every recorded run wrote and check each file against its recorded hash."""
+    runs = _runs(state)
+    if not runs:
+        raise InstallFault(f"no installation run is recorded under {state / 'install'}")
+    files, kept = [], []
+    for run in reversed(runs):
+        manifest_path = run / "manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            kept.append(run.name)
+            files.append({"file": str(manifest_path), "status": f"interrupted: {error}"})
             continue
-        current = _sha256(path.read_bytes())
-        if current == item.get("after_sha256"):
-            if item["before_exists"]:
-                _write(path, (run / item["before"]).read_text(encoding="utf-8"))
-                files.append({"file": str(path), "status": "restored"})
-            else:
-                path.unlink(missing_ok=True)
-                files.append({"file": str(path), "status": "restored"})
-            continue
-        if item["kind"] == "hooks":
-            text = (
-                json.dumps(
-                    _without_entries(copy.deepcopy(_load_json(path)), item["agent"]),
-                    indent=2,
-                    ensure_ascii=False,
-                )
-                + "\n"
-            )
-        else:
-            text = _without_block(path.read_text(encoding="utf-8"))
-        _write(path, text)
-        files.append(
-            {
+        drift = False
+        for item in manifest["items"]:
+            path = Path(item["file"])
+            try:
+                result = _remove_item(run, item, path)
+            except InstallFault as fault:
+                drift = True
+                files.append({"file": str(path), "status": f"refused: {fault}"})
+                continue
+            files.append(result)
+            if result["status"] in ("mismatch", "missing"):
+                drift = True
+        if drift:
+            kept.append(run.name)
+        elif run.exists():
+            shutil.rmtree(run)
+    return {"runs": [path.name for path in runs], "files": files}
+
+
+def _remove_item(run: Path, item: dict, path: Path) -> dict:
+    if not path.exists():
+        if item["before_exists"]:
+            _atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+            return {"file": str(path), "status": "restored"}
+        return {"file": str(path), "status": "missing"}
+    current = _sha256(path.read_bytes())
+    if item.get("after_sha256") and current == item["after_sha256"]:
+        if item["before_exists"]:
+            _atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+            digest = _sha256(path.read_bytes())
+            status = "restored" if digest == item["before_sha256"] else "mismatch"
+            return {
                 "file": str(path),
-                "status": "mismatch",
+                "status": status,
                 "before_sha256": item["before_sha256"],
-                "now_sha256": _sha256(path.read_bytes()),
+                "now_sha256": digest,
             }
-        )
-    shutil.rmtree(run)
-    return {"run": manifest["run"], "files": files}
+        path.unlink(missing_ok=True)
+        return {"file": str(path), "status": "restored"}
+    if item["kind"] == "hooks":
+        document = _without_entries(copy.deepcopy(_read_json(path)), item["agent"], item["added"])
+        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    else:
+        text = _without_block(_read_text(path))
+    _atomic_text(path, text)
+    digest = _sha256(path.read_bytes())
+    if item["before_exists"] and digest == item["before_sha256"]:
+        return {"file": str(path), "status": "restored"}
+    if not item["before_exists"] and text.strip() == "":
+        path.unlink(missing_ok=True)
+        return {"file": str(path), "status": "restored"}
+    return {
+        "file": str(path),
+        "status": "mismatch",
+        "before_sha256": item["before_sha256"],
+        "now_sha256": digest,
+    }
 
 
 def check(home: Path, state: Path) -> dict:
@@ -388,31 +492,46 @@ def check(home: Path, state: Path) -> dict:
             agents.append({"name": agent, "present": False, "entries": {}, "reply_form": "absent"})
             continue
         try:
-            entries = _states(_load_json(path), agent)
+            document = _read_json(path)
+            entries = _states(document, agent)
+            style = document.get("outputStyle") if agent == "claude-code" else "—"
         except InstallFault:
             entries = {event: "unreadable" for event in spec["events"]}
-        agents.append({"name": agent, "present": True, "entries": entries, "reply_form": "—"})
-    for agent, relative in BLOCKS.items():
-        path = home / relative
-        state_text = (
-            "absent" if not path.exists() else _block_state(path.read_text(encoding="utf-8"))
-        )
-        named = next((a for a in agents if a["name"] == agent), None)
-        if named is None:
-            named = {
+            style = "—"
+        agents.append(
+            {
                 "name": agent,
-                "present": path.exists(),
-                "entries": {},
-                "reply_form": state_text,
+                "present": True,
+                "entries": entries,
+                "reply_form": "—",
+                "output_style": style,
             }
-            agents.append(named)
-        named["reply_form"] = state_text
+        )
+    for carrier, relative in BLOCKS.items():
+        path = home / relative
+        try:
+            state_text = "absent" if not path.exists() else _block_state(_read_text(path))
+        except InstallFault:
+            state_text = "unreadable"
+        named = next((a for a in agents if a["name"] == carrier), None)
+        if named is None:
+            agents.append(
+                {
+                    "name": carrier,
+                    "present": path.exists(),
+                    "entries": {},
+                    "reply_form": state_text,
+                }
+            )
+        else:
+            named["reply_form"] = state_text
+            named["block_file"] = str(path)
     hermes = next(agent for agent in agents if agent["name"] == "hermes")
     hermes["supported"] = False
-    runs = state / "install"
+    runs = _runs(state)
     return {
         "agents": agents,
         "command": shutil.which("symphron"),
         "fix": "put `symphron` on PATH before the hooks can run",
-        "runs": sorted(path.name for path in runs.iterdir()) if runs.exists() else [],
+        "runs": [{"name": run.name, "manifest": (run / "manifest.json").exists()} for run in runs],
     }

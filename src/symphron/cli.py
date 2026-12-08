@@ -73,28 +73,30 @@ def _install(argv: list[str]) -> int:
     """Plan by default; `--apply`, `--uninstall` or `--check` choose the operation."""
     from symphron import install as installer
 
-    operation, reply_form, as_json, index = "plan", None, False, 0
+    operations, reply_form, as_json, index = [], None, False, 0
+    usage = "usage: symphron install [--apply|--uninstall|--check] [--reply-form PATH] [--json]"
     while index < len(argv):
         item = argv[index]
-        if item == "--apply":
-            operation = "apply"
-        elif item == "--uninstall":
-            operation = "uninstall"
-        elif item == "--check":
-            operation = "check"
+        if item in ("--apply", "--uninstall", "--check"):
+            operations.append(item)
         elif item == "--json":
             as_json = True
-        elif item == "--reply-form" and index + 1 < len(argv):
+        elif item == "--reply-form":
+            if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
+                print(usage, file=sys.stderr)
+                return 2
             index += 1
             reply_form = Path(argv[index])
         else:
-            print(
-                "usage: symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
-                "[--json]",
-                file=sys.stderr,
-            )
+            print(usage, file=sys.stderr)
             return 2
         index += 1
+    if len(operations) > 1:
+        print(usage, file=sys.stderr)
+        return 2
+    operation = {"--apply": "apply", "--uninstall": "uninstall", "--check": "check"}.get(
+        operations[0] if operations else "", "plan"
+    )
     try:
         if operation == "apply":
             report = installer.apply(Path.home(), _home(), reply_form=reply_form)
@@ -122,16 +124,17 @@ def _install_lines(operation: str, report: dict) -> str:
                 f"{event} {state}" for event, state in agent.get("entries", {}).items()
             )
             detail = f"; {entries}" if entries else ""
+            reply = f"; reply form {agent.get('reply_form')}" if operation == "plan" else ""
             lines.append(
                 f"{agent['name']}: {agent['file']} — {agent.get('status', operation)}"
-                f"{detail}; reply form {agent.get('reply_form')}"
+                f"{detail}{reply}"
             )
         if report.get("run"):
             lines.append(f"run {report['run']} recorded; `symphron install --uninstall` removes it")
     elif operation == "uninstall":
         for item in report.get("files", []):
             lines.append(f"{item['file']}: {item['status']}")
-        lines.append(f"run {report.get('run')} released")
+        lines.append(f"runs: {', '.join(report.get('runs', []))}")
     else:
         for agent in report.get("agents", []):
             entries = ", ".join(

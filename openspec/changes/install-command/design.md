@@ -58,8 +58,10 @@ Facts read on this host on 2026-12-08, for the shapes the command writes:
 - **JSON round-tripping.** The writers load and re-serialize the configuration; key order and
   formatting of foreign content are not byte-preserved even though values are. The before-bytes
   backup is the guarantee: uninstall restores the file exactly, and a rollback restores it exactly.
-- **Concurrent edits.** A file changed after the plan but before the write is detected by the hash
-  recorded at planning; the run stops rather than overwrite.
+- **Concurrent edits.** Apply re-reads each file and adds only what is missing, so an edit made
+  between the plan and the apply is merged rather than overwritten; a file changed by someone else
+  while the run writes is caught by the run's own record, and the run is restored (apply) or the
+  file is named and left with its removal done (uninstall).
 - **Codex trust.** A written entry becomes active only after the person trusts it in `/hooks`;
   until then it is a planned-but-inactive delivery and the check says so.
 - **Hermes hooks are out of scope.** Hermes reaches the record only after its own Change lands the
