@@ -18,12 +18,13 @@ from datetime import UTC, date, datetime
 from importlib import resources
 from pathlib import Path
 
-from symphron.extract import UnknownFormat, extract_claude_code
+from symphron.extract import UnknownFormat, extract_claude_code, extract_hermes
 from symphron.questions import read_claude_code_questions, store_questions
 from symphron.record import Unfinished, store_words
 from symphron.view import project
 
 PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted"}
+HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -151,11 +152,40 @@ def _write_status(path: Path, status: dict) -> None:
     os.replace(scratch, path)
 
 
-def _update(record: dict, session: str, transcript: Path, now: str) -> None:
+def _claude_code_reader(transcript: Path):
+    """Read the Claude Code transcript once: its words and its question log, checked together."""
+
+    def read():
+        extraction = extract_claude_code(transcript)
+        log = read_claude_code_questions(transcript)
+        unreadable = max(extraction.unreadable_lines, log.unreadable_lines)
+        if unreadable:
+            raise UnknownFormat(f"{unreadable} lines of the session record are not readable JSON")
+        return extraction.messages, log
+
+    return read
+
+
+def _hermes_reader(store: Path, session: str):
+    """Read the Hermes store once, keeping the words of the session this hook serves; Hermes
+    carries the question with each control answer, so there is no separate question log."""
+
+    def read():
+        extraction = extract_hermes(store)
+        if extraction.unreadable_lines:
+            raise UnknownFormat(
+                f"{extraction.unreadable_lines} rows of the Hermes store are not readable"
+            )
+        return [m for m in extraction.messages if m.session == session], None
+
+    return read
+
+
+def _update(record: dict, session: str, now: str, *, read) -> None:
     """Store what is new in the session's record. The status says `running` first, so an update
     the agent stops shows as unfinished; questions are stored before words, so a reader never
-    sees an answer without the question it answers; nothing is stored unless both readings of the
-    record succeed."""
+    sees an answer without the question it answers; nothing is stored unless the whole reading of
+    the record succeeds."""
     ledgers, status_path = record["ledgers"], _status_path(record, session)
     try:
         _write_status(status_path, {"state": "running", "started_at": now})
@@ -165,15 +195,10 @@ def _update(record: dict, session: str, transcript: Path, now: str) -> None:
         return
     started = time.monotonic()
     try:
-        extraction = extract_claude_code(transcript)
-        log = read_claude_code_questions(transcript)
-        unreadable = max(extraction.unreadable_lines, log.unreadable_lines)
-        if unreadable:
-            raise UnknownFormat(f"{unreadable} lines of the session record are not readable JSON")
-        store_questions(ledgers / "questions.jsonl", log)
-        store_words(
-            ledgers / "words.jsonl", extraction.messages, deadline=started + _update_limit()
-        )
+        messages, questions = read()
+        if questions is not None:
+            store_questions(ledgers / "questions.jsonl", questions)
+        store_words(ledgers / "words.jsonl", messages, deadline=started + _update_limit())
         status = {"state": "done", "updated_at": now}
     except Unfinished as stop:
         status = {
@@ -228,7 +253,9 @@ def _status_line(record: dict, session: str) -> str:
     )
 
 
-def _deliver(record: dict, event: str, source: str | None, session: str, now: str) -> dict:
+def _context(record: dict, event: str, source: str | None, session: str, now: str):
+    """The projection's context for one delivery, and the projection (None when it failed); the
+    delivery is logged as it is made."""
     ledgers, body = record["ledgers"], record["body"]
     projection = None
     try:
@@ -275,12 +302,18 @@ def _deliver(record: dict, event: str, source: str | None, session: str, now: st
             log.write(json.dumps(entry) + "\n")
     except OSError as error:
         context += f"\n(symphron could not log this delivery: {error})"
+    return context, projection
+
+
+def _deliver(record: dict, event: str, source: str | None, session: str, now: str) -> dict:
+    """The Claude Code hook output for one delivery."""
+    context, projection = _context(record, event, source, session, now)
     output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
     if projection and (projection.shortened or projection.cut or projection.exceeded):
         output["systemMessage"] = (
             f"symphron: {projection.shortened} items shortened to their quotes, "
             f"{projection.cut} items cut{', over budget' if projection.exceeded else ''}; "
-            f"the body is {body}."
+            f"the body is {record['body']}."
         )
     return output
 
@@ -321,8 +354,67 @@ def handle(
     if event == "Stop":
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
-            _update(record, session, Path(transcript), now)
+            _update(record, session, now, read=_claude_code_reader(Path(transcript)))
         return None
     if projects:
         return _deliver(record, event, source, session, now)
     return None
+
+
+def _hermes_store() -> Path:
+    """The session store this host's Hermes writes."""
+    return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes") / "state.db"
+
+
+def handle_hermes(
+    payload: dict,
+    home: Path,
+    *,
+    store: Path | None = None,
+    today: str | None = None,
+    now: str | None = None,
+) -> dict | None:
+    """The hook's output for one Hermes shell-hook payload, or None when there is nothing to say.
+    Hermes reads `context` from the output of `pre_llm_call` and ignores the output of
+    `post_llm_call`, where the turn's update runs."""
+    if not isinstance(payload, dict):
+        return None
+    event, session = payload.get("hook_event_name"), payload.get("session_id")
+    if not (
+        isinstance(event, str)
+        and event in (HERMES_PROJECTS, HERMES_UPDATES)
+        and isinstance(session, str)
+        and PLAIN_NAME.fullmatch(session)
+    ):
+        return None
+    projects = event == HERMES_PROJECTS
+    day = date.fromisoformat(today) if today else date.today()
+    try:
+        records = _records(home, day)
+    except ConfigFault as fault:
+        return (
+            {
+                "context": (
+                    f"symphron: {home / 'config.toml'} cannot be used: {fault}. "
+                    "No record is projected until it is fixed."
+                )
+            }
+            if projects
+            else None
+        )
+    record = next(
+        (r for r in records or [] if session in r["sessions"] and r["until"] >= day), None
+    )
+    if record is None:
+        return None
+    now = now or _now()
+    if event == HERMES_UPDATES:
+        _update(
+            record,
+            session,
+            now,
+            read=_hermes_reader(store or _hermes_store(), session),
+        )
+        return None
+    context, _ = _context(record, event, None, session, now)
+    return {"context": context}

@@ -1,0 +1,148 @@
+"""The Hermes hook entry: which sessions it serves, the projection at each turn, the end-of-turn
+update from Hermes's own store, and how failures stay visible; on invented records only."""
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from hermes_store import SESSION, session, store
+
+from symphron.cli import main
+from symphron.hook import handle_hermes
+from symphron.record import entries
+
+SESSION = SESSION
+BODY = """### D-1 · decision · active
+
+- Words: 「Keep the public API unchanged.」
+- Reading: The public API stays as it is.
+"""
+
+
+class HermesHook(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        root = Path(self.folder.name)
+        self.home, self.body = root / "symphron", root / "record.md"
+        self.home.mkdir()
+        self.body.write_text(BODY, encoding="utf-8")
+        self.ledgers = self.home / "records" / "invented"
+        self.store = store(
+            root,
+            [session()],
+            [{"content": "Keep the public API unchanged."}],
+        )
+        self.configure()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def configure(self, until="2099-12-31", sessions=(SESSION,)):
+        listed = ", ".join(f'"{s}"' for s in sessions)
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'sessions = [{listed}]\nuntil = "{until}"\n',
+            encoding="utf-8",
+        )
+
+    def payload(self, event="pre_llm_call", session=SESSION):
+        return {"hook_event_name": event, "session_id": session}
+
+    def test_a_listed_session_receives_the_projection_at_each_turn(self):
+        output = handle_hermes(self.payload(), self.home, store=self.store)
+        self.assertIn("Keep the public API unchanged.", output["context"])
+        log = [
+            json.loads(line)
+            for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual(len(log), 1)
+        self.assertTrue(log[0]["ok"])
+        self.assertEqual(log[0]["session"], SESSION)
+
+    def test_the_output_is_one_context_object(self):
+        output = handle_hermes(self.payload(), self.home, store=self.store)
+        self.assertEqual(set(output), {"context"})
+
+    def test_an_unlisted_session_receives_nothing(self):
+        self.assertIsNone(
+            handle_hermes(self.payload(session="sess-other"), self.home, store=self.store)
+        )
+
+    def test_a_record_past_its_end_date_receives_nothing(self):
+        self.configure(until="2000-01-01")
+        self.assertIsNone(handle_hermes(self.payload(), self.home, store=self.store))
+        self.assertFalse((self.ledgers / "deliveries.jsonl").exists())
+
+    def test_the_turn_end_stores_what_is_new_and_prints_nothing(self):
+        self.assertIsNone(handle_hermes(self.payload("post_llm_call"), self.home, store=self.store))
+        self.assertEqual(
+            [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged."],
+        )
+        status = json.loads(
+            (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "done")
+
+    def test_the_turn_end_stores_only_the_served_session(self):
+        folder = Path(self.folder.name) / "other"
+        folder.mkdir()
+        other = store(
+            folder,
+            [session(), session("cli", "sess-other")],
+            [
+                {"content": "Keep the public API unchanged."},
+                {"content": "Another session's words.", "session_id": "sess-other"},
+            ],
+        )
+        handle_hermes(self.payload("post_llm_call"), self.home, store=other)
+        self.assertEqual(
+            [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged."],
+        )
+
+    def test_a_payload_without_an_event_prints_nothing(self):
+        self.assertIsNone(handle_hermes({"session_id": SESSION}, self.home, store=self.store))
+
+    def test_a_payload_that_is_not_an_object_prints_nothing(self):
+        self.assertIsNone(handle_hermes([], self.home, store=self.store))
+
+    def test_an_event_hermes_does_not_project_on_prints_nothing(self):
+        self.assertIsNone(handle_hermes(self.payload("pre_tool_call"), self.home, store=self.store))
+
+    def test_a_failed_projection_becomes_a_context_naming_the_failure(self):
+        self.body.unlink()
+        output = handle_hermes(self.payload(), self.home, store=self.store)
+        self.assertIn("projection failed", output["context"])
+        self.assertIn(str(self.body), output["context"])
+
+    def test_the_entry_reads_hermes_payloads_from_standard_input(self):
+        home = Path(self.folder.name) / "hermes"
+        home.mkdir()
+        store_path = store(
+            home,
+            [session()],
+            [{"content": "Keep the public API unchanged."}],
+        )
+        self.assertEqual(store_path.name, "state.db")
+        stdin, stdout = io.StringIO(json.dumps(self.payload())), io.StringIO()
+        old_env, old_stdin = os.environ.copy(), os.sys.stdin
+        os.environ.update(SYMPHRON_HOME=str(self.home), HERMES_HOME=str(home))
+        os.sys.stdin = stdin
+        try:
+            with redirect_stdout(stdout):
+                self.assertEqual(main(["hook", "hermes"]), 0)
+        finally:
+            os.sys.stdin = old_stdin
+            os.environ.clear()
+            os.environ.update(old_env)
+        printed = json.loads(stdout.getvalue())
+        self.assertIn("Keep the public API unchanged.", printed["context"])
+
+
+if __name__ == "__main__":
+    unittest.main()

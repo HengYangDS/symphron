@@ -1,5 +1,6 @@
-"""The `symphron` command. `symphron hook claude-code` reads a Claude Code hook payload on
-standard input and prints the hook's output; it always exits 0, so that it never blocks a turn."""
+"""The `symphron` command. `symphron hook claude-code` and `symphron hook hermes` read a hook
+payload on standard input and print the hook's output; they always exit 0, so that they never
+block a turn."""
 
 from __future__ import annotations
 
@@ -15,12 +16,13 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:2] != ["hook", "claude-code"]:
+    if argv[:2] not in (["hook", "claude-code"], ["hook", "hermes"]):
         print(
-            "usage: symphron hook claude-code  (reads the hook payload on standard input)",
+            "usage: symphron hook claude-code|hermes  (reads the hook payload on standard input)",
             file=sys.stderr,
         )
         return 2
+    hermes = argv[1] == "hermes"
     try:
         payload = json.load(sys.stdin)
     except (ValueError, RecursionError):
@@ -28,21 +30,31 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from symphron import hook
 
-        output = hook.handle(payload, _home())
+        output = hook.handle_hermes(payload, _home()) if hermes else hook.handle(payload, _home())
     except Exception as error:
-        # never block the turn; on a prompt or a session start, show the failure to the agent
+        # never block the turn; where the client shows the output, show the failure to the agent
         event = payload.get("hook_event_name") if isinstance(payload, dict) else None
-        if event not in ("UserPromptSubmit", "SessionStart"):
-            return 0
-        output = {
-            "hookSpecificOutput": {
-                "hookEventName": event,
-                "additionalContext": (
+        if hermes:
+            if event != "pre_llm_call":
+                return 0
+            output = {
+                "context": (
                     f"symphron hook failed ({type(error).__name__}: {error}); "
                     "the record was not put in front of you."
-                ),
+                )
             }
-        }
+        elif event in ("UserPromptSubmit", "SessionStart"):
+            output = {
+                "hookSpecificOutput": {
+                    "hookEventName": event,
+                    "additionalContext": (
+                        f"symphron hook failed ({type(error).__name__}: {error}); "
+                        "the record was not put in front of you."
+                    ),
+                }
+            }
+        else:
+            return 0
     if output:
         _write(json.dumps(output, ensure_ascii=False) + "\n")
     return 0
