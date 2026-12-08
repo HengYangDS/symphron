@@ -6,4 +6,4 @@
 
 ## 2. Close
 
-- [ ] 2.1 `openspec validate --all --strict` passes and the change is archived into `openspec/specs/`.
+- [x] 2.1 `openspec validate --all --strict` passes and the change is archived into `openspec/specs/`. Done 2026-12-08: validation passed (6 items) and the full proof of head c8b57ad is `proven`; the archive follows in its own commit.
