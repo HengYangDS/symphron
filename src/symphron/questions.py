@@ -35,6 +35,7 @@ class Shown:
     entry: str | None = None
     version: int | None = None
     control: str | None = None
+    call_id: str | None = None
 
     def entry_for_ledger(self) -> dict:
         return {name: value for name, value in asdict(self).items() if value is not None}
@@ -130,7 +131,9 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
             log.counts["ambiguous markers"] += 1
         return next(iter(found)) if len(found) == 1 else (None, None)
 
-    def add(record: dict, kind: str, position: int, text: str, *, control=None) -> None:
+    def add(
+        record: dict, kind: str, position: int, text: str, *, control=None, call_id=None
+    ) -> None:
         session, message_id, timestamp = (
             record.get("sessionId"),
             record.get("uuid"),
@@ -160,6 +163,7 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
                 entry,
                 version,
                 control,
+                call_id,
             )
         )
         log.counts[kind] += 1
@@ -234,7 +238,14 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
                     log.counts["refused before shown"] += 1
                     continue
                 for question in questions:
-                    add(record, "question", position, question, control=control["tool"])
+                    add(
+                        record,
+                        "question",
+                        position,
+                        question,
+                        control=control["tool"],
+                        call_id=block.get("id"),
+                    )
                     position += 1
     return log
 

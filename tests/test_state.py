@@ -1,0 +1,404 @@
+"""The readings ledger and the agreement state, computed from invented ledgers only."""
+
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+from symphron.questions import question_key
+from symphron.record import RewrittenWords, append, word_key
+from symphron.state import Reading, compute, store_readings
+
+AGENT, SESSION = "claude-code", "sess-invented"
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def at(minute):
+    return f"2031-01-02T03:{minute:02d}:00.000Z"
+
+
+def said(text, minute, record, *, source="own", control=None, question=None):
+    entry = {
+        "kind": "words",
+        "agent": AGENT,
+        "session": SESSION,
+        "message_id": record,
+        "timestamp": at(minute),
+        "source": source,
+        "text": text,
+        "sha256": sha(text),
+        "evidence": "invented",
+        "redacted": 0,
+    }
+    return entry | ({"control": control, "question": question} if control else {})
+
+
+def shown(
+    text, minute, record, *, kind="question", entry=None, version=None, control=None, position=0
+):
+    row = {
+        "kind": kind,
+        "agent": AGENT,
+        "session": SESSION,
+        "message_id": record,
+        "timestamp": at(minute),
+        "position": position,
+        "text": text,
+        "sha256": sha(text),
+    }
+    return row | {
+        k: v
+        for k, v in (("entry", entry), ("version", version), ("control", control))
+        if v is not None
+    }
+
+
+class Ledgers:
+    def __init__(self, folder):
+        self.words, self.questions, self.readings = (
+            Path(folder) / f"{name}.jsonl" for name in ("words", "questions", "readings")
+        )
+
+    def add(self, words=(), questions=(), readings=()):
+        if words:
+            append(self.words, list(words), key=word_key)
+        if questions:
+            append(self.questions, list(questions), key=question_key)
+        if readings:
+            store_readings(self.readings, list(readings))
+
+    def state(self):
+        return compute(self.words, self.questions, self.readings)
+
+
+def reading(
+    entry="D-1", version=1, text="Keep the old name.", minute=1, *, quotes=("rec-w1",), action=None
+):
+    return Reading(
+        entry=entry,
+        version=version,
+        text=text,
+        written_at=at(minute),
+        quotes=tuple(quotes),
+        action=action,
+    )
+
+
+class ReadingsLedger(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_new_version_of_a_reading(self):
+        self.ledgers.add(readings=[reading(version=1)])
+        self.ledgers.add(readings=[reading(version=2, text="Keep the old name, in capitals.")])
+        states = self.ledgers.state()
+        self.assertEqual(sorted(states), [("D-1", 1), ("D-1", 2)])
+        self.assertEqual(states[("D-1", 1)].sha256, sha("Keep the old name."))
+
+    def test_a_stored_version_comes_back_changed(self):
+        self.ledgers.add(readings=[reading()])
+        with self.assertRaises(RewrittenWords):
+            self.ledgers.add(readings=[reading(text="Something else.")])
+
+
+class AgreementState(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+        self.ledgers.add(words=[said("Keep the old name.", 0, "rec-w1")], readings=[reading()])
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def state(self, key=("D-1", 1)):
+        return self.ledgers.state()[key]
+
+    def test_a_version_never_shown(self):
+        self.assertEqual(self.state().state, "not restated")
+
+    def test_a_version_shown_and_not_yet_answered(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "Keep the old name? [D-1 v1]",
+                    2,
+                    "rec-q1",
+                    entry="D-1",
+                    version=1,
+                    control="AskUserQuestion",
+                )
+            ]
+        )
+        self.assertEqual(self.state().state, "awaiting answer")
+
+    def test_shown_long_ago_and_never_answered(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：保留旧名。[D-1 v1]",
+                    2,
+                    "rec-q1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                )
+            ],
+            words=[said(f"another thing {n}", 3 + n, f"rec-x{n}") for n in range(5)],
+        )
+        self.assertEqual(self.state().state, "not contradicted")
+
+    def test_confirmed_through_a_control(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "认可这一版",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        result = self.state()
+        self.assertEqual(result.state, "confirmed")
+        self.assertEqual(result.evidence["answer"], ("rec-a1", sha("认可这一版")))
+        self.assertEqual(result.evidence["question"], "rec-q1")
+        self.assertEqual(result.evidence["reading"], sha("Keep the old name."))
+        self.assertEqual(result.evidence["how"], "control")
+
+    def test_corrected_through_a_control(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "No, use the new one",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        result = self.state()
+        self.assertEqual(result.state, "corrected")
+        self.assertEqual(result.evidence["answer"], ("rec-a1", sha("No, use the new one")))
+
+    def test_rejected_without_a_correction(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "不认可",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        self.assertEqual(self.state().state, "void")
+
+    def test_an_answer_earlier_than_the_reading_confirms_nothing(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            readings=[reading(version=2, minute=30)],
+            questions=[
+                shown(
+                    question.replace("v1", "v2"),
+                    2,
+                    "rec-q1",
+                    entry="D-1",
+                    version=2,
+                    control="AskUserQuestion",
+                )
+            ],
+            words=[
+                said(
+                    "认可这一版",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question.replace("v1", "v2"),
+                )
+            ],
+        )
+        self.assertNotEqual(self.state(("D-1", 2)).state, "confirmed")
+
+    def test_an_answer_to_an_older_version(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            readings=[reading(version=2, text="Keep it, in capitals.", minute=2)],
+            questions=[
+                shown(question, 3, "rec-q1", entry="D-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "认可这一版",
+                    4,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        self.assertEqual(self.state(("D-1", 2)).state, "not restated")
+
+    def test_a_typed_confirmation_right_after_one_restatement(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：保留旧名。[D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                )
+            ],
+            words=[said("认可，按这个做", 3, "rec-t1")],
+        )
+        result = self.state()
+        self.assertEqual((result.state, result.evidence["how"]), ("confirmed", "typed"))
+        self.assertEqual(result.evidence["answer"], ("rec-t1", sha("认可，按这个做")))
+
+    def test_a_typed_confirmation_after_two_restatements(self):
+        self.ledgers.add(
+            readings=[reading(entry="D-2", text="Write in capitals.")],
+            questions=[
+                shown(
+                    "我这样理解：保留旧名。[D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                ),
+                shown(
+                    "我这样理解：全大写。[D-2 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-2",
+                    version=1,
+                    position=1,
+                ),
+            ],
+            words=[said("认可，按这个做", 3, "rec-t1")],
+        )
+        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertNotEqual(self.state(("D-2", 1)).state, "confirmed")
+
+    def test_a_typed_confirmation_that_is_not_the_persons_own(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：保留旧名。[D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                )
+            ],
+            words=[said("认可，按这个做", 3, "rec-t1", source="pending")],
+        )
+        self.assertNotEqual(self.state().state, "confirmed")
+
+    def test_a_typed_confirmation_that_is_not_the_first_message_after(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：保留旧名。[D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                )
+            ],
+            words=[said("wait", 3, "rec-t0"), said("认可，按这个做", 4, "rec-t1")],
+        )
+        self.assertNotEqual(self.state().state, "confirmed")
+
+    def test_an_answer_that_may_belong_to_another_question(self):
+        self.ledgers.add(
+            questions=[
+                shown("Shall I publish it?", 2, "rec-q1", position=0),
+                shown(
+                    "Keep the old name? [D-1 v1]",
+                    2,
+                    "rec-q1",
+                    entry="D-1",
+                    version=1,
+                    control="mcp__ccd_turn__wrap_up",
+                    position=1,
+                ),
+            ],
+            words=[
+                said(
+                    "认可这一版",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="mcp__ccd_turn__wrap_up",
+                    question="Keep the old name? [D-1 v1]",
+                )
+            ],
+        )
+        result = self.state()
+        self.assertNotEqual(result.state, "confirmed")
+        self.assertIn("rec-a1", result.to_verify)
+
+    def test_a_hand_written_state(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "Keep the old name? [D-1 v1]",
+                    2,
+                    "rec-q1",
+                    entry="D-1",
+                    version=1,
+                    control="AskUserQuestion",
+                )
+            ],
+            words=[
+                said(
+                    "认可这一版",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question="Some other question",
+                )
+            ],
+        )
+        (Path(self.folder.name) / "readings.jsonl.state.jsonl").write_text(
+            '{"entry": "D-1", "version": 1, "state": "confirmed"}\n'
+        )
+        self.assertEqual(self.state().state, "awaiting answer")
+
+
+def at_seconds(minute, second):
+    return f"2031-01-02T03:{minute:02d}:{second:06.3f}Z"

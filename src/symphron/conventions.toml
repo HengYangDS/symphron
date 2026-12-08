@@ -2,6 +2,8 @@
 # version of the reading it restates or asks about, and the phrases that make a text a restatement.
 # The marker must capture `entry` and `version`.
 marker = '\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]'
+# An approval question names the action of a version with this marker, e.g. [A:D-14 v2].
+approval_marker = '\[A:(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]'
 restatement_phrases = ["我这样理解", "I read this as"]
 
 # Words are redacted before they are stored. The scanner is gitleaks, run on each text through its
@@ -12,3 +14,18 @@ scanner = "gitleaks"
 minimum_version = "8.0.0"
 deadline_seconds = 60
 mark = "[已遮:{rule}]"
+
+# The agreement state (record format 3.1). Answers are matched on their whole text, trimmed.
+[agreement]
+# A version restated this many of the person's messages ago, without an answer, shows as not contradicted.
+not_contradicted_after = 5
+# A control answer that confirms the version it was asked about.
+confirm_answers = ["认可这一版", "认可", "同意", "是", "对", "Yes", "Confirm", "Agree"]
+# A control answer that rejects the version without saying what instead.
+reject_answers = ["不认可", "不同意", "否", "No", "Reject"]
+# A typed message that confirms the single version restated just before it, matched on its start.
+typed_confirm_phrases = ["认可", "同意", "对，", "是的", "Yes", "Agreed"]
+# A control answer that leaves the version as it was (the person declined to answer now).
+no_change_answers = ["取消", "跳过", "先不答", "Cancel", "Skip"]
+# An answer to an approval question that grants the action.
+approve_answers = ["批准", "同意", "Approve", "Yes"]

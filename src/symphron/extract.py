@@ -58,7 +58,8 @@ def extract_claude_code(path: Path) -> Extraction:
 
     result = Extraction()
     asked: dict[str, str] = {}  # tool_use id -> form control that asked
-    offered: tuple[str, str, set[str]] | None = None  # buttons shown just before the next reply
+    # buttons shown just before the next reply, with the id of the call that showed them
+    offered: tuple[str, str, set[str], str] | None = None
 
     def keep(record: dict, source: str, text: str, evidence: str, **more) -> None:
         _keep(
@@ -92,7 +93,12 @@ def extract_claude_code(path: Path) -> Extraction:
                     offered = None  # a newer question withdraws buttons offered before it
                 else:
                     labels = {o.get(control["label"]) for o in asks.get(control["options"]) or []}
-                    offered = (control["tool"], asks.get(control["question"], ""), labels)
+                    offered = (
+                        control["tool"],
+                        asks.get(control["question"], ""),
+                        labels,
+                        block.get("id") or "",
+                    )
             continue
         queued = record.get("attachment") if record.get("type") == "attachment" else None
         if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:
@@ -136,14 +142,15 @@ def extract_claude_code(path: Path) -> Extraction:
             None,
         )  # an offer is answered only by the user-role record that directly follows it
         if form:
-            tool = next(
+            call = next(
                 (
-                    asked[b.get("tool_use_id")]
+                    b.get("tool_use_id")
                     for b in content
                     if isinstance(b, dict) and b.get("tool_use_id") in asked
                 ),
                 None,
             )
+            tool = asked.get(call) if call else None
             answers = {
                 question: str(answer) for question, answer in answers.items() if str(answer).strip()
             }
@@ -162,6 +169,7 @@ def extract_claude_code(path: Path) -> Extraction:
                     "toolUseResult.answers",
                     control=tool,
                     question=question,
+                    asked_in=call,
                 )
             continue
         if not text.strip():
@@ -220,6 +228,7 @@ def extract_claude_code(path: Path) -> Extraction:
                 evidence + "; equals an option offered just before",
                 control=live[0],
                 question=live[1],
+                asked_in=live[3] or None,
             )
         else:
             keep(record, source, text, evidence)

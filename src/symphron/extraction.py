@@ -29,6 +29,7 @@ class Message:
     sender: str | None = None
     control: str | None = None
     question: str | None = None
+    asked_in: str | None = None  # the id of the tool call that asked, where the record states it
 
 
 @dataclass
