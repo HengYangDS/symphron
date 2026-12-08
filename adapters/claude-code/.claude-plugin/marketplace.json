@@ -1,0 +1,11 @@
+{
+  "name": "symphron-local",
+  "owner": { "name": "symphron" },
+  "plugins": [
+    {
+      "name": "symphron",
+      "source": "./",
+      "description": "Delivery of the symphron record to Claude Code"
+    }
+  ]
+}

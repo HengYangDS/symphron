@@ -250,7 +250,17 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
     return log
 
 
-def store_questions(path: Path, log: QuestionLog) -> tuple[int, int]:
-    from symphron.record import append
+def store_questions(
+    path: Path, log: QuestionLog, *, deadline: float | None = None
+) -> tuple[int, int]:
+    from symphron.record import append, redact_texts
 
-    return append(path, [shown.entry_for_ledger() for shown in log.questions], key=question_key)
+    entries = [shown.entry_for_ledger() for shown in log.questions]
+    if entries:
+        scanned = redact_texts([entry["text"] for entry in entries], deadline)
+        for entry, (text, places) in zip(entries, scanned, strict=False):
+            if text != entry["text"]:
+                entry["text"] = text
+                entry["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                entry["redacted"] = places
+    return append(path, entries, key=question_key)

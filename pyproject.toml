@@ -10,6 +10,9 @@ license = "MIT"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.scripts]
+symphron = "symphron.cli:main"
+
 # The repository's proof reads a JUnit report, an events log and a coverage report of every source
 # file; unittest writes none of them. pytest runs the unittest suite unchanged, and pytest-cov and
 # pytest-reportlog record the reports. This is tooling only: the tests stay unittest-based and the

@@ -1,5 +1,5 @@
-"""The record's append-only ledgers: the person's words, and the questions and restatements
-they were shown.
+"""The record's append-only ledgers: the person's words, and the questions and restatements they
+were shown.
 
 A ledger line is the canonical JSON of {"prev": <sha256 of the previous line>, "entry": {...}}.
 The chain shows that the lines agree with each other, not who wrote them."""
@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
@@ -39,6 +40,28 @@ class RewrittenWords(Exception):
 
 class RedactionUnavailable(Exception):
     """The secret scanner cannot run, so words are not stored."""
+
+
+class LedgerBusy(Exception):
+    """Another writer held the ledger's lock longer than this writer may wait."""
+
+
+class Unfinished(Exception):
+    """Storing stopped at its deadline; what was scanned is stored, the rest waits for the next
+    store."""
+
+    def __init__(self, stored: int, left: int):
+        super().__init__(
+            f"stopped at the deadline with {left} messages not yet stored ({stored} stored)"
+        )
+        self.stored, self.left = stored, left
+
+
+@functools.cache
+def _conventions() -> dict:
+    return tomllib.loads(
+        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
+    )
 
 
 def _line(prev: str, entry: dict) -> bytes:
@@ -90,10 +113,32 @@ def _write_head(path: Path, lines: int, last: str) -> None:
     os.replace(scratch, head)
 
 
+def _checked(path: Path, number: int, line: bytes, prev: str) -> tuple[str, dict]:
+    """The hash of a line and its entry, if it is a ledger line that follows the line hashed
+    `prev`."""
+    try:
+        record = json.loads(line.decode("utf-8"))
+        expected = (
+            _line(record["prev"], record["entry"])
+            if isinstance(record, dict)
+            and set(record) == {"prev", "entry"}
+            and isinstance(record["entry"], dict)
+            else None
+        )
+    except (UnicodeError, ValueError, TypeError, RecursionError):
+        raise LedgerFault(path, number, "is not a JSON line that can be written back") from None
+    if expected is None:
+        raise LedgerFault(path, number, "is not a ledger entry")
+    if record["prev"] != prev or line != expected:
+        raise LedgerFault(path, number, "does not follow the line before it")
+    return _digest(line), record["entry"]
+
+
 def _chain(path: Path) -> Iterator[tuple[str, dict]]:
-    """Each entry with the hash of its line, checking the chain as it goes and, at the end,
-    against the head, which pins the count and the last line so that an edited or removed
-    last line shows."""
+    """Each entry of the whole file with the hash of its line, checking the chain as it goes and,
+    at the end, against the head, which pins the count and the last line so that an edited or
+    removed last line shows. Lines after the head (an append interrupted before its head was
+    written) are a fault here."""
     prev, number = GENESIS, 0
     try:
         ledger = open(path, "rb")
@@ -102,25 +147,8 @@ def _chain(path: Path) -> Iterator[tuple[str, dict]]:
     if ledger is not None:
         with ledger:
             for number, line in enumerate(ledger, start=1):
-                try:
-                    record = json.loads(line.decode("utf-8"))
-                    expected = (
-                        _line(record["prev"], record["entry"])
-                        if isinstance(record, dict)
-                        and set(record) == {"prev", "entry"}
-                        and isinstance(record["entry"], dict)
-                        else None
-                    )
-                except (UnicodeError, ValueError, TypeError, RecursionError):
-                    raise LedgerFault(
-                        path, number, "is not a JSON line that can be written back"
-                    ) from None
-                if expected is None:
-                    raise LedgerFault(path, number, "is not a ledger entry")
-                if record["prev"] != prev or line != expected:
-                    raise LedgerFault(path, number, "does not follow the line before it")
-                prev = _digest(line)
-                yield prev, record["entry"]
+                prev, entry = _checked(path, number, line, prev)
+                yield prev, entry
     lines, last = _read_head(path)
     if (lines, last) != (number, prev):
         raise LedgerFault(
@@ -131,32 +159,102 @@ def _chain(path: Path) -> Iterator[tuple[str, dict]]:
         )
 
 
+def _committed(path: Path) -> tuple[list[tuple[str, dict]], int]:
+    """The entries the head commits, each with the hash of its line, and their length in bytes.
+    The head is written after the lines it commits, so a reader that reads it first sees a whole
+    append or none of it; bytes after the committed lines are an interrupted append and are not
+    read. A ledger with lines but no head, fewer lines than its head records, or a last committed
+    line that differs, is a fault."""
+    head_exists = _head_path(path).exists()
+    lines, last = _read_head(path)
+    try:
+        ledger = open(path, "rb")
+    except FileNotFoundError:
+        if lines:
+            raise LedgerFault(path, lines, "is missing, but its head records lines") from None
+        return [], 0
+    out, prev, size = [], GENESIS, 0
+    with ledger:
+        if not head_exists and ledger.read(1):
+            raise LedgerFault(path, 1, "has lines but no head")
+        ledger.seek(0)
+        for number in range(1, lines + 1):
+            line = ledger.readline()
+            if not line.endswith(b"\n"):
+                raise LedgerFault(path, number, f"is missing; the head records {lines} lines")
+            prev, entry = _checked(path, number, line, prev)
+            out.append((prev, entry))
+            size += len(line)
+    if prev != last:
+        raise LedgerFault(path, lines, "does not match the head (the last line differs)")
+    return out, size
+
+
 def verify(path: Path) -> int:
-    """The number of lines of an intact ledger; a fault raises LedgerFault."""
+    """The number of lines of an intact ledger; a fault, including lines after the head, raises
+    LedgerFault."""
     return sum(1 for _ in _chain(path))
 
 
 def entries(path: Path) -> Iterator[dict]:
-    for _, entry in _chain(path):
+    """The committed entries; lines of an append interrupted before its head are not among them."""
+    for _, entry in _committed(path)[0]:
         yield entry
 
 
-def append(path: Path, batch: Iterable[dict], *, key=None) -> tuple[int, int]:
-    """Append entries under an exclusive lock. With `key`, an entry whose key is stored with
-    the same entry adds nothing, and one stored with a different entry stops the whole batch.
-    Every line is encoded before anything is written, and written with one call, so a failure
-    writes nothing. Returns (added, already present)."""
-    batch = list(batch)
+def _lock(descriptor: int, path: Path, wait: float | None) -> None:
+    wait = _conventions()["ledger"]["lock_wait_seconds"] if wait is None else wait
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise LedgerBusy(
+                    f"{path.name}: another writer held the lock for more than {wait} s"
+                ) from None
+            time.sleep(0.05)
+
+
+def append(
+    path: Path, batch: Iterable[dict] = (), *, key=None, prepare=None, wait: float | None = None
+) -> tuple[int, int]:
+    """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy
+    after that). With `prepare`, the batch is made under the lock from the committed entries, so
+    what it decides from them is still true when it is written. With `key`, an entry whose key is
+    stored with the same entry adds nothing, and one stored with a different entry stops the
+    whole batch. Bytes left after the committed lines by an interrupted append are moved to
+    `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
+    with one call, so a failure writes nothing. Returns (added, already present)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        count, stored, prev = 0, {}, GENESIS
-        for last, entry in _chain(path):
-            count += 1
-            prev = last
-            if key is not None:
-                stored[key(entry)] = entry
+        _lock(descriptor, path, wait)
+        committed, size = _committed(path)
+        if os.fstat(descriptor).st_size > size:
+            with open(path, "rb") as ledger:
+                ledger.seek(size)
+                tail = ledger.read()
+            aside = os.open(
+                path.with_name(path.name + ".uncommitted"),
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o600,
+            )
+            try:
+                while tail:
+                    tail = tail[os.write(aside, tail) :]
+                os.fsync(aside)
+            finally:
+                os.close(aside)
+            os.ftruncate(descriptor, size)
+        if not _head_path(path).exists():
+            # the head comes before the first line, so a crash inside the first append leaves a
+            # whole append (none) and the lines after it are moved aside by the next writer
+            _write_head(path, 0, GENESIS)
+        prev, count = (committed[-1][0] if committed else GENESIS), len(committed)
+        batch = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
+        stored = {key(entry): entry for _, entry in committed} if key is not None else {}
         new, present = [], 0
         for entry in batch:
             if key is None:
@@ -236,19 +334,26 @@ def _scanner() -> str | None:
     return shutil.which(_redaction()["scanner"])
 
 
-def _redact(texts: list[str]) -> list[tuple[str, int]]:
-    """Each text with every secret the scanner finds replaced by a mark naming its rule, and
-    the number of places replaced. One scanner run per text; a scanner that cannot run raises
-    RedactionUnavailable."""
+def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[str, int]]:
+    """Each text with every secret the scanner finds replaced by a mark naming its rule, and the
+    number of places replaced. One scanner run per text; a scanner that cannot run raises
+    RedactionUnavailable. With a deadline (a `time.monotonic()` value), scanning stops there and
+    the texts scanned so far are returned, so the result may be shorter than `texts`."""
     rules, scanner = _redaction(), _scanner()
     if scanner is None or not os.access(scanner, os.X_OK):
         raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
+
+    def left() -> float:
+        return float("inf") if deadline is None else deadline - time.monotonic()
+
+    if left() <= 0:
+        return []
     try:
         version = subprocess.run(
             [scanner, "version"],
             capture_output=True,
             text=True,
-            timeout=rules["deadline_seconds"],
+            timeout=min(rules["deadline_seconds"], left()),
             stdin=subprocess.DEVNULL,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -263,6 +368,8 @@ def _redact(texts: list[str]) -> list[tuple[str, int]]:
         )
     out = []
     for text in texts:
+        if left() <= 0:
+            break
         try:
             run = subprocess.run(
                 [
@@ -283,7 +390,7 @@ def _redact(texts: list[str]) -> list[tuple[str, int]]:
                 input=text,
                 capture_output=True,
                 text=True,
-                timeout=rules["deadline_seconds"],
+                timeout=min(rules["deadline_seconds"], left()),
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
@@ -310,21 +417,47 @@ def _redact(texts: list[str]) -> list[tuple[str, int]]:
     return out
 
 
-def store_words(path: Path, messages: Iterable[Message]) -> tuple[int, int]:
-    """Store extracted messages once each, with secrets redacted; a stored message never changes."""
+def store_words(
+    path: Path, messages: Iterable[Message], *, deadline: float | None = None
+) -> tuple[int, int]:
+    """Store extracted messages once each, with secrets redacted; a stored message never changes.
+    A message already stored without redaction is compared by its hash and not scanned again; one
+    stored with a redaction is scanned again, so that no hash of a text holding a secret is ever
+    kept. With a deadline (a `time.monotonic()` value), the messages scanned by then are stored
+    and Unfinished is raised."""
     messages = list(messages)
     for message in messages:
         if hashlib.sha256(message.text.encode("utf-8")).hexdigest() != message.sha256:
             raise ValueError(
                 f"message {message.message_id!r} carries a hash that is not the hash of its text"
             )
-    batch = []
-    for message, (text, places) in zip(messages, _redact([m.text for m in messages]), strict=True):
+    stored = {word_key(entry): entry for entry in entries(path)}
+    fresh, rescan, present = [], [], 0
+    for message in messages:
         fields = {name: value for name, value in asdict(message).items() if value is not None}
+        known = stored.get(word_key(fields))
+        if known is not None and known.get("redacted") == 0:
+            if known != {"kind": "words"} | fields | {"redacted": 0}:
+                raise RewrittenWords(
+                    f"{path.name}: {word_key(fields)!r} is stored with a different entry; "
+                    "stored entries are never rewritten"
+                )
+            present += 1
+            continue
+        (rescan if known is not None else fresh).append((message, fields))
+    # what is new goes first: a deadline that stops the scan still stores this turn's words
+    to_scan = fresh + rescan
+    scanned = redact_texts([m.text for m, _ in to_scan], deadline) if to_scan else []
+    batch = []
+    # scanned stops at the deadline, so it may be shorter than to_scan
+    for (_message, fields), (text, places) in zip(to_scan, scanned, strict=False):
         fields |= {
             "text": text,
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "redacted": places,
         }
         batch.append({"kind": "words"} | fields)
-    return append(path, batch, key=word_key)
+    added, already = append(path, batch, key=word_key) if batch else (0, 0)
+    if len(scanned) < len(to_scan):
+        raise Unfinished(added, len(to_scan) - len(scanned))
+    return added, present + already

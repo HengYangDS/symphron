@@ -116,6 +116,55 @@ class Ledger(unittest.TestCase):
         self.assertEqual(verify(self.path), 0)
         self.assertEqual(list(entries(self.path)), [])
 
+    def test_an_append_interrupted_before_its_head(self):
+        append(self.path, [{"key": "a"}])
+        prev = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        tail = ('{"entry":{"key":"b"},"prev":"' + prev + '"}\n').encode()
+        with open(self.path, "ab") as ledger:
+            ledger.write(tail)
+        self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
+        with self.assertRaises(LedgerFault):
+            verify(self.path)
+        append(self.path, [{"key": "c"}])
+        self.assertEqual([e["key"] for e in entries(self.path)], ["a", "c"])
+        self.assertEqual(verify(self.path), 2)
+        self.assertEqual(self.path.with_name("words.jsonl.uncommitted").read_bytes(), tail)
+
+    def test_a_torn_last_line(self):
+        append(self.path, [{"key": "a"}])
+        with open(self.path, "ab") as ledger:
+            ledger.write(b'{"entry":{"ke')
+        self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
+        append(self.path, [{"key": "c"}])
+        self.assertEqual(verify(self.path), 2)
+
+    def test_a_ledger_whose_head_is_gone(self):
+        append(self.path, [{"key": "a"}])
+        self.path.with_name("words.jsonl.head").unlink()
+        with self.assertRaises(LedgerFault):
+            list(entries(self.path))
+        with self.assertRaises(LedgerFault):
+            append(self.path, [{"key": "b"}])
+
+    def test_a_writer_that_cannot_get_the_lock_in_time(self):
+        import fcntl
+        import os
+        import time
+
+        from symphron.record import LedgerBusy
+
+        append(self.path, [{"key": "a"}])
+        holder = os.open(self.path, os.O_RDONLY)
+        try:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            started = time.monotonic()
+            with self.assertRaises(LedgerBusy):
+                append(self.path, [{"key": "b"}], wait=0.3)
+            self.assertLess(time.monotonic() - started, 2)
+        finally:
+            os.close(holder)
+        self.assertEqual(verify(self.path), 1)
+
     def test_two_writers_at_once(self):
         context = multiprocessing.get_context("spawn")
         writers = [
@@ -248,6 +297,35 @@ class Redaction(unittest.TestCase):
         self.assertEqual(store_words(self.path, batch), (1, 0))
         self.assertEqual(store_words(self.path, batch), (0, 1))
 
+    def test_stored_messages_are_not_scanned_again(self):
+        from unittest import mock
+
+        from symphron import record
+
+        batch = [message(f"token {TOKEN}"), message("keep the old name", record="rec-2")]
+        store_words(self.path, batch)
+        with mock.patch.object(record, "redact_texts", wraps=record.redact_texts) as scanned:
+            self.assertEqual(
+                store_words(self.path, batch + [message("one more", record="rec-3")]), (1, 2)
+            )
+        self.assertEqual(
+            scanned.call_args.args[0], ["one more", f"token {TOKEN}"]
+        )  # what is new goes first; a stored redacted one is scanned again, never by its hash
+
+    def test_a_store_stopped_at_its_deadline(self):
+        import time
+
+        from symphron.record import Unfinished
+
+        with self.assertRaises(Unfinished) as raised:
+            store_words(
+                self.path,
+                [message(record="rec-1"), message("and keep the tests", record="rec-2")],
+                deadline=time.monotonic() - 1,
+            )
+        self.assertEqual((raised.exception.stored, raised.exception.left), (0, 2))
+        self.assertEqual(list(entries(self.path)), [])
+
     def test_the_scanner_cannot_run(self):
         from unittest import mock
 
@@ -257,6 +335,82 @@ class Redaction(unittest.TestCase):
             with self.assertRaises(record.RedactionUnavailable):
                 store_words(self.path, [message("keep the old name")])
         self.assertFalse(self.path.exists())
+
+
+class Carry(unittest.TestCase):
+    """Cases from the independent review after the change was carried onto the released base,
+    2026-12-08."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = Path(self.folder.name) / "ledger.jsonl"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    @staticmethod
+    def row(text, record="rec-1"):
+        from dataclasses import asdict
+
+        return {"kind": "words"} | {
+            name: value
+            for name, value in asdict(message(text, record=record)).items()
+            if value is not None
+        }
+
+    def test_a_crash_inside_the_first_append_leaves_a_whole_append(self):
+        from symphron import record
+        from symphron.record import word_key
+
+        first = record._line(record.GENESIS, self.row("written, head not", record="rec-0"))
+        self.path.write_bytes(first)
+        record._write_head(self.path, 0, record.GENESIS)  # the head a first append writes first
+        self.assertEqual(
+            append(self.path, [self.row("this turn", record="rec-1")], key=word_key), (1, 0)
+        )
+        self.assertEqual([e["text"] for e in entries(self.path)], ["this turn"])
+        self.assertEqual(self.path.with_name(self.path.name + ".uncommitted").read_bytes(), first)
+
+    def test_a_fresh_ledger_has_its_head_before_its_first_line(self):
+        from symphron import record
+        from symphron.record import word_key
+
+        append(self.path, [self.row("one")], key=word_key)
+        self.assertTrue(record._head_path(self.path).exists())
+        self.assertEqual(record.verify(self.path), 1)
+
+    def test_the_scanner_is_not_started_past_the_deadline(self):
+        import time
+        from unittest import mock
+
+        from symphron import record
+
+        with mock.patch.object(record.subprocess, "run") as run:
+            stored = record.redact_texts(["anything"], time.monotonic() - 1)
+        self.assertEqual(stored, [])
+        run.assert_not_called()
+
+    def test_a_question_holding_a_secret_is_stored_redacted(self):
+        from symphron.questions import QuestionLog, Shown, store_questions
+
+        question = Shown(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2031-01-02T03:01:00.000Z",
+            position=0,
+            text=f"is this your token {TOKEN}?",
+            sha256=hashlib.sha256(f"is this your token {TOKEN}?".encode()).hexdigest(),
+            kind="question",
+        )
+        questions = Path(self.folder.name) / "questions.jsonl"
+        store_questions(questions, QuestionLog(questions=[question]))
+        stored = list(entries(questions))
+        self.assertNotIn(TOKEN, stored[0]["text"])
+        self.assertEqual(stored[0]["redacted"], 1)
+        self.assertEqual(
+            stored[0]["sha256"], hashlib.sha256(stored[0]["text"].encode()).hexdigest()
+        )
 
 
 if __name__ == "__main__":
