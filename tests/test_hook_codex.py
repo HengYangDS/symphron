@@ -1,0 +1,154 @@
+"""The Codex hook entry: which sessions it serves, where it projects, the end-of-turn update from
+the session's own transcript, and how failures stay visible; on invented records only."""
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import codex_records
+
+from symphron.cli import main
+from symphron.hook import handle_codex
+
+SESSION = codex_records.THREAD
+BODY = """### D-1 · decision · active
+
+- Words: 「Keep the public API unchanged.」
+- Reading: The public API stays as it is.
+"""
+
+
+class CodexHook(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        root = Path(self.folder.name)
+        self.home, self.body = root / "symphron", root / "record.md"
+        self.home.mkdir()
+        self.body.write_text(BODY, encoding="utf-8")
+        self.ledgers = self.home / "records" / "invented"
+        self.transcript = root / "rollout.jsonl"
+        self.transcript.write_text(
+            "".join(
+                json.dumps(record) + "\n"
+                for record in (
+                    codex_records.meta(),
+                    codex_records.turn("user"),
+                    *codex_records.said("Keep the public API unchanged.", "e1"),
+                )
+            ),
+            encoding="utf-8",
+        )
+        self.configure()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def configure(self, until="2099-12-31", sessions=(SESSION,)):
+        listed = ", ".join(f'"{s}"' for s in sessions)
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'sessions = [{listed}]\nuntil = "{until}"\n',
+            encoding="utf-8",
+        )
+
+    def payload(self, event="UserPromptSubmit", session=SESSION, **more):
+        return {
+            "hook_event_name": event,
+            "session_id": session,
+            "transcript_path": str(self.transcript),
+            "cwd": str(Path(self.folder.name)),
+            **more,
+        }
+
+    def context(self, output):
+        return output["hookSpecificOutput"]["additionalContext"]
+
+    def test_a_prompt_receives_the_projection_and_is_logged(self):
+        output = handle_codex(self.payload(), self.home)
+        self.assertIn("Keep the public API unchanged.", self.context(output))
+        log = [
+            json.loads(line)
+            for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual(len(log), 1)
+        self.assertTrue(log[0]["ok"])
+        self.assertEqual(log[0]["session"], SESSION)
+
+    def test_a_resumed_or_compacted_session_start_receives_the_projection(self):
+        for source in ("resume", "compact"):
+            with self.subTest(source=source):
+                output = handle_codex(self.payload("SessionStart", source=source), self.home)
+                self.assertIn("Keep the public API unchanged.", self.context(output))
+
+    def test_another_session_start_source_receives_nothing(self):
+        self.assertIsNone(handle_codex(self.payload("SessionStart", source="startup"), self.home))
+
+    def test_the_output_is_one_hook_event_object(self):
+        output = handle_codex(self.payload(), self.home)
+        self.assertEqual(set(output), {"hookSpecificOutput"})
+        self.assertEqual(output["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+
+    def test_an_unlisted_session_receives_nothing(self):
+        self.assertIsNone(handle_codex(self.payload(session="thr_other"), self.home))
+
+    def test_a_record_past_its_end_date_receives_nothing(self):
+        self.configure(until="2000-01-01")
+        self.assertIsNone(handle_codex(self.payload(), self.home))
+        self.assertFalse((self.ledgers / "deliveries.jsonl").exists())
+
+    def test_the_turn_end_stores_what_is_new_and_prints_nothing(self):
+        self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        from symphron.record import entries
+
+        self.assertEqual(
+            [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged."],
+        )
+        status = json.loads(
+            (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "done")
+
+    def test_a_payload_without_an_event_prints_nothing(self):
+        self.assertIsNone(handle_codex({"session_id": SESSION}, self.home))
+
+    def test_a_payload_that_is_not_an_object_prints_nothing(self):
+        self.assertIsNone(handle_codex([], self.home))
+
+    def test_an_event_outside_the_delivery_prints_nothing(self):
+        self.assertIsNone(handle_codex(self.payload("PreToolUse"), self.home))
+
+    def test_a_stop_without_a_transcript_prints_nothing(self):
+        payload = self.payload("Stop")
+        payload.pop("transcript_path")
+        self.assertIsNone(handle_codex(payload, self.home))
+        self.assertFalse((self.ledgers / "words.jsonl").exists())
+
+    def test_a_failed_projection_becomes_a_context_naming_the_failure(self):
+        self.body.unlink()
+        output = handle_codex(self.payload(), self.home)
+        self.assertIn("projection failed", self.context(output))
+        self.assertIn(str(self.body), self.context(output))
+
+    def test_the_entry_reads_codex_payloads_from_standard_input(self):
+        stdin, stdout = io.StringIO(json.dumps(self.payload())), io.StringIO()
+        old_env, old_stdin = os.environ.copy(), os.sys.stdin
+        os.environ.update(SYMPHRON_HOME=str(self.home))
+        os.sys.stdin = stdin
+        try:
+            with redirect_stdout(stdout):
+                self.assertEqual(main(["hook", "codex"]), 0)
+        finally:
+            os.sys.stdin = old_stdin
+            os.environ.clear()
+            os.environ.update(old_env)
+        printed = json.loads(stdout.getvalue())
+        self.assertIn("Keep the public API unchanged.", self.context(printed))
+
+
+if __name__ == "__main__":
+    unittest.main()

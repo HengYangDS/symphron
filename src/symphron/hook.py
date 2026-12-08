@@ -18,13 +18,14 @@ from datetime import UTC, date, datetime
 from importlib import resources
 from pathlib import Path
 
-from symphron.extract import UnknownFormat, extract_claude_code, extract_hermes
+from symphron.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
 from symphron.questions import read_claude_code_questions, store_questions
 from symphron.record import Unfinished, store_words
 from symphron.view import project
 
 PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted"}
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
+CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
 PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -177,6 +178,21 @@ def _hermes_reader(store: Path, session: str):
                 f"{extraction.unreadable_lines} rows of the Hermes store are not readable"
             )
         return [m for m in extraction.messages if m.session == session], None
+
+    return read
+
+
+def _codex_reader(transcript: Path):
+    """Read the Codex rollout once; a questioned answer arrives as a message of its own, so there
+    is no separate question log."""
+
+    def read():
+        extraction = extract_codex(transcript)
+        if extraction.unreadable_lines:
+            raise UnknownFormat(
+                f"{extraction.unreadable_lines} lines of the Codex transcript are not readable JSON"
+            )
+        return extraction.messages, None
 
     return read
 
@@ -418,3 +434,51 @@ def handle_hermes(
         return None
     context, _ = _context(record, event, None, session, now)
     return {"context": context}
+
+
+def handle_codex(
+    payload: dict, home: Path, *, today: str | None = None, now: str | None = None
+) -> dict | None:
+    """The hook's output for one Codex payload, or None when there is nothing to say. Codex reads
+    `hookSpecificOutput.additionalContext` from `SessionStart` and `UserPromptSubmit`, and treats an
+    empty output from `Stop` as success, where the turn's update runs."""
+    if not isinstance(payload, dict):
+        return None
+    event, session = payload.get("hook_event_name"), payload.get("session_id")
+    if not (
+        isinstance(event, str)
+        and event in (CODEX_START, CODEX_PROJECTS, CODEX_UPDATES)
+        and isinstance(session, str)
+        and PLAIN_NAME.fullmatch(session)
+    ):
+        return None
+    source = payload.get("source") if isinstance(payload.get("source"), str) else None
+    projects = event == CODEX_PROJECTS or (event == CODEX_START and source in PROJECTED_STARTS)
+    day = date.fromisoformat(today) if today else date.today()
+    try:
+        records = _records(home, day)
+    except ConfigFault as fault:
+        return (
+            {
+                "systemMessage": (
+                    f"symphron: {home / 'config.toml'} cannot be used: {fault}. "
+                    "No record is projected until it is fixed."
+                )
+            }
+            if projects
+            else None
+        )
+    record = next(
+        (r for r in records or [] if session in r["sessions"] and r["until"] >= day), None
+    )
+    if record is None:
+        return None
+    now = now or _now()
+    if event == CODEX_UPDATES:
+        transcript = payload.get("transcript_path")
+        if isinstance(transcript, str):
+            _update(record, session, now, read=_codex_reader(Path(transcript)))
+        return None
+    if projects:
+        return _deliver(record, event, source, session, now)
+    return None
