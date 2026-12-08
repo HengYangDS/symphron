@@ -105,6 +105,13 @@ class Ledger(unittest.TestCase):
         append(self.path, [{"key": "c"}])
         self.assertEqual(verify(self.path), 2)
 
+    def test_a_line_nested_too_deep_to_read(self):
+        append(self.path, [{"key": "a"}])
+        with open(self.path, "a") as ledger:
+            ledger.write('{"prev":"","entry":{"bad":' + "[" * 10000 + "0" + "]" * 10000 + "}}\n")
+        with self.assertRaises(LedgerFault):
+            verify(self.path)
+
     def test_a_missing_ledger_is_empty(self):
         self.assertEqual(verify(self.path), 0)
         self.assertEqual(list(entries(self.path)), [])

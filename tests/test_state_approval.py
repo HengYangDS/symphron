@@ -4,7 +4,7 @@ on invented ledgers only."""
 import tempfile
 import unittest
 
-from test_state import Ledgers, at_seconds, reading, said, sha, shown
+from test_state import Ledgers, append, at_seconds, reading, said, sha, shown, word_key
 
 from symphron.state import StateFault
 
@@ -177,7 +177,7 @@ class ReviewFindings(unittest.TestCase):
         self.ledgers.add(
             questions=[
                 shown(
-                    "我这样理解：一。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -203,7 +203,7 @@ class ReviewFindings(unittest.TestCase):
             readings=[reading(entry="D-2", text="Write in capitals.")],
             questions=[
                 shown(
-                    "我这样理解：一。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -211,7 +211,7 @@ class ReviewFindings(unittest.TestCase):
                     version=1,
                 ),
                 shown(
-                    "我这样理解：二。[D-2 v1]",
+                    "我这样理解：Write in capitals. [D-2 v1]",
                     3,
                     "rec-r2",
                     kind="restatement",
@@ -227,7 +227,7 @@ class ReviewFindings(unittest.TestCase):
         self.ledgers.add(
             questions=[
                 shown(
-                    "I read this as keeping it. [D-1 v1]",
+                    "I read this as Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -343,5 +343,90 @@ class ReviewFindings(unittest.TestCase):
         entry = said("Yes", 3, "rec-t1")
         del entry["source"]
         self.ledgers.add(words=[entry])
+        with self.assertRaises(StateFault):
+            self.ledgers.state()
+
+
+class SecondReview(unittest.TestCase):
+    """Cases from the independent review of the projection, 2026-11-21 06:09, that concern the
+    state."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+        self.ledgers.add(words=[said("Keep the old name.", 0, "rec-w1")], readings=[reading()])
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_restatement_that_does_not_hold_the_versions_text(self):
+        self.ledgers.add(
+            readings=[reading(version=2, text="Rename it.", minute=1)],
+            questions=[
+                shown(
+                    "I read this as Keep the old name. [D-1 v2]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=2,
+                )
+            ],
+            words=[said("Yes", 3, "rec-t1")],
+        )
+        self.assertEqual(self.ledgers.state()[("D-1", 2)].state, "not restated")
+
+    def test_a_question_whose_marker_and_fields_disagree(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "Keep other? [D-2 v1]",
+                    2,
+                    "q",
+                    entry="D-1",
+                    version=1,
+                    control="AskUserQuestion",
+                )
+            ],
+            words=[
+                said(
+                    "Yes",
+                    3,
+                    "a",
+                    source="control",
+                    control="AskUserQuestion",
+                    question="Keep other? [D-2 v1]",
+                )
+            ],
+        )
+        with self.assertRaises(StateFault):
+            self.ledgers.state()
+
+    def test_a_typed_confirmation_tied_in_time_with_another_message(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "I read this as Keep the old name. [D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                )
+            ],
+            words=[said("No", 3, "rec-t0"), said("Yes", 3, "rec-t1")],
+        )
+        self.assertNotEqual(self.ledgers.state()[("D-1", 1)].state, "confirmed")
+
+    def test_times_with_and_without_a_zone(self):
+        entry = said("Yes", 3, "rec-t1") | {"timestamp": "2031-01-02T03:03:00"}
+        self.ledgers.add(words=[entry])
+        with self.assertRaises(StateFault):
+            self.ledgers.state()
+
+    def test_a_words_entry_whose_text_is_not_text(self):
+        entry = said("Yes", 3, "rec-t1")
+        entry |= {"text": 7}
+        append(self.ledgers.words, [entry], key=word_key)
         with self.assertRaises(StateFault):
             self.ledgers.state()

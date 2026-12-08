@@ -323,6 +323,21 @@ class ExtractClaudeCode(unittest.TestCase):
             [("control", "AskUserQuestion", question, "Landscape")],
         )
 
+    def test_form_answer_that_states_another_origin_stops_the_run(self):
+        question = "Which layout should the atlas use?"
+        ask = assistant_tool_use("AskUserQuestion", "t-1", {"questions": [{"question": question}]})
+        answer = user(
+            [{"type": "tool_result", "tool_use_id": "t-1", "content": "answered"}],
+            "u-5",
+            origin={"kind": "peer", "from": "session-harbor"},
+            toolUseResult={
+                "questions": [{"question": question}],
+                "answers": {question: "Landscape"},
+            },
+        )
+        with self.assertRaises(UnknownFormat):
+            self.run_on([ask, answer])
+
     def test_reply_equal_to_an_offered_button_is_a_control_reply_with_the_question(self):
         offer = assistant_tool_use(
             "mcp__ccd_turn__wrap_up",

@@ -111,7 +111,7 @@ def _chain(path: Path) -> Iterator[tuple[str, dict]]:
                         and isinstance(record["entry"], dict)
                         else None
                     )
-                except (UnicodeError, ValueError, TypeError):
+                except (UnicodeError, ValueError, TypeError, RecursionError):
                     raise LedgerFault(
                         path, number, "is not a JSON line that can be written back"
                     ) from None
