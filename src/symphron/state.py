@@ -80,13 +80,22 @@ def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
     return append(path, batch, key=reading_key)
 
 
+def _collapse(text: str) -> str:
+    """The text with every run of whitespace as one space, so a wrapped restatement still holds
+    it."""
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _moment(value, where: str) -> datetime:
     if not isinstance(value, str):
         raise StateFault(f"{where} has no time")
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         raise StateFault(f"{where} has a time that is not a time: {value!r}") from None
+    if moment.tzinfo is None:
+        raise StateFault(f"{where} has a time without a zone: {value!r}")
+    return moment
 
 
 def _checked(rows: list[dict], kind: str, required: dict[str, type]) -> list[dict]:
@@ -165,6 +174,15 @@ def compute(
         "readings",
         {"entry": str, "version": int, "text": str, "sha256": str, "written_at": str},
     )
+    for number, row in enumerate(readings, start=1):
+        if (row["entry"], row["version"]) in {
+            (r["entry"], r["version"]) for r in readings[: number - 1]
+        }:
+            raise StateFault(
+                f"readings entry {number} stores {row['entry']} v{row['version']} a second time; "
+                "a stored version never changes"
+            )
+    texts = {(r["entry"], r["version"]): r["text"] for r in readings}
     states = {
         (r["entry"], r["version"]): State(
             r["entry"],
@@ -178,11 +196,17 @@ def compute(
 
     def bound(item: dict) -> tuple[str, int] | None:
         """The version a shown item names, if it exists and was written strictly before it was
-        shown."""
+        shown, and, for a restatement, only when its text holds that version's text."""
         if "entry" not in item or "version" not in item:
             return None
         key = (item["entry"], item["version"])
-        return key if key in states and written[key] < item["_at"] else None
+        if key not in states or written[key] >= item["_at"]:
+            return None
+        if item.get("kind") == "restatement" and _collapse(texts[key]) not in _collapse(
+            item["text"]
+        ):
+            return None
+        return key
 
     def turn_of(answer: dict) -> list[dict]:
         """What the agent showed in the answer's session after the person's previous message and
@@ -204,15 +228,20 @@ def compute(
             and (start is None or s["_at"] > start)
         ]
 
+    latest: dict[tuple[str, int], dict] = {}
     for item in shown:
         key = bound(item)
-        if key and states[key].state == "not restated":
-            states[key].state = "awaiting answer"
-            states[key].evidence = {
-                "shown": item["message_id"],
-                "shown_at": item["timestamp"],
-                "_at": item["_at"],
-            }
+        if key is not None and (key not in latest or item["_at"] > latest[key]["_at"]):
+            latest[key] = item
+    for key, item in latest.items():
+        states[key].state = "awaiting answer"
+        states[key].evidence = {
+            "shown": item["message_id"],
+            "shown_at": item["timestamp"],
+            "_at": item["_at"],
+            "_agent": item["agent"],
+            "_session": item["session"],
+        }
 
     # Control answers, bound through the question they name.
     for answer in words:
@@ -295,6 +324,15 @@ def compute(
             or not _starts_with(answer["text"], agreement["typed_confirm_phrases"])
         ):
             continue
+        if any(
+            w is not answer
+            and w["source"] == "own"
+            and w["session"] == answer["session"]
+            and w["agent"] == answer["agent"]
+            and w["_at"] == answer["_at"]
+            for w in words
+        ):
+            continue
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
         named = {(s.get("entry"), s.get("version")) for s in restated}
@@ -320,9 +358,19 @@ def compute(
     for state in states.values():
         if state.state == "awaiting answer":
             shown_at = state.evidence["_at"]
-            since = [w for w in words if w["_at"] > shown_at and "control" not in w]
+            since = [
+                w
+                for w in words
+                if w["_at"] > shown_at
+                and "control" not in w
+                and w["source"] == "own"
+                and w["agent"] == state.evidence.get("_agent")
+                and w["session"] == state.evidence.get("_session")
+            ]
             if len(since) >= agreement["not_contradicted_after"]:
                 state.state = "not contradicted"
     for state in states.values():
         state.evidence.pop("_at", None)
+        state.evidence.pop("_agent", None)
+        state.evidence.pop("_session", None)
     return states
