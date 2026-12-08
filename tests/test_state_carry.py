@@ -22,7 +22,9 @@ class Carry(unittest.TestCase):
     def state(self, key=("D-1", 1)):
         return self.ledgers.state()[key]
 
-    def restated(self, minute=2, record="rec-r1", text="我这样理解：Keep the old name. [D-1 v1]"):
+    def restated(
+        self, minute=2, record="rec-r1", text="我这样理解：Keep the old name. [D-1 v1]", version=1
+    ):
         self.ledgers.add(
             questions=[
                 shown(
@@ -31,7 +33,7 @@ class Carry(unittest.TestCase):
                     record,
                     kind="restatement",
                     entry="D-1",
-                    version=1,
+                    version=version,
                 )
             ]
         )
@@ -81,7 +83,7 @@ class Carry(unittest.TestCase):
 
     def test_a_restatement_that_does_not_hold_the_version_text_binds_nothing(self):
         self.ledgers.add(readings=[reading(version=2, text="Rename it.", minute=1)])
-        self.restated(text="我这样理解：Keep the old name. [D-1 v2]")
+        self.restated(text="我这样理解：Keep the old name. [D-1 v2]", version=2)
         self.ledgers.add(words=[said("认可", 3, "rec-t1")])
         self.assertEqual(self.state(("D-1", 2)).state, "not restated")
 

@@ -1,0 +1,356 @@
+"""Reading a record body, keeping its readings as versions, checking quotes, and projecting it
+for an agent; on invented bodies and ledgers only."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_state import Ledgers, at, said, shown
+
+from symphron.record import append, entries
+from symphron.state import StateFault
+from symphron.view import BodyFault, parse_body, project, sync_readings, verify_quotes
+
+BODY = """# Invented record
+
+## Goals
+
+### G-1 · goal · active
+
+- Words: 11-19 「keep my words in front of the agent」.
+- Reading (inference, likely): every instruction stays in front of the agent through long work.
+- Relations: governs T-1.
+- State: active.
+
+## Decisions
+
+### D-1 · decision · active
+
+- Words: 「先不换」 (Bitwarden stays).
+
+### T-1 · task · done
+
+- Words: 「finish the thing」.
+- Relations: serves G-1.
+"""
+
+
+class Body(unittest.TestCase):
+    def test_an_item_with_its_fields(self):
+        items = parse_body(BODY)
+        self.assertEqual(
+            [(i.id, i.level, i.state) for i in items],
+            [("G-1", "goal", "active"), ("D-1", "decision", "active"), ("T-1", "task", "done")],
+        )
+        self.assertEqual(items[0].quotes, ["keep my words in front of the agent"])
+        self.assertEqual(
+            items[0].reading, "every instruction stays in front of the agent through long work."
+        )
+        self.assertEqual(items[2].serves, ["G-1"])
+
+    def test_a_heading_the_grammar_does_not_know(self):
+        for bad in ("### G-1 goal active", "### G-1 · wish · active", "### G-1 · goal · maybe"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(BodyFault) as raised:
+                    parse_body(BODY.replace("### D-1 · decision · active", bad))
+                self.assertIn("line", str(raised.exception))
+
+
+class Versions(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.readings = Path(self.folder.name) / "readings.jsonl"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_reading_seen_for_the_first_time(self):
+        self.assertEqual(sync_readings(parse_body(BODY), self.readings, now=at(1)), 1)
+        stored = list(entries(self.readings))
+        self.assertEqual(
+            [(e["entry"], e["version"], e["written_at"]) for e in stored], [("G-1", 1, at(1))]
+        )
+
+    def test_a_reading_edited_in_the_body(self):
+        sync_readings(parse_body(BODY), self.readings, now=at(1))
+        edited = BODY.replace("through long work.", "through long work and compaction.")
+        self.assertEqual(sync_readings(parse_body(edited), self.readings, now=at(2)), 1)
+        self.assertEqual(
+            [(e["version"], e["text"].endswith("compaction.")) for e in entries(self.readings)],
+            [(1, False), (2, True)],
+        )
+
+    def test_a_reading_unchanged(self):
+        sync_readings(parse_body(BODY), self.readings, now=at(1))
+        self.assertEqual(sync_readings(parse_body(BODY), self.readings, now=at(2)), 0)
+
+
+class Quotes(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def verified(self, words):
+        self.ledgers.add(words=words)
+        return verify_quotes(parse_body(BODY), self.ledgers.words)
+
+    def test_a_quote_found_in_the_persons_own_words(self):
+        result = self.verified(
+            [
+                said("Please keep my words in front of the agent, always.", 0, "rec-1"),
+                said("先不换", 1, "rec-2"),
+            ]
+        )
+        self.assertEqual(result[("G-1", "keep my words in front of the agent")], ("rec-1", None))
+        self.assertEqual(result[("D-1", "先不换")], ("rec-2", None))
+
+    def test_a_quote_broken_across_lines_in_the_message(self):
+        result = self.verified([said("keep my words\nin front of the agent", 0, "rec-1")])
+        self.assertEqual(result[("G-1", "keep my words in front of the agent")], ("rec-1", None))
+
+    def test_answers_of_one_form_are_cited_with_their_question(self):
+        result = self.verified(
+            [
+                said(
+                    "先不换",
+                    1,
+                    "rec-f",
+                    source="control",
+                    control="AskUserQuestion",
+                    question="Switch Bitwarden?",
+                ),
+                said(
+                    "keep my words in front of the agent",
+                    1,
+                    "rec-f",
+                    source="control",
+                    control="AskUserQuestion",
+                    question="What to keep?",
+                ),
+            ]
+        )
+        self.assertEqual(result[("D-1", "先不换")], ("rec-f", "Switch Bitwarden?"))
+        self.assertEqual(
+            result[("G-1", "keep my words in front of the agent")], ("rec-f", "What to keep?")
+        )
+
+    def test_a_quote_found_only_in_words_of_pending_origin(self):
+        result = self.verified(
+            [
+                said("keep my words in front of the agent", 0, "rec-1", source="pending"),
+                said("先不换", 1, "rec-2", source="relayed"),
+            ]
+        )
+        self.assertIsNone(result[("G-1", "keep my words in front of the agent")])
+        self.assertIsNone(result[("D-1", "先不换")])
+
+    def test_a_quote_found_nowhere(self):
+        result = self.verified([said("something else", 0, "rec-1")])
+        self.assertIsNone(result[("D-1", "先不换")])
+
+
+class Projection(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+        self.body = Path(self.folder.name) / "record.md"
+        self.body.write_text(BODY, encoding="utf-8")
+        self.ledgers.add(words=[said("keep my words in front of the agent", 0, "rec-1")])
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def run_projection(self, budget=4000, body=None):
+        if body is not None:
+            self.body.write_text(body, encoding="utf-8")
+        return project(
+            self.body,
+            self.ledgers.words,
+            self.ledgers.questions,
+            self.ledgers.readings,
+            budget=budget,
+            now=at(1),
+        )
+
+    def columns(self, text):
+        basis, to_confirm = text.split("## To confirm")
+        return basis, to_confirm
+
+    def test_the_header_names_its_source(self):
+        import hashlib
+
+        result = self.run_projection()
+        first = result.text.splitlines()[0]
+        self.assertIn(str(self.body), first)
+        self.assertIn(hashlib.sha256(BODY.encode()).hexdigest()[:8], first)
+
+    def test_a_reading_not_yet_confirmed(self):
+        basis, to_confirm = self.columns(self.run_projection().text)
+        self.assertNotIn("every instruction stays", basis)
+        self.assertIn("G-1 reading (not restated): every instruction stays", to_confirm)
+
+    def test_a_confirmed_reading(self):
+        self.run_projection()
+        question = "Is this what you meant? [G-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="G-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "Yes",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        basis, to_confirm = self.columns(self.run_projection().text)
+        self.assertIn("every instruction stays", basis)
+        self.assertNotIn("every instruction stays", to_confirm)
+
+    def test_an_unverified_quote(self):
+        basis, to_confirm = self.columns(self.run_projection().text)
+        self.assertIn("「keep my words in front of the agent」", basis)
+        self.assertNotIn("先不换", basis)
+        self.assertIn("D-1 decision, words unverified: 「先不换」", to_confirm)
+
+    def test_a_corrected_reading(self):
+        self.run_projection()
+        question = "Is this what you meant? [G-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="G-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "No, only the decisions",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        text = self.run_projection().text
+        self.assertNotIn("every instruction stays", text)
+        self.assertIn("「keep my words in front of the agent」", text)
+
+    def test_an_item_that_is_done_is_not_projected(self):
+        self.assertNotIn("finish the thing", self.run_projection().text)
+
+    def test_within_budget(self):
+        result = self.run_projection()
+        self.assertEqual((result.shortened, result.cut, result.exceeded), (0, 0, False))
+
+    def test_over_budget(self):
+        full = self.run_projection()
+        result = self.run_projection(budget=len(full.text) - 20)
+        self.assertEqual(result.shortened, 1)
+        self.assertEqual(result.cut, 0)
+        self.assertLessEqual(len(result.text), len(full.text) - 20)
+        tight = self.run_projection(budget=len(result.text) - 40)
+        self.assertEqual(tight.cut, 1)
+        self.assertNotIn("G-1", tight.text.split("\n", 1)[1])
+        self.assertIn("D-1", tight.text)
+        # the item shortened first is the one cut, and the header counts it once, as cut
+        self.assertIn("0 shortened, 1 cut", tight.text.splitlines()[0])
+
+    def test_never_cut_levels_over_budget(self):
+        result = self.run_projection(budget=50)
+        self.assertIn("D-1", result.text)
+        self.assertTrue(result.exceeded)
+        self.assertIn("over budget", result.text.splitlines()[0])
+
+
+class SecondReview(unittest.TestCase):
+    """Cases from the independent review of the projection, 2026-11-21 06:09."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+        self.body = Path(self.folder.name) / "record.md"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def run_projection(self, body, budget=4000):
+        self.body.write_text(body, encoding="utf-8") if isinstance(
+            body, str
+        ) else self.body.write_bytes(body)
+        return project(
+            self.body,
+            self.ledgers.words,
+            self.ledgers.questions,
+            self.ledgers.readings,
+            budget=budget,
+            now=at(1),
+        )
+
+    def test_a_quote_inside_a_gloss_stays_out_of_basis(self):
+        self.ledgers.add(
+            words=[said("alpha", 0, "rec-1"), said("beta", 0, "rec-2", source="relayed")]
+        )
+        text = self.run_projection(
+            "### D-1 · decision · active\n\n- Words: 「alpha」 (「beta」).\n"
+        ).text
+        basis = text.split("## To confirm")[0]
+        self.assertNotIn("beta", basis)
+
+    def test_a_field_given_twice(self):
+        with self.assertRaises(BodyFault):
+            parse_body("### D-1 · decision · active\n\n- Reading: Old.\n- Reading: New.\n")
+
+    def test_an_identifier_given_twice(self):
+        with self.assertRaises(BodyFault):
+            parse_body(
+                "### D-1 · decision · active\n\n- Words: 「a」\n\n"
+                "### D-1 · decision · active\n\n- Words: 「b」\n"
+            )
+
+    def test_an_item_heading_with_a_tab(self):
+        with self.assertRaises(BodyFault):
+            parse_body(
+                "### D-1 · decision · active\n\n- Words: 「a」\n\n###\tD-2 · decision · active\n"
+            )
+
+    def test_a_label_without_a_space_after_its_colon(self):
+        self.assertEqual(
+            parse_body("### D-1 · decision · active\n\n- Reading:Old.\n")[0].reading, "Old."
+        )
+
+    def test_an_empty_reading(self):
+        with self.assertRaises(BodyFault):
+            parse_body("### D-1 · decision · active\n\n- Reading:  \n")
+
+    def test_a_body_that_is_not_text(self):
+        with self.assertRaises(BodyFault):
+            self.run_projection(b"\xff")
+
+    def test_a_never_cut_item_with_only_a_reading(self):
+        result = self.run_projection(
+            "### Q-1 · question · active\n\n- Reading: Ready to publish?\n", budget=50
+        )
+        self.assertIn("Q-1", result.text)
+        self.assertTrue(result.exceeded)
+
+    def test_a_reading_cut_to_its_first_sentence_says_so(self):
+        text = self.run_projection(
+            "### D-1 · decision · active\n\n- Reading: First part. Second part.\n"
+        ).text
+        self.assertIn("First part. […]", text)
+
+    def test_a_readings_entry_without_its_fields(self):
+        append(self.ledgers.readings, [{}])
+        with self.assertRaises(StateFault):
+            self.run_projection("### D-1 · decision · active\n\n- Reading: Old.\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

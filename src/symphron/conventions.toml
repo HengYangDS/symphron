@@ -29,3 +29,31 @@ typed_confirm_phrases = ["认可", "同意", "对，", "是的", "Yes", "Agreed"
 no_change_answers = ["取消", "跳过", "先不答", "Cancel", "Skip"]
 # An answer to an approval question that grants the action.
 approve_answers = ["批准", "同意", "Approve", "Yes"]
+
+# The record body (record format 4): the grammar of its items. It is the grammar of the pilot lists on this
+# host, so a pilot list is a body as it stands. A heading of item depth that does not match stops the read.
+[body]
+item_prefix = "### "
+section_prefix = "## "
+heading = '^### (?P<id>\S+) · (?P<level>\w+) · (?P<state>\w+)\s*$'
+levels = ["goal", "task", "question", "constraint", "decision"]
+states = ["active", "deferred", "done", "replaced", "withdrawn"]
+projected_states = ["active", "deferred"]
+words_label = "Words"
+reading_label = "Reading"
+relations_label = "Relations"
+quote = '「([^」]*)」'
+gloss = '」 \(([^)]*)\)'
+item_id = '[A-Z]+-\d+'
+serves = '[Ss]erves ((?:[A-Z]+-\d+(?:, | and )?)+)'
+limited_by = '(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:[A-Z]+-\d+(?:, | and )?)+)'
+
+# The projection for an agent (product form 3.1): two columns, within a budget of characters.
+[projection]
+budget = 4000
+show_order = ["goal", "task", "question", "constraint", "decision"]
+keep_order = ["question", "decision", "constraint", "goal", "task"]
+never_cut = ["question", "decision"]
+quote_limit = 60
+reading_limit = 110
+precedence = "Precedence when items conflict: an item the person has explicitly withdrawn or replaced no longer counts; among the rest, a decision not to reopen and any safety or credential boundary come first, then the later of two of the person's words, then goals over tasks."

@@ -142,6 +142,14 @@ def extract_claude_code(path: Path) -> Extraction:
             None,
         )  # an offer is answered only by the user-role record that directly follows it
         if form:
+            stated = record.get("origin")
+            if stated is not None and not (
+                isinstance(stated, dict) and criteria["origin"].get(stated.get("kind")) == "own"
+            ):
+                raise UnknownFormat(
+                    f"record {record.get('uuid')!r} answers a form but states the origin "
+                    f"{stated!r}, which is not the person's"
+                )
             call = next(
                 (
                     b.get("tool_use_id")

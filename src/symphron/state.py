@@ -122,6 +122,10 @@ def _checked(rows: list[dict], kind: str, required: dict[str, type]) -> list[dic
     return out
 
 
+def _collapse(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _starts_with(text: str, phrases: list[str]) -> bool:
     """The text begins with a phrase that ends at a boundary: end, space or punctuation."""
     return any(
@@ -181,6 +185,16 @@ def compute(
             raise StateFault(
                 f"readings entry {number} stores {row['entry']} v{row['version']} a second time; "
                 "a stored version never changes"
+            )
+    for item in shown:
+        named = {
+            (m["entry"], int(m["version"]))
+            for m in marker.finditer(approval_marker.sub("", item["text"]))
+        }
+        if "entry" in item and named and (item["entry"], item.get("version")) not in named:
+            raise StateFault(
+                f"question-log entry {item['message_id']!r} names {sorted(named)} in its text "
+                f"but {item['entry']} v{item.get('version')} in its fields"
             )
     texts = {(r["entry"], r["version"]): r["text"] for r in readings}
     states = {
@@ -332,7 +346,7 @@ def compute(
             and w["_at"] == answer["_at"]
             for w in words
         ):
-            continue
+            continue  # another message at the same moment: which came first cannot be shown
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
         named = {(s.get("entry"), s.get("version")) for s in restated}
