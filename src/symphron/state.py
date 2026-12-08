@@ -57,27 +57,27 @@ def reading_key(entry: dict) -> tuple:
     return ("reading", entry["entry"], entry["version"])
 
 
+def reading_entry(reading: Reading) -> dict:
+    """The ledger entry of one version of a reading."""
+    if not (isinstance(reading.version, int) and reading.version > 0 and reading.text.strip()):
+        raise ValueError(
+            f"reading {reading.entry} v{reading.version} needs a positive version and a text"
+        )
+    return {
+        "kind": "reading",
+        "entry": reading.entry,
+        "version": reading.version,
+        "text": reading.text,
+        "sha256": hashlib.sha256(reading.text.encode("utf-8")).hexdigest(),
+        "written_at": reading.written_at,
+        "quotes": list(reading.quotes),
+        **({"action": reading.action} if reading.action else {}),
+    }
+
+
 def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
     """Store each version of a reading once; a stored version never changes."""
-    batch = []
-    for reading in readings:
-        if not (isinstance(reading.version, int) and reading.version > 0 and reading.text.strip()):
-            raise ValueError(
-                f"reading {reading.entry} v{reading.version} needs a positive version and a text"
-            )
-        batch.append(
-            {
-                "kind": "reading",
-                "entry": reading.entry,
-                "version": reading.version,
-                "text": reading.text,
-                "sha256": hashlib.sha256(reading.text.encode("utf-8")).hexdigest(),
-                "written_at": reading.written_at,
-                "quotes": list(reading.quotes),
-                **({"action": reading.action} if reading.action else {}),
-            }
-        )
-    return append(path, batch, key=reading_key)
+    return append(path, [reading_entry(reading) for reading in readings], key=reading_key)
 
 
 def _collapse(text: str) -> str:

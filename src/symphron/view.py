@@ -14,8 +14,14 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
-from symphron.record import entries
-from symphron.state import Reading, StateFault, compute, store_readings
+from symphron.record import append, entries
+from symphron.state import (
+    Reading,
+    StateFault,
+    compute,
+    reading_entry,
+    reading_key,
+)
 
 
 class BodyFault(Exception):
@@ -144,30 +150,40 @@ def _now() -> str:
 
 def sync_readings(items: list[Item], readings_path: Path, *, now: str | None = None) -> int:
     """Store each item's reading as the next version when its text differs from the latest stored
-    one."""
-    latest: dict[str, dict] = {}
-    for entry in entries(readings_path):
-        if not (
-            isinstance(entry.get("entry"), str)
-            and isinstance(entry.get("version"), int)
-            and isinstance(entry.get("sha256"), str)
-        ):
-            raise StateFault(f"a readings entry lacks its entry, version or hash: {sorted(entry)}")
-        if entry["entry"] not in latest or entry["version"] > latest[entry["entry"]]["version"]:
-            latest[entry["entry"]] = entry
-    stamp, new = now or _now(), []
-    for item in items:
-        if not item.reading:
-            continue
-        stored = latest.get(item.id)
-        if (
-            stored is None
-            or stored["sha256"] != hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
-        ):
-            new.append(
-                Reading(item.id, (stored["version"] + 1) if stored else 1, item.reading, stamp)
-            )
-    added, _ = store_readings(readings_path, new) if new else (0, 0)
+    one. The versions are numbered under the ledger's lock, so two projections at once store a
+    new text once."""
+    stamp = now or _now()
+
+    def next_versions(stored_entries: list[dict]) -> list[dict]:
+        latest: dict[str, dict] = {}
+        for entry in stored_entries:
+            if not (
+                isinstance(entry.get("entry"), str)
+                and isinstance(entry.get("version"), int)
+                and isinstance(entry.get("sha256"), str)
+            ):
+                raise StateFault(
+                    f"a readings entry lacks its entry, version or hash: {sorted(entry)}"
+                )
+            if entry["entry"] not in latest or entry["version"] > latest[entry["entry"]]["version"]:
+                latest[entry["entry"]] = entry
+        new = []
+        for item in items:
+            stored = latest.get(item.id)
+            if item.reading and (
+                stored is None
+                or stored["sha256"] != hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
+            ):
+                new.append(
+                    reading_entry(
+                        Reading(
+                            item.id, (stored["version"] + 1) if stored else 1, item.reading, stamp
+                        )
+                    )
+                )
+        return new
+
+    added, _ = append(readings_path, prepare=next_versions, key=reading_key)
     return added
 
 

@@ -1,0 +1,52 @@
+"""The package ships every file it reads at run time, so that an installed copy has them."""
+
+import tomllib
+import unittest
+from fnmatch import fnmatch
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = ROOT / "src" / "symphron"
+
+
+def _project() -> dict:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+class Packaging(unittest.TestCase):
+    def test_the_wheel_takes_the_whole_package_directory(self):
+        project = _project()
+        self.assertEqual(project["build-system"]["build-backend"], "hatchling.build")
+        build = project.get("tool", {}).get("hatch", {}).get("build", {})
+        wheel = build.get("targets", {}).get("wheel", {})
+        self.assertEqual(wheel.get("packages"), ["src/symphron"])
+        for settings in (build, wheel):
+            for narrowing in ("exclude", "only-include", "include"):
+                with self.subTest(setting=narrowing):
+                    self.assertNotIn(narrowing, settings)
+
+    def test_no_data_file_is_ignored(self):
+        # hatchling leaves out what the repository ignores, so no data file may match an ignore line
+        patterns = [
+            line.strip().rstrip("/")
+            for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+        data = [
+            p.relative_to(PACKAGE)
+            for p in PACKAGE.rglob("*")
+            if p.is_file() and p.suffix not in (".py", ".pyc") and "__pycache__" not in p.parts
+        ]
+        self.assertTrue(any(p.name == "conventions.toml" for p in data))
+        self.assertTrue(any(p.parts[0] == "criteria" for p in data))
+        for name in data:
+            for part in (*name.parts, name.as_posix()):
+                with self.subTest(name=name.as_posix(), part=part):
+                    self.assertFalse(any(fnmatch(part, pattern) for pattern in patterns))
+
+    def test_the_command_is_declared(self):
+        self.assertEqual(_project()["project"]["scripts"], {"symphron": "symphron.cli:main"})
+
+
+if __name__ == "__main__":
+    unittest.main()

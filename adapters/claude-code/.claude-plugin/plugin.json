@@ -1,0 +1,5 @@
+{
+  "name": "symphron",
+  "version": "0.0.0",
+  "description": "Puts the person's verified words and confirmed readings in front of Claude Code on each prompt and after a resume or compaction, and updates the record at the end of each turn."
+}

@@ -15,6 +15,15 @@ minimum_version = "8.0.0"
 deadline_seconds = 60
 mark = "[已遮:{rule}]"
 
+# Ledger writers. A writer waits at most this long for another writer's lock, then gives up with an error.
+[ledger]
+lock_wait_seconds = 5
+
+# The Claude Code hook. An end-of-turn update stops storing words after this many seconds and the next
+# turn's end continues, so that it finishes well inside the agent's own timeout for the hook.
+[hook]
+update_seconds = 40
+
 # The agreement state (record format 3.1). Answers are matched on their whole text, trimmed.
 [agreement]
 # A version restated this many of the person's messages ago, without an answer, shows as not contradicted.

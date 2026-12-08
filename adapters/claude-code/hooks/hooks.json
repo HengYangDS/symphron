@@ -1,0 +1,39 @@
+{
+  "description": "Each hook calls the installed symphron command; the plugin holds no logic. On a prompt or a session start, a command that cannot run is named to the agent instead of failing silently.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "symphron hook claude-code || echo 'symphron could not run (is it installed and on PATH?), so the record of what the person said was not put in front of you; tell the person.'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "symphron hook claude-code || echo 'symphron could not run (is it installed and on PATH?), so the record of what the person said was not put in front of you; tell the person.'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "symphron hook claude-code",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
