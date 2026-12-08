@@ -8,11 +8,13 @@ uv = "0.13.13"
 # The scanner words pass through before they are stored; the suite and the proof run with only the
 # tools declared here on PATH, so the product's scanner has to be one of them.
 gitleaks = "8.30.1"
-"github:HengYangDS/ethos" = "0.2.0-beta.11"
+"github:HengYangDS/ethos" = "0.2.0-beta.14"
 
 [settings]
 locked = true
 locked_verify_provenance = true
+# The platforms that releases and checks run on; the lock holds only these.
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 
 [tasks.bootstrap]
 description = "Synchronize the Python environment from the tracked lock"
