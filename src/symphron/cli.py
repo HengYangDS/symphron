@@ -1,6 +1,6 @@
-"""The `symphron` command. `symphron hook claude-code` and `symphron hook hermes` read a hook
-payload on standard input and print the hook's output; they always exit 0, so that they never
-block a turn."""
+"""The `symphron` command. `symphron hook claude-code`, `symphron hook codex` and
+`symphron hook hermes` read a hook payload on standard input and print the hook's output; they
+always exit 0, so that they never block a turn."""
 
 from __future__ import annotations
 
@@ -16,13 +16,14 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:2] not in (["hook", "claude-code"], ["hook", "hermes"]):
+    if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
-            "usage: symphron hook claude-code|hermes  (reads the hook payload on standard input)",
+            "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
+            "input)",
             file=sys.stderr,
         )
         return 2
-    hermes = argv[1] == "hermes"
+    which = argv[1]
     try:
         payload = json.load(sys.stdin)
     except (ValueError, RecursionError):
@@ -30,11 +31,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from symphron import hook
 
-        output = hook.handle_hermes(payload, _home()) if hermes else hook.handle(payload, _home())
+        if which == "hermes":
+            output = hook.handle_hermes(payload, _home())
+        elif which == "codex":
+            output = hook.handle_codex(payload, _home())
+        else:
+            output = hook.handle(payload, _home())
     except Exception as error:
         # never block the turn; where the client shows the output, show the failure to the agent
         event = payload.get("hook_event_name") if isinstance(payload, dict) else None
-        if hermes:
+        if which == "hermes":
             if event != "pre_llm_call":
                 return 0
             output = {
