@@ -1,6 +1,7 @@
 """The `symphron` command. `symphron hook claude-code`, `symphron hook codex` and
 `symphron hook hermes` read a hook payload on standard input and print the hook's output; they
-always exit 0, so that they never block a turn."""
+always exit 0, so that they never block a turn. `symphron install` plans, applies, checks or
+uninstalls what Symphron writes into each agent's configuration."""
 
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["install"]:
+        return _install(argv[1:])
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
@@ -64,6 +67,89 @@ def main(argv: list[str] | None = None) -> int:
     if output:
         _write(json.dumps(output, ensure_ascii=False) + "\n")
     return 0
+
+
+def _install(argv: list[str]) -> int:
+    """Plan by default; `--apply`, `--uninstall` or `--check` choose the operation."""
+    from symphron import install as installer
+
+    operation, reply_form, as_json, index = "plan", None, False, 0
+    while index < len(argv):
+        item = argv[index]
+        if item == "--apply":
+            operation = "apply"
+        elif item == "--uninstall":
+            operation = "uninstall"
+        elif item == "--check":
+            operation = "check"
+        elif item == "--json":
+            as_json = True
+        elif item == "--reply-form" and index + 1 < len(argv):
+            index += 1
+            reply_form = Path(argv[index])
+        else:
+            print(
+                "usage: symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
+                "[--json]",
+                file=sys.stderr,
+            )
+            return 2
+        index += 1
+    try:
+        if operation == "apply":
+            report = installer.apply(Path.home(), _home(), reply_form=reply_form)
+        elif operation == "uninstall":
+            report = installer.uninstall(_home())
+        elif operation == "check":
+            report = installer.check(Path.home(), _home())
+        else:
+            report = installer.plan(Path.home(), _home(), reply_form=reply_form)
+    except installer.InstallFault as fault:
+        print(f"symphron install: {fault}", file=sys.stderr)
+        return 1
+    if as_json:
+        _write(json.dumps(report, ensure_ascii=False) + "\n")
+        return 0
+    _write(_install_lines(operation, report))
+    return 0
+
+
+def _install_lines(operation: str, report: dict) -> str:
+    lines = []
+    if operation in ("plan", "apply"):
+        for agent in report.get("agents", []):
+            entries = ", ".join(
+                f"{event} {state}" for event, state in agent.get("entries", {}).items()
+            )
+            detail = f"; {entries}" if entries else ""
+            lines.append(
+                f"{agent['name']}: {agent['file']} — {agent.get('status', operation)}"
+                f"{detail}; reply form {agent.get('reply_form')}"
+            )
+        if report.get("run"):
+            lines.append(f"run {report['run']} recorded; `symphron install --uninstall` removes it")
+    elif operation == "uninstall":
+        for item in report.get("files", []):
+            lines.append(f"{item['file']}: {item['status']}")
+        lines.append(f"run {report.get('run')} released")
+    else:
+        for agent in report.get("agents", []):
+            entries = ", ".join(
+                f"{event} {state}" for event, state in agent.get("entries", {}).items()
+            )
+            supported = (
+                "" if agent.get("supported", True) else "; hooks unsupported by this version"
+            )
+            lines.append(
+                f"{agent['name']}: {'present' if agent['present'] else 'absent'}"
+                f"{'; ' + entries if entries else ''}; reply form {agent.get('reply_form')}"
+                f"{supported}"
+            )
+        found = report.get("command")
+        lines.append(f"symphron: {found}" if found else f"fix: {report.get('fix')}")
+        for run in report.get("runs", []):
+            lines.append(f"unreleased run {run}")
+    return "\n".join(lines) + "\n"
 
 
 def _write(text: str) -> None:
