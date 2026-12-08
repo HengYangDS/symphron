@@ -32,7 +32,7 @@ The declaration SHALL protect the tag namespace that releases use.
 
 ### Requirement: The release carries one version
 
-`VERSION`, `pyproject.toml`, `uv.lock` and `CHANGELOG.md` SHALL name the same released version.
+`VERSION`, `pyproject.toml`, `uv.lock` and `CHANGELOG.md` SHALL name the same released version, and every release SHALL record its own dated section.
 
 #### Scenario: The first release
 
@@ -43,6 +43,11 @@ The declaration SHALL protect the tag namespace that releases use.
 
 - **WHEN** the behavior gate runs `uv sync --locked --offline` on the prepared release
 - **THEN** the sync completes and the suite runs in the synced environment
+
+#### Scenario: A release after new behaviour landed
+
+- **WHEN** a release follows Changes that added behaviour
+- **THEN** `VERSION`, `pyproject.toml` and `uv.lock` read the new version, `CHANGELOG.md` has a section for it dated the release day naming what those Changes added, and the tag `v<version>` is created on the released head
 
 ### Requirement: The public entry links the grant
 
