@@ -6,4 +6,4 @@
 
 ## 2. Close
 
-- [ ] 2.1 `openspec validate --all --strict` passes and the change is archived into `openspec/specs/`.
+- [x] 2.1 `openspec validate --all --strict` passes and the change is archived into `openspec/specs/`. Done 2026-12-08: 6 items pass (0 failed) on head 4127172; the full proof of that head is `prove: proven` with all ten gates passing, and `ethos lane archive-change` follows in the same lane.
