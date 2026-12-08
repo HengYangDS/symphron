@@ -22,3 +22,16 @@
 
 - Matching answer texts to "confirm" is a list in data; a new wording falls to "correction", the safe side.
 - The typed path is deliberately narrow and will miss confirmations a person meant; they stay pending, visible, and are asked again.
+
+## Answers to the independent review of the carried change (2026-12-08)
+
+One seat that had not seen the change read it on another model. Its findings, and where each is answered:
+
+- **"Not contradicted" counted messages that are not the person's, from any session.** The count now takes only entries whose source is the person's own words, in the agent and session the restatement was shown in. Tests: the two "do not make it not contradicted" cases in `tests/test_state_carry.py`.
+- **"Not contradicted" stood after the version was shown again.** The anchor is now the latest showing of a version, so a fresh unanswered restatement returns the state to awaiting an answer. Test: `test_a_second_showing_starts_the_count_again`.
+- **A time without a zone escaped as a bare `TypeError`.** `_moment` refuses it with `StateFault`. Test: `test_a_time_without_a_zone_stops_the_computation`.
+- **A restatement bound by its marker alone.** A restatement now binds a version only when its text holds that version's text, whitespace collapsed. Test: `test_a_restatement_that_does_not_hold_the_version_text_binds_nothing`.
+- **Two messages of the person at one moment still confirmed.** A typed confirmation sharing its moment with another of the person's messages in the same session confirms nothing. Test: `test_two_person_messages_at_one_moment_confirm_nothing`.
+- **A version stored twice silently took the later text.** A repeated (entry, version) stops the computation with `StateFault`. Test: `test_a_version_stored_twice_stops_the_computation`.
+- **Task 1.3 claimed fixes and a test count this tree does not hold.** Task 1.3 now states what the carry keeps and what the draft's later commits held; the review's cases above are the ones this tree proves. The fixes it named are present and tested here, 240 tests.
+- **Four guards no test would catch.** Tests now cover the two-questions case (`to_verify`), a prose question in the typed answer's turn, an approval question naming a version that authorises no action, and a confirmed version after a later answer (`test_state_carry.py`).

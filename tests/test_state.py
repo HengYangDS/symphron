@@ -142,7 +142,7 @@ class AgreementState(unittest.TestCase):
         self.ledgers.add(
             questions=[
                 shown(
-                    "我这样理解：保留旧名。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-q1",
                     kind="restatement",
@@ -269,7 +269,7 @@ class AgreementState(unittest.TestCase):
         self.ledgers.add(
             questions=[
                 shown(
-                    "我这样理解：保留旧名。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -288,7 +288,7 @@ class AgreementState(unittest.TestCase):
             readings=[reading(entry="D-2", text="Write in capitals.")],
             questions=[
                 shown(
-                    "我这样理解：保留旧名。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -296,7 +296,7 @@ class AgreementState(unittest.TestCase):
                     version=1,
                 ),
                 shown(
-                    "我这样理解：全大写。[D-2 v1]",
+                    "我这样理解：Write in capitals. [D-2 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -314,7 +314,7 @@ class AgreementState(unittest.TestCase):
         self.ledgers.add(
             questions=[
                 shown(
-                    "我这样理解：保留旧名。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
@@ -330,7 +330,7 @@ class AgreementState(unittest.TestCase):
         self.ledgers.add(
             questions=[
                 shown(
-                    "我这样理解：保留旧名。[D-1 v1]",
+                    "我这样理解：Keep the old name. [D-1 v1]",
                     2,
                     "rec-r1",
                     kind="restatement",
