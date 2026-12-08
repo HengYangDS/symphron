@@ -1,0 +1,101 @@
+## ADDED Requirements
+
+### Requirement: The Claude Code hook serves only the sessions it is configured for
+
+The Claude Code hook SHALL act only for a session listed under a record in the person's configuration, and only until that record's end date.
+
+#### Scenario: A session not listed
+
+- **WHEN** the hook runs for a session no record lists
+- **THEN** it prints nothing and changes nothing
+
+#### Scenario: A record past its end date
+
+- **WHEN** the hook runs after the end date of the record that lists the session
+- **THEN** it prints nothing and changes nothing
+
+#### Scenario: A configuration that cannot be used
+
+- **WHEN** the configuration cannot be read or parsed, or a record lacks an absolute body path, a list of session ids or an end date written as a date, or two records share a name or ledgers, or one session is listed by two records in force
+- **THEN** on a prompt or a session start the hook tells the person, naming the configuration and the fault, and serves no session; at the end of a turn it prints nothing; nothing is written
+
+### Requirement: The Claude Code hook projects the record at the moments the agent offers
+
+The Claude Code hook SHALL put the record's projection in front of the model on each prompt and when a session is resumed or compacted, and SHALL log each delivery.
+
+#### Scenario: A prompt
+
+- **WHEN** the person submits a prompt in a served session
+- **THEN** the hook returns the projection as context for that prompt and logs the delivery with its size and what was shortened or cut
+
+#### Scenario: A resumed or compacted session
+
+- **WHEN** a served session starts again after a resume or a compaction
+- **THEN** the hook returns the projection with a line saying that earlier projections in the conversation are replaced
+
+#### Scenario: A projection that cut items
+
+- **WHEN** the projection shortened or cut items or exceeded its budget
+- **THEN** the hook also returns a short message for the person naming the counts
+
+### Requirement: The Claude Code hook updates the ledgers at the end of each turn
+
+At the end of each turn the Claude Code hook SHALL extract the session's words and question log from its record, store what is new, and keep the time and outcome of the update beside the ledgers.
+
+#### Scenario: A turn ends
+
+- **WHEN** a turn of a served session ends
+- **THEN** the new words and questions of its record are stored and the update is recorded as successful with its time
+
+#### Scenario: The record cannot be read
+
+- **WHEN** the session's record has a shape the extraction or the question log does not know, or a line that is not readable JSON
+- **THEN** nothing is stored, the failure is recorded beside the ledgers, and the next projection says that the update failed and why
+
+#### Scenario: An update stopped before it finished
+
+- **WHEN** an update is stopped from outside after it started
+- **THEN** its status still says it started and has not finished, and the next projection says so
+
+#### Scenario: An update that reaches its time limit
+
+- **WHEN** storing the words of a turn takes longer than the update's limit, which is shorter than the agent's timeout for the hook
+- **THEN** the words scanned by then are stored, the status says how many wait, and the next turn's end continues
+
+#### Scenario: Two sessions share a record
+
+- **WHEN** two sessions listed by one record end turns, one update failing and the other succeeding
+- **THEN** each session's next projection states the outcome of that session's own last update
+
+### Requirement: The Claude Code hook never blocks a turn and never hides a failure
+
+The Claude Code hook SHALL exit without blocking the agent on any failure, and SHALL put a failure of the projection in front of the agent in place of the projection.
+
+#### Scenario: The projection fails
+
+- **WHEN** the projection cannot be made, for example because the body is missing
+- **THEN** the hook returns a short context naming the failure and the body's path, and exits successfully
+
+#### Scenario: The hook itself fails
+
+- **WHEN** the hook fails before it can project, for example because its package cannot be imported
+- **THEN** on a prompt or a session start it returns a short context naming the failure, at the end of a turn it prints nothing, and it exits successfully
+
+#### Scenario: The payload cannot be read
+
+- **WHEN** the hook's input is not a payload it can read, is nested too deeply to parse, or names a session or start source that is not plain text
+- **THEN** it prints nothing and exits successfully
+
+#### Scenario: The command cannot run
+
+- **WHEN** the `symphron` command is missing or fails before it can answer, on a prompt or a session start
+- **THEN** the plugin's hook gives the agent a line saying that symphron could not run and the record was not put in front of it, and exits successfully; at the end of a turn the failure is left to the agent's own report of a failed hook, which does not block
+
+### Requirement: The installed command carries what it reads
+
+The package SHALL ship every data file it reads at run time, so that an installed copy works without the source tree.
+
+#### Scenario: A package built from the source
+
+- **WHEN** a wheel is built from the repository
+- **THEN** it holds the conventions and every agent's criteria file
