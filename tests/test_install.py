@@ -1,12 +1,15 @@
 """The install command: plan, apply, uninstall and check over invented configuration files."""
 
 import hashlib
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from symphron.cli import main
 from symphron.install import InstallFault, apply, check, plan, uninstall
 
 CLAUDE = ".claude/settings.json"
@@ -68,6 +71,17 @@ class Install(unittest.TestCase):
             for entry in group.get("hooks", [])
         ]
 
+    def reply(self, text=REPLY):
+        path = Path(self.folder.name) / "reply.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def runs(self):
+        root = self.state / "install"
+        return sorted(path.name for path in root.iterdir()) if root.exists() else []
+
+    # The plan.
+
     def test_the_plan_changes_nothing_and_names_each_agent(self):
         before = self.digest(CLAUDE), self.digest(CODEX_HOOKS)
         report = plan(self.home, self.state)
@@ -80,12 +94,40 @@ class Install(unittest.TestCase):
         hermes = next(a for a in report["agents"] if a["name"] == "hermes")
         self.assertFalse(hermes["present"])
 
+    def test_the_plan_names_the_carriers_a_reply_form_would_touch(self):
+        report = plan(self.home, self.state, reply_form=self.reply())
+        states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
+        self.assertEqual(states["codex"], "would create")
+        self.assertEqual(states["hermes"], "would create")
+
+    def test_the_plan_refuses_a_reply_form_that_cannot_be_read(self):
+        missing = Path(self.folder.name) / "missing.md"
+        with self.assertRaises(InstallFault):
+            plan(self.home, self.state, reply_form=missing)
+        self.assertFalse((self.home / CODEX_AGENTS).exists())
+
+    def test_the_plan_reports_a_refused_hooks_file_as_unknown(self):
+        self.write(CODEX_HOOKS, "{not json")
+        report = plan(self.home, self.state)
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        self.assertEqual(set(codex["entries"].values()), {"unknown"})
+
+    # The apply.
+
     def test_the_apply_adds_entries_beside_other_tools(self):
+        before = self.read(CLAUDE)["hooks"]["PreToolUse"]
         apply(self.home, self.state)
         self.assertIn("symphron hook claude-code", self.commands(CLAUDE, "UserPromptSubmit"))
         self.assertIn("other-tool prompt", self.commands(CLAUDE, "UserPromptSubmit"))
         self.assertEqual(self.read(CLAUDE)["outputStyle"], "kept")
+        self.assertEqual(self.read(CLAUDE)["hooks"]["PreToolUse"], before)
         self.assertIn("symphron hook codex", self.commands(CODEX_HOOKS, "UserPromptSubmit"))
+
+    def test_the_apply_creates_a_hooks_key_that_is_absent(self):
+        self.write(CLAUDE, {"model": "kept"})
+        apply(self.home, self.state)
+        self.assertIn("symphron hook claude-code", self.commands(CLAUDE, "UserPromptSubmit"))
+        self.assertEqual(self.read(CLAUDE)["model"], "kept")
 
     def test_the_apply_writes_each_event_once(self):
         apply(self.home, self.state)
@@ -95,12 +137,35 @@ class Install(unittest.TestCase):
                 self.commands(CLAUDE, event).count("symphron hook claude-code"), 1, event
             )
 
+    def test_the_apply_keeps_the_file_mode(self):
+        path = self.home / CLAUDE
+        path.chmod(0o600)
+        apply(self.home, self.state)
+        self.assertEqual(path.stat().st_mode & 0o7777, 0o600)
+
+    def test_the_apply_keeps_a_symbolic_link(self):
+        target = Path(self.folder.name) / "dotfiles" / "settings.json"
+        target.parent.mkdir()
+        target.write_text((self.home / CLAUDE).read_text(encoding="utf-8"), encoding="utf-8")
+        (self.home / CLAUDE).unlink()
+        (self.home / CLAUDE).symlink_to(target)
+        apply(self.home, self.state)
+        self.assertTrue((self.home / CLAUDE).is_symlink())
+        self.assertIn("symphron hook claude-code", target.read_text(encoding="utf-8"))
+
     def test_a_configuration_that_cannot_be_read_is_named_and_the_rest_still_written(self):
         self.write(CODEX_HOOKS, "{not json\n")
         report = apply(self.home, self.state)
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         self.assertIn("refused", codex["status"])
         self.assertIn("symphron hook claude-code", self.commands(CLAUDE, "UserPromptSubmit"))
+
+    def test_a_configuration_that_is_not_utf8_is_refused(self):
+        (self.home / CLAUDE).write_bytes(b"\xff\xfe{}")
+        report = apply(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertIn("refused", claude["status"])
+        self.assertEqual((self.home / CLAUDE).read_bytes(), b"\xff\xfe{}")
 
     def test_a_failed_run_restores_every_file(self):
         directory = self.home / ".codex"
@@ -112,8 +177,69 @@ class Install(unittest.TestCase):
         finally:
             directory.chmod(0o755)
         self.assertEqual((self.digest(CLAUDE), self.digest(CODEX_HOOKS)), before)
-        runs = self.state / "install"
-        self.assertFalse(runs.exists() and any(runs.iterdir()))
+        self.assertEqual(self.runs(), [])
+
+    def test_a_failure_while_writing_a_block_restores_every_file(self):
+        hermes = self.home / ".hermes"
+        hermes.mkdir()
+        before = (
+            self.digest(CLAUDE),
+            self.digest(CODEX_HOOKS),
+            (self.home / CODEX_AGENTS).exists(),
+        )
+        hermes.chmod(0o555)
+        try:
+            with self.assertRaises(InstallFault):
+                apply(self.home, self.state, reply_form=self.reply())
+        finally:
+            hermes.chmod(0o755)
+        self.assertEqual(
+            (
+                self.digest(CLAUDE),
+                self.digest(CODEX_HOOKS),
+                (self.home / CODEX_AGENTS).exists(),
+            ),
+            before,
+        )
+        self.assertEqual(self.runs(), [])
+
+    def test_the_reply_form_is_one_block_in_the_carriers_that_hold_text(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        for relative in (CODEX_AGENTS, HERMES_SOUL):
+            text = (self.home / relative).read_text(encoding="utf-8")
+            self.assertIn(REPLY.strip(), text)
+            self.assertEqual(text.count("symphron:reply-form:begin"), 1)
+
+    def test_the_reply_form_block_is_replaced_in_place(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        apply(self.home, self.state, reply_form=self.reply("A second reply form.\n"))
+        text = (self.home / CODEX_AGENTS).read_text(encoding="utf-8")
+        self.assertIn("A second reply form.", text)
+        self.assertNotIn(REPLY.strip(), text)
+        self.assertEqual(text.count("symphron:reply-form:begin"), 1)
+
+    def test_a_marker_inside_the_reply_form_is_refused(self):
+        with self.assertRaises(InstallFault):
+            apply(
+                self.home,
+                self.state,
+                reply_form=self.reply("x\n<!-- symphron:reply-form:begin -->\n"),
+            )
+
+    def test_a_broken_block_is_refused_and_changes_nothing(self):
+        broken = self.write(CODEX_AGENTS, "<!-- symphron:reply-form:begin -->\nno end\n")
+        before = broken.read_bytes()
+        report = apply(self.home, self.state, reply_form=self.reply())
+        codex = [a for a in report["agents"] if a["file"] == str(broken)]
+        self.assertIn("refused", codex[0]["status"])
+        self.assertEqual(broken.read_bytes(), before)
+
+    def test_no_block_is_written_without_a_reply_form_file(self):
+        apply(self.home, self.state)
+        self.assertFalse((self.home / HERMES_SOUL).exists())
+        self.assertFalse((self.home / CODEX_AGENTS).exists())
+
+    # The uninstall.
 
     def test_the_uninstall_restores_the_recorded_hashes(self):
         before = self.digest(CLAUDE), self.digest(CODEX_HOOKS)
@@ -121,6 +247,21 @@ class Install(unittest.TestCase):
         report = uninstall(self.state)
         self.assertEqual((self.digest(CLAUDE), self.digest(CODEX_HOOKS)), before)
         self.assertTrue(all(item["status"] == "restored" for item in report["files"]))
+        self.assertEqual(self.runs(), [])
+
+    def test_the_uninstall_removes_the_blocks_and_the_files_it_created(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        uninstall(self.state)
+        self.assertFalse((self.home / CODEX_AGENTS).exists())
+        self.assertFalse((self.home / HERMES_SOUL).exists())
+
+    def test_the_uninstall_restores_crlf_bytes_exactly(self):
+        text = (self.home / CLAUDE).read_text(encoding="utf-8").replace("\n", "\r\n")
+        (self.home / CLAUDE).write_bytes(text.encode("utf-8"))
+        before = self.digest(CLAUDE)
+        apply(self.home, self.state)
+        uninstall(self.state)
+        self.assertEqual(self.digest(CLAUDE), before)
 
     def test_the_uninstall_reports_a_file_changed_after_installation(self):
         apply(self.home, self.state)
@@ -131,38 +272,28 @@ class Install(unittest.TestCase):
         claude = next(item for item in report["files"] if item["file"].endswith("settings.json"))
         self.assertEqual(claude["status"], "mismatch")
         self.assertEqual(self.read(CLAUDE)["outputStyle"], "someone-else")
+        self.assertEqual(len(self.runs()), 1)
 
-    def test_the_reply_form_is_one_block_in_the_carriers_that_hold_text(self):
-        reply = Path(self.folder.name) / "reply.md"
-        reply.write_text(REPLY, encoding="utf-8")
-        apply(self.home, self.state, reply_form=reply)
-        for relative in (CODEX_AGENTS, HERMES_SOUL):
-            text = (self.home / relative).read_text(encoding="utf-8")
-            self.assertIn(REPLY.strip(), text)
-            self.assertEqual(text.count("symphron:reply-form:begin"), 1)
-
-    def test_the_reply_form_block_is_replaced_in_place(self):
-        reply = Path(self.folder.name) / "reply.md"
-        reply.write_text(REPLY, encoding="utf-8")
-        apply(self.home, self.state, reply_form=reply)
-        reply.write_text("A second reply form.\n", encoding="utf-8")
-        apply(self.home, self.state, reply_form=reply)
-        text = (self.home / CODEX_AGENTS).read_text(encoding="utf-8")
-        self.assertIn("A second reply form.", text)
-        self.assertNotIn(REPLY.strip(), text)
-        self.assertEqual(text.count("symphron:reply-form:begin"), 1)
-
-    def test_no_block_is_written_without_a_reply_form_file(self):
+    def test_the_uninstall_reports_an_interrupted_run_and_keeps_it(self):
+        dead = self.state / "install" / "20260101T000000Z-1"
+        dead.mkdir(parents=True)
         apply(self.home, self.state)
-        self.assertFalse((self.home / HERMES_SOUL).exists())
-        self.assertFalse((self.home / CODEX_AGENTS).exists())
+        report = uninstall(self.state)
+        self.assertTrue(any("interrupted" in item["status"] for item in report["files"]))
+        self.assertEqual(self.runs(), ["20260101T000000Z-1"])
+
+    # The check.
 
     def test_the_check_reports_a_completed_installation(self):
-        apply(self.home, self.state)
+        apply(self.home, self.state, reply_form=self.reply())
         report = check(self.home, self.state)
         claude = next(a for a in report["agents"] if a["name"] == "claude-code")
         self.assertTrue(claude["present"])
         self.assertTrue(all(state == "present" for state in claude["entries"].values()))
+        self.assertEqual(claude["output_style"], "kept")
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        self.assertTrue(all(state == "present" for state in codex["entries"].values()))
+        self.assertEqual(codex["reply_form"], "present")
 
     def test_the_check_names_a_missing_command(self):
         apply(self.home, self.state)
@@ -171,10 +302,32 @@ class Install(unittest.TestCase):
         self.assertIsNone(report["command"])
         self.assertIn("PATH", report["fix"])
 
-    def test_the_check_lists_an_unreleased_run(self):
+    def test_the_check_lists_an_unreleased_run_and_an_interrupted_one(self):
         apply(self.home, self.state)
+        (self.state / "install" / "20260101T000000Z-1").mkdir(parents=True)
         report = check(self.home, self.state)
-        self.assertEqual(len(report["runs"]), 1)
+        manifests = {run["name"]: run["manifest"] for run in report["runs"]}
+        self.assertEqual(len(manifests), 2)
+        self.assertFalse(manifests["20260101T000000Z-1"])
+
+    # The command.
+
+    def test_the_command_reads_a_plan_from_its_arguments(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main(["install", "--json"]), 0)
+        report = json.loads(out.getvalue())
+        self.assertEqual(
+            [agent["name"] for agent in report["agents"]], ["claude-code", "codex", "hermes"]
+        )
+
+    def test_the_command_refuses_two_operations(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["install", "--apply", "--uninstall"]), 2)
+
+    def test_the_command_refuses_a_reply_form_that_is_another_flag(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["install", "--reply-form", "--apply"]), 2)
 
 
 if __name__ == "__main__":
