@@ -1,3 +1,7 @@
+## Purpose
+
+Declares the platforms the repository's locked toolchain supports, so that the tool lock holds entries for exactly the platforms releases and checks run on.
+
 ## ADDED Requirements
 
 ### Requirement: The locked toolchain covers the supported platforms only
