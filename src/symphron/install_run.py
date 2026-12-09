@@ -1,0 +1,104 @@
+"""One applying run's backup: a numbered directory beside its manifest, written before the first
+write of each file, so an interrupted run can always be restored."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+from .faults import InstallFault
+from .fileio import atomic_bytes, sha256
+
+
+class Run:
+    """One applying run's backup and its restore paths."""
+
+    def __init__(self, state: Path):
+        self.name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+        self.root = state / "install" / self.name
+        self.items: list[dict] = []
+
+    def _persist(self) -> None:
+        if not self.items:
+            return
+        self.root.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.root, 0o700)
+        payload = json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n"
+        atomic_bytes(self.root / "manifest.json", payload.encode("utf-8"), 0o600)
+
+    def record(
+        self,
+        path: Path,
+        *,
+        kind: str,
+        agent: str | None,
+        added: list[str],
+        created: list[str] | None = None,
+        block: bool = False,
+    ) -> None:
+        if any(item["file"] == str(path) for item in self.items):
+            return
+        exists = path.exists()
+        data = path.read_bytes() if exists else None
+        item = {
+            "file": str(path),
+            "kind": kind,
+            "agent": agent,
+            "added": added,
+            "created": created or [],
+            "block_created": block,
+            "before_exists": exists,
+            "before_sha256": sha256(data) if data is not None else None,
+            "mode": (path.stat().st_mode & 0o7777) if exists else None,
+            "before": None,
+            "after_sha256": None,
+        }
+        if data is not None:
+            name = f"before-{len(self.items)}"
+            self.root.mkdir(parents=True, exist_ok=True)
+            os.chmod(self.root, 0o700)
+            atomic_bytes(self.root / name, data, 0o600)
+            item["before"] = name
+        self.items.append(item)
+        self._persist()
+
+    def wrote(self, path: Path) -> None:
+        for item in self.items:
+            if item["file"] == str(path):
+                item["after_sha256"] = sha256(path.read_bytes())
+        self._persist()
+
+    def finish(self) -> None:
+        self._persist()
+
+    def restore(self, item: dict) -> None:
+        path = Path(item["file"])
+        if item["before_exists"]:
+            atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
+        else:
+            path.unlink(missing_ok=True)
+
+    def rollback(self) -> None:
+        errors = []
+        for item in reversed(self.items):
+            try:
+                path = Path(item["file"])
+                unchanged = (
+                    sha256(path.read_bytes()) == item["before_sha256"]
+                    if path.exists() and item["before_exists"]
+                    else not path.exists() and not item["before_exists"]
+                )
+                if unchanged:
+                    continue
+                self.restore(item)
+                if item["before_exists"] and sha256(path.read_bytes()) != item["before_sha256"]:
+                    errors.append(str(path))
+            except OSError as error:
+                errors.append(f"{item['file']} ({error})")
+        if self.root.exists():
+            shutil.rmtree(self.root)
+        if errors:
+            raise InstallFault(f"the run could not be restored at: {', '.join(errors)}")
