@@ -5,6 +5,7 @@ at it."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .faults import InstallFault
@@ -225,3 +226,39 @@ def without_entries(
         if begin >= 0 and not any(lines[index].strip() for index in range(begin, end)):
             lines.pop(begin - 1)
     return "\n".join(lines)
+
+
+AUTO_ACCEPT = "hooks_auto_accept"
+# Hermes accepts a string opt-in when its stripped, lower-cased text is one of these.
+TRUTHY = {"1", "true", "yes", "on"}
+# The plain words YAML 1.1 loads as true; any other plain scalar loads as a string or a number.
+PLAIN_TRUE = {"true", "yes", "on"}
+
+
+def auto_accept(text: str, path: Path) -> bool:
+    """Whether the top-level `hooks_auto_accept` accepts every hook, read as Hermes reads one plain
+    line of it; a value on further lines, a flow value, an anchor, an alias or a tag is refused."""
+    lines = _lines_of(text, path)
+    found = []
+    for index, line in enumerate(lines):
+        head, colon, _ = line.partition(":")
+        if line and line[0] not in " \t#-" and colon and head.strip().strip("'\"") == AUTO_ACCEPT:
+            found.append(index)
+    if not found:
+        return False
+    refused = InstallFault(f"{path}'s `{AUTO_ACCEPT}` cannot be read")
+    following = [line for line in lines[found[-1] + 1 :] if line.strip() and line[0] != "#"]
+    if len(found) > 1 or (following and following[0][0] in " \t-"):
+        raise refused
+    tail = lines[found[0]].partition(":")[2].strip()
+    if not tail or tail.startswith("#"):
+        return False
+    if tail[0] in "'\"":
+        quote = tail[0]
+        inner, closed, rest = tail[1:].partition(quote)
+        if not closed or "\\" in inner or (rest.strip() and not rest.strip().startswith("#")):
+            raise refused
+        return inner.strip().lower() in TRUTHY
+    if tail[0] in "[{&*!|>%@`":
+        raise refused
+    return re.split(r"\s#", tail, maxsplit=1)[0].strip().lower() in PLAIN_TRUE
