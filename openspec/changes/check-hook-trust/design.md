@@ -79,8 +79,9 @@ Read on this host on 2026-12-09, on codex-cli 0.174.0 and Hermes Agent 1.0.0:
 - **An experimental interface.** `hooks/list` is part of the app-server's experimental API. If a
   later Codex renames the method or changes the fields, the check reports the entries unread with
   the reason rather than a wrong state.
-- **Codex runs while the check reads.** Starting the app-server takes time, and Codex may write its
-  own logs and state in its home while it answers. Symphron writes nothing but an empty temporary
+- **Codex runs while the check reads.** Starting the app-server takes time (the whole check took
+  1.7 seconds on this host on 2026-12-09), and Codex may write its own logs and state in its home
+  while it answers. Symphron writes nothing but an empty temporary
   directory, which it removes.
 - **A copied consent rule can drift.** If Hermes changes how it reads the allowlist or the opt-in,
   the check can disagree with Hermes. The rule is narrow and named here, so a change is found by
