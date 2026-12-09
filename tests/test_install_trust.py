@@ -51,8 +51,11 @@ mode = scenario["mode"]
 if mode == "exit":
     save()
     sys.exit(3)
-if mode == "silent":
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+if mode in ("silent", "stubborn"):
+    body = "import signal, time; "
+    if mode == "stubborn":
+        body += "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+    child = subprocess.Popen([sys.executable, "-c", body + "time.sleep(30)"])
     seen["child"] = child.pid
     save()
     time.sleep(60)
@@ -65,6 +68,10 @@ for line in sys.stdin:
         continue
     say({{"method": "invented/notification", "params": {{}}}})
     if message["method"] == "initialize":
+        if mode == "true-id":
+            say({{"id": True, "error": {{"code": -32600, "message": "not this request"}}}})
+            say({{"id": 1.0, "error": {{"code": -32600, "message": "not this request"}}}})
+            sys.stdout.write("\\n")
         say({{"id": message["id"], "result": {{"userAgent": "invented"}}}})
     elif mode == "refuse":
         say({{"id": message["id"], "error": {{"code": -32600, "message": "not supported"}}}})
@@ -245,6 +252,12 @@ class Trust(unittest.TestCase):
                 self.assertEqual(set(codex["entries"].values()), {"present"})
                 self.assertIsNotNone(self.agent(report, "hermes")["trust"])
 
+    def test_a_relative_source_path_makes_the_reply_unread(self):
+        hooks = [*self.symphron_hooks(), listed_hook(Path(".codex/hooks.json"), "stop")]
+        report = check(self.home, self.state, codex=self.codex(hooks=hooks))
+        trust = self.agent(report, "codex")["trust"]
+        self.assertEqual(set(trust.values()), {"unread: unexpected reply"})
+
     def test_a_hook_of_unknown_shape_makes_the_reply_unread(self):
         hooks = [
             *self.symphron_hooks(),
@@ -286,6 +299,23 @@ class Trust(unittest.TestCase):
                 return True
             time.sleep(0.1)
         return False
+
+    def test_a_child_that_ignores_sigterm_is_killed_within_the_deadline(self):
+        executable = self.codex("stubborn")
+        started = time.monotonic()
+        with mock.patch("symphron.trust.DEADLINE", 1):
+            report = check(self.home, self.state, codex=executable)
+        self.assertLess(time.monotonic() - started, 8)
+        trust = self.agent(report, "codex")["trust"]
+        self.assertEqual(set(trust.values()), {"unread: no reply within 1 s"})
+        seen = seen_by_fake(self.bin)
+        for pid in (seen["pid"], seen["child"]):
+            self.assertTrue(self.ended(pid), pid)
+
+    def test_only_a_reply_with_the_request_id_answers_it(self):
+        executable = self.codex("true-id", hooks=self.symphron_hooks())
+        report = check(self.home, self.state, codex=executable)
+        self.assertEqual(set(self.agent(report, "codex")["trust"].values()), {"trusted"})
 
     def test_codex_is_not_started_without_symphrons_entries(self):
         self.write(".codex/hooks.json", json.dumps({"hooks": {}}))
@@ -349,6 +379,8 @@ class Trust(unittest.TestCase):
             '"1"',
             "' true '",
             "true # invented",
+            "true\t# invented",
+            "'yes' # invented",
         ]
         refused = ["false", "1", "'no'", "y", "null", ""]
         for value, expected in [(v, "auto-accept") for v in accepted] + [
@@ -366,6 +398,12 @@ class Trust(unittest.TestCase):
             "hooks_auto_accept: &invented true",
             "hooks_auto_accept: !!bool true",
             "hooks_auto_accept: true\nhooks_auto_accept: false",
+            "hooks_auto_accept:true",
+            "'hooks_auto_accept\": true",
+            "hooks_auto_accept: a: b",
+            "hooks_auto_accept: - true",
+            "hooks_auto_accept: 'yes",
+            "hooks_auto_accept: 'yes' trailing",
         ]:
             with self.subTest(lines):
                 self.allow(("pre_llm_call", "symphron hook hermes"))
@@ -373,6 +411,16 @@ class Trust(unittest.TestCase):
                 self.assertEqual(trust["pre_llm_call"], "approved")
                 self.assertTrue(trust["post_llm_call"].startswith("unread: "))
                 self.assertIn("hooks_auto_accept", trust["post_llm_call"])
+
+    def test_an_indented_comment_after_hooks_auto_accept_is_skipped(self):
+        trust = self.auto_accept("hooks_auto_accept: true\n  # invented")
+        self.assertEqual(set(trust.values()), {"auto-accept"})
+
+    def test_a_configuration_with_a_byte_order_mark_is_refused(self):
+        self.write(".hermes/config.yaml", "\ufeffhooks_auto_accept: true\n" + self.config)
+        hermes = self.agent(check(self.home, self.state), "hermes")
+        self.assertEqual(set(hermes["entries"].values()), {"unreadable"})
+        self.assertNotIn("trust", hermes)
 
     def test_auto_accept_holds_even_when_the_allowlist_cannot_be_read(self):
         self.write(ALLOWLIST, b"{")
