@@ -153,6 +153,12 @@ def _install_lines(operation: str, report: dict) -> str:
             )
             if agent.get("trust_fix"):
                 lines.append(f"fix: {agent['trust_fix']}")
+            if agent.get("hook_host") == "gateway":
+                lines.append(
+                    "Hermes gateway: the hooks run in the Hermes gateway process, whose environment "
+                    "selects the records folder"
+                )
+        lines.append(f"records: {report.get('records')}")
         found = report.get("command")
         lines.append(f"symphron: {found}" if found else f"fix: {report.get('fix')}")
         for run in report.get("runs", []):

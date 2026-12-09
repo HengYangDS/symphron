@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -310,6 +311,25 @@ class Install(unittest.TestCase):
         self.assertEqual(len(manifests), 2)
         self.assertFalse(manifests["20260101T000000Z-1"])
 
+    def test_the_check_names_the_folder_the_records_are_read_from(self):
+        apply(self.home, self.state)
+        report = check(self.home, self.state)
+        self.assertEqual(report["records"], str(self.state))
+
+    def test_the_check_names_the_hermes_gateway_as_the_process_that_runs_its_hooks(self):
+        apply(self.home, self.state)
+        report = check(self.home, self.state)
+        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
+        self.assertEqual(hermes["hook_host"], "gateway")
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertNotIn("hook_host", claude)
+
+    def test_the_check_names_the_hermes_gateway_even_when_its_entries_are_absent(self):
+        report = check(self.home / "nothing-here", self.state)
+        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
+        self.assertEqual(hermes["hook_host"], "gateway")
+        self.assertFalse(hermes["present"])
+
     # The command.
 
     def test_the_command_reads_a_plan_from_its_arguments(self):
@@ -328,6 +348,19 @@ class Install(unittest.TestCase):
     def test_the_command_refuses_a_reply_form_that_is_another_flag(self):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main(["install", "--reply-form", "--apply"]), 2)
+
+    def test_the_check_prints_the_folder_and_the_hermes_gateway(self):
+        apply(self.home, self.state)
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
+            mock.patch("symphron.cli.Path.home", return_value=self.home),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(main(["install", "--check"]), 0)
+        text = out.getvalue()
+        self.assertIn(f"records: {self.state}", text)
+        self.assertIn("Hermes gateway", text)
 
 
 if __name__ == "__main__":
