@@ -203,7 +203,10 @@ class HermesHooks(unittest.TestCase):
         )
 
     def test_the_apply_keeps_a_file_without_a_trailing_newline(self):
-        original = "model:\n  default: x\nhooks:\n  pre_llm_call:\n    - command: 'a'\n      timeout: 1\nterminal:\n  timeout: 2"
+        original = (
+            "model:\n  default: x\nhooks:\n  pre_llm_call:\n"
+            "    - command: 'a'\n      timeout: 1\nterminal:\n  timeout: 2"
+        )
         self.write(original)
         apply(self.home, self.state)
         self.assertIn("post_llm_call:", self.text())
@@ -211,7 +214,10 @@ class HermesHooks(unittest.TestCase):
         self.assertEqual(self.text(), original)
 
     def test_the_apply_keeps_a_block_followed_by_a_top_level_key(self):
-        original = "hooks:\n  pre_llm_call:\n    - command: 'a'\n      timeout: 1\nterminal:\n  timeout: 2\n"
+        original = (
+            "hooks:\n  pre_llm_call:\n    - command: 'a'\n"
+            "      timeout: 1\nterminal:\n  timeout: 2\n"
+        )
         self.write(original)
         apply(self.home, self.state)
         text = self.text()
