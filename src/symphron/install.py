@@ -7,13 +7,14 @@ uninstall removes only what the run wrote and checks each file against its recor
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
-import os
 import shutil
-import tempfile
-import time
 from pathlib import Path
+
+from . import hermes_hooks
+from .faults import InstallFault
+from .fileio import atomic_bytes, atomic_text, read_text, sha256
+from .install_run import Run
 
 BEGIN = "<!-- symphron:reply-form:begin -->"
 END = "<!-- symphron:reply-form:end -->"
@@ -29,60 +30,24 @@ ENTRIES = {
         "file": ".codex/hooks.json",
         "events": {"UserPromptSubmit": None, "SessionStart": "resume|compact", "Stop": None},
     },
+    "hermes": {
+        "file": ".hermes/config.yaml",
+        "events": {"pre_llm_call": None, "post_llm_call": None},
+        "kind": "yaml",
+    },
 }
 # The carriers that hold the reply form as one marked block; Claude Code's carrier is the person's
 # own output style, which this command reports and does not write.
 BLOCKS = {"codex": ".codex/AGENTS.md", "hermes": ".hermes/SOUL.md"}
 
 
-class InstallFault(Exception):
-    """The installation cannot be carried out as asked."""
-
-
 def _command(agent: str) -> str:
     return f"symphron hook {agent}"
 
 
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _atomic_bytes(path: Path, data: bytes, mode: int | None = None) -> None:
-    """Replace a file's bytes in one step, keeping its mode and its symbolic link."""
-    target = path.resolve() if path.is_symlink() else path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if mode is None and target.exists():
-        mode = target.stat().st_mode & 0o7777
-    descriptor, scratch = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
-    )
-    scratch_path = Path(scratch)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(scratch_path, mode if mode is not None else 0o600)
-        os.replace(scratch_path, target)
-    except BaseException:
-        scratch_path.unlink(missing_ok=True)
-        raise
-
-
-def _atomic_text(path: Path, text: str) -> None:
-    _atomic_bytes(path, text.encode("utf-8"))
-
-
-def _read_text(path: Path) -> str:
-    try:
-        return path.read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        raise InstallFault(f"{path} cannot be read as UTF-8 text ({error})") from None
-
-
 def _read_json(path: Path) -> dict:
     try:
-        value = json.loads(_read_text(path))
+        value = json.loads(read_text(path))
     except ValueError as error:
         raise InstallFault(f"{path} cannot be read as JSON ({error})") from None
     if not isinstance(value, dict):
@@ -201,87 +166,6 @@ def _without_block(text: str) -> str:
     return text[: text.index(BEGIN)] + text[text.index(END) + len(END) :]
 
 
-class _Run:
-    """One applying run's backup. The manifest is written before the first write of each file, so
-    an interrupted run can always be restored."""
-
-    def __init__(self, state: Path):
-        self.name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
-        self.root = state / "install" / self.name
-        self.items: list[dict] = []
-
-    def _persist(self) -> None:
-        if not self.items:
-            return
-        self.root.mkdir(parents=True, exist_ok=True)
-        os.chmod(self.root, 0o700)
-        payload = json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n"
-        _atomic_bytes(self.root / "manifest.json", payload.encode("utf-8"), 0o600)
-
-    def record(self, path: Path, *, kind: str, agent: str | None, added: list[str]) -> None:
-        if any(item["file"] == str(path) for item in self.items):
-            return
-        exists = path.exists()
-        data = path.read_bytes() if exists else None
-        item = {
-            "file": str(path),
-            "kind": kind,
-            "agent": agent,
-            "added": added,
-            "before_exists": exists,
-            "before_sha256": _sha256(data) if data is not None else None,
-            "mode": (path.stat().st_mode & 0o7777) if exists else None,
-            "before": None,
-            "after_sha256": None,
-        }
-        if data is not None:
-            name = f"before-{len(self.items)}"
-            self.root.mkdir(parents=True, exist_ok=True)
-            os.chmod(self.root, 0o700)
-            _atomic_bytes(self.root / name, data, 0o600)
-            item["before"] = name
-        self.items.append(item)
-        self._persist()
-
-    def wrote(self, path: Path) -> None:
-        for item in self.items:
-            if item["file"] == str(path):
-                item["after_sha256"] = _sha256(path.read_bytes())
-        self._persist()
-
-    def finish(self) -> None:
-        self._persist()
-
-    def restore(self, item: dict) -> None:
-        path = Path(item["file"])
-        if item["before_exists"]:
-            _atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
-        else:
-            path.unlink(missing_ok=True)
-
-    def rollback(self) -> None:
-        errors = []
-        for item in reversed(self.items):
-            try:
-                path = Path(item["file"])
-                unchanged = (
-                    _sha256(path.read_bytes()) == item["before_sha256"]
-                    if path.exists() and item["before_exists"]
-                    else not path.exists() and not item["before_exists"]
-                )
-                if unchanged:
-                    continue
-                self.restore(item)
-                if item["before_exists"] and _sha256(path.read_bytes()) != item["before_sha256"]:
-                    errors.append(str(path))
-            except OSError as error:
-                errors.append(f"{item['file']} ({error})")
-        if self.root.exists():
-            shutil.rmtree(self.root)
-        if errors:
-            raise InstallFault(f"the run could not be restored at: {', '.join(errors)}")
-
-
 def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
     agents = []
     for agent, spec in ENTRIES.items():
@@ -291,7 +175,12 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
         status = "absent"
         if present:
             try:
-                entries = _states(_read_json(path), agent)
+                if spec.get("kind") == "yaml":
+                    entries = hermes_hooks.states(
+                        read_text(path), path, spec["events"], _command(agent)
+                    )
+                else:
+                    entries = _states(_read_json(path), agent)
                 status = "present"
             except InstallFault:
                 status = "refused"
@@ -314,7 +203,7 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
             state_text = "would create"
         else:
             try:
-                state_text = _block_state(_read_text(path))
+                state_text = _block_state(read_text(path))
                 state_text = "would replace" if state_text == "present" else state_text
             except InstallFault:
                 state_text = "refused"
@@ -339,7 +228,7 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
 def plan(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     """The report of what an apply would do; nothing is written."""
     if reply_form is not None:
-        body = _read_text(reply_form)
+        body = read_text(reply_form)
         if BEGIN in body or END in body:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
     return {"agents": _plan_agents(home, reply_form)}
@@ -350,10 +239,10 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     failure."""
     body = None
     if reply_form is not None:
-        body = _read_text(reply_form)
+        body = read_text(reply_form)
         if BEGIN in body or END in body:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
-    run = _Run(state)
+    run = Run(state)
     results = []
     try:
         for agent, spec in ENTRIES.items():
@@ -362,6 +251,26 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 results.append({"name": agent, "file": str(path), "status": "absent"})
                 continue
             try:
+                if spec.get("kind") == "yaml":
+                    text = read_text(path)
+                    updated, added, created, block = hermes_hooks.with_entries(
+                        text, path, spec["events"], _command(agent), TIMEOUT
+                    )
+                    if not added:
+                        results.append({"name": agent, "file": str(path), "status": "present"})
+                        continue
+                    run.record(
+                        path,
+                        kind="hooks-yaml",
+                        agent=agent,
+                        added=added,
+                        created=created,
+                        block=block,
+                    )
+                    atomic_text(path, updated)
+                    run.wrote(path)
+                    results.append({"name": agent, "file": str(path), "status": "written"})
+                    continue
                 document = _read_json(path)
                 added = [e for e, s in _states(document, agent).items() if s == "missing"]
                 if not added:
@@ -372,14 +281,14 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
             run.record(path, kind="hooks", agent=agent, added=added)
-            _atomic_text(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
+            atomic_text(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
             run.wrote(path)
             results.append({"name": agent, "file": str(path), "status": "written"})
         if body is not None:
             for carrier, relative in BLOCKS.items():
                 path = home / relative
                 try:
-                    text = _read_text(path) if path.exists() else ""
+                    text = read_text(path) if path.exists() else ""
                     updated = _with_block(text, body)
                 except InstallFault as fault:
                     results.append(
@@ -390,7 +299,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                     results.append({"name": carrier, "file": str(path), "status": "present"})
                     continue
                 run.record(path, kind="block", agent=carrier, added=[])
-                _atomic_text(path, updated)
+                atomic_text(path, updated)
                 run.wrote(path)
                 results.append({"name": carrier, "file": str(path), "status": "written"})
         run.finish()
@@ -446,14 +355,14 @@ def uninstall(state: Path) -> dict:
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if not path.exists():
         if item["before_exists"]:
-            _atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+            atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
             return {"file": str(path), "status": "restored"}
         return {"file": str(path), "status": "missing"}
-    current = _sha256(path.read_bytes())
+    current = sha256(path.read_bytes())
     if item.get("after_sha256") and current == item["after_sha256"]:
         if item["before_exists"]:
-            _atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
-            digest = _sha256(path.read_bytes())
+            atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+            digest = sha256(path.read_bytes())
             status = "restored" if digest == item["before_sha256"] else "mismatch"
             return {
                 "file": str(path),
@@ -466,10 +375,20 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if item["kind"] == "hooks":
         document = _without_entries(copy.deepcopy(_read_json(path)), item["agent"], item["added"])
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    elif item["kind"] == "hooks-yaml":
+        text = hermes_hooks.without_entries(
+            read_text(path),
+            path,
+            ENTRIES[item["agent"]]["events"],
+            _command(item["agent"]),
+            item["added"],
+            item.get("created", []),
+            item.get("block_created", False),
+        )
     else:
-        text = _without_block(_read_text(path))
-    _atomic_text(path, text)
-    digest = _sha256(path.read_bytes())
+        text = _without_block(read_text(path))
+    atomic_text(path, text)
+    digest = sha256(path.read_bytes())
     if item["before_exists"] and digest == item["before_sha256"]:
         return {"file": str(path), "status": "restored"}
     if not item["before_exists"] and text.strip() == "":
@@ -492,9 +411,16 @@ def check(home: Path, state: Path) -> dict:
             agents.append({"name": agent, "present": False, "entries": {}, "reply_form": "absent"})
             continue
         try:
-            document = _read_json(path)
-            entries = _states(document, agent)
-            style = document.get("outputStyle") if agent == "claude-code" else "—"
+            style = "—"
+            if spec.get("kind") == "yaml":
+                entries = hermes_hooks.states(
+                    read_text(path), path, spec["events"], _command(agent)
+                )
+            else:
+                document = _read_json(path)
+                entries = _states(document, agent)
+                if agent == "claude-code":
+                    style = document.get("outputStyle")
         except InstallFault:
             entries = {event: "unreadable" for event in spec["events"]}
             style = "—"
@@ -510,7 +436,7 @@ def check(home: Path, state: Path) -> dict:
     for carrier, relative in BLOCKS.items():
         path = home / relative
         try:
-            state_text = "absent" if not path.exists() else _block_state(_read_text(path))
+            state_text = "absent" if not path.exists() else _block_state(read_text(path))
         except InstallFault:
             state_text = "unreadable"
         named = next((a for a in agents if a["name"] == carrier), None)
@@ -526,8 +452,6 @@ def check(home: Path, state: Path) -> dict:
         else:
             named["reply_form"] = state_text
             named["block_file"] = str(path)
-    hermes = next(agent for agent in agents if agent["name"] == "hermes")
-    hermes["supported"] = False
     runs = _runs(state)
     return {
         "agents": agents,
