@@ -15,6 +15,8 @@ ITEM_INDENT = "    "
 
 
 def _lines_of(text: str, path: Path) -> list[str]:
+    if text.startswith("\ufeff"):
+        raise InstallFault(f"{path} starts with a byte-order mark")
     if "\r" in text:
         raise InstallFault(f"{path} does not use plain line endings")
     return text.split("\n")
@@ -229,36 +231,48 @@ def without_entries(
 
 
 AUTO_ACCEPT = "hooks_auto_accept"
+# A top-level line that names the key: bare or in matching quotes, its colon followed by a blank.
+AUTO_ACCEPT_LINE = re.compile(
+    r"""(?P<q>['"]?)hooks_auto_accept(?P=q)[ \t]*:(?:[ \t]+(?P<tail>.*))?"""
+)
 # Hermes accepts a string opt-in when its stripped, lower-cased text is one of these.
 TRUTHY = {"1", "true", "yes", "on"}
-# The plain words YAML 1.1 loads as true; any other plain scalar loads as a string or a number.
+# The plain words YAML 1.1 loads as true; any other plain word loads as a string or a number.
 PLAIN_TRUE = {"true", "yes", "on"}
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_.~+][A-Za-z0-9_.~+-]*")
 
 
 def auto_accept(text: str, path: Path) -> bool:
     """Whether the top-level `hooks_auto_accept` accepts every hook, read as Hermes reads one plain
-    line of it; a value on further lines, a flow value, an anchor, an alias or a tag is refused."""
+    line of it. A value that is not one word or one quoted string on the key's own line, a second
+    key, or a line that names the key without being one is refused rather than guessed at."""
     lines = _lines_of(text, path)
+    refused = InstallFault(f"{path}'s `{AUTO_ACCEPT}` cannot be read")
     found = []
     for index, line in enumerate(lines):
-        head, colon, _ = line.partition(":")
-        if line and line[0] not in " \t#-" and colon and head.strip().strip("'\"") == AUTO_ACCEPT:
-            found.append(index)
+        bare = line.lstrip("'\"")
+        if line[:1] in ("", " ", "\t", "#", "-") or not bare.startswith(AUTO_ACCEPT):
+            continue
+        if bare[len(AUTO_ACCEPT) : len(AUTO_ACCEPT) + 1] not in ("", ":", "'", '"', " ", "\t"):
+            continue
+        match = AUTO_ACCEPT_LINE.fullmatch(line)
+        if match is None:
+            raise refused
+        found.append((index, (match["tail"] or "").strip()))
     if not found:
         return False
-    refused = InstallFault(f"{path}'s `{AUTO_ACCEPT}` cannot be read")
-    following = [line for line in lines[found[-1] + 1 :] if line.strip() and line[0] != "#"]
+    following = [line for line in lines[found[-1][0] + 1 :] if line.strip()[:1] not in ("", "#")]
     if len(found) > 1 or (following and following[0][0] in " \t-"):
         raise refused
-    tail = lines[found[0]].partition(":")[2].strip()
-    if not tail or tail.startswith("#"):
+    value = found[0][1]
+    if not value or value.startswith("#"):
         return False
-    if tail[0] in "'\"":
-        quote = tail[0]
-        inner, closed, rest = tail[1:].partition(quote)
-        if not closed or "\\" in inner or (rest.strip() and not rest.strip().startswith("#")):
+    if value[0] in "'\"":
+        inner, closed, rest = value[1:].partition(value[0])
+        if not closed or "\\" in inner or (rest.strip() and not re.match(r"[ \t]+#", rest)):
             raise refused
         return inner.strip().lower() in TRUTHY
-    if tail[0] in "[{&*!|>%@`":
+    word = re.split(r"[ \t]#", value, maxsplit=1)[0].strip()
+    if not PLAIN_WORD.fullmatch(word):
         raise refused
-    return re.split(r"\s#", tail, maxsplit=1)[0].strip().lower() in PLAIN_TRUE
+    return word.lower() in PLAIN_TRUE

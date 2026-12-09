@@ -47,26 +47,35 @@ Read on this host on 2026-12-09, on codex-cli 0.174.0 and Hermes Agent 1.0.0:
    writes, sends `initialize`, `initialized` and `hooks/list`, and lists the hooks for a new empty
    temporary directory, so that no project layer applies.
 2. **One exchange, one deadline, one process group.** The whole exchange is bounded by 20 seconds.
-   The process runs in its own session; on every path it is sent SIGTERM as a group, and SIGKILL
-   after two seconds. A process that cannot start, exits early, refuses a request or stays silent
-   past the deadline leaves each present entry reported as `unread: <reason>`.
+   The process runs in its own session. On every path its group is sent SIGTERM, given up to two
+   seconds to close the pipe, then sent SIGKILL, and only then is the leader reaped, so the group
+   id cannot be reused and a child that ignores SIGTERM or holds the pipe does not outlive the
+   check. A process that cannot start, exits early, refuses a request or stays silent past the
+   deadline leaves each present entry reported as `unread: <reason>`.
 3. **An entry is Symphron's by command, file and event.** A listed hook is Symphron's when its
    command is exactly `symphron hook codex`, its `sourcePath` resolves to the hooks file the install
    writes, and its `eventName` is the file's event name with the first letter in lower case. Its
    state is the trust status, or `disabled` when Codex lists it disabled. An event Codex does not
    list is `not listed`; several listed entries for one event show their distinct states joined by
-   `/`.
+   `/`. An unknown status is shown in quotes, so no part of it can equal a state that waits on the
+   person and name a wrong step. Paths are compared after `realpath`, which does not fold letter
+   case; Codex reports the path built from the `CODEX_HOME` the check passes, so both spellings
+   come from the same string.
 4. **A reply of unknown shape is not guessed at.** A reply without a `data` list, an entry without a
    `hooks` list, or a hook whose `eventName`, `sourcePath`, `trustStatus` or `enabled` has another
-   type makes the whole reply unread. A trust status outside the four known values is unread for
-   that entry.
+   type, or whose `sourcePath` is not absolute, makes the whole reply unread. A trust status outside
+   the four known values is unread for that entry. Only a message whose `id` is the request's own
+   integer answers it; notifications, server requests and blank lines are skipped.
 5. **Hermes's consent rule is read the way Hermes reads it.** The allowlist is read as UTF-8 with an
    optional byte-order mark from the `.hermes` directory the install writes. An exact pair is
    `approved`; otherwise `hooks_auto_accept` decides `auto-accept`; otherwise an allowlist that
-   cannot be trusted is `unread`, and a readable one is `not approved`. The value is read as YAML
-   1.1 reads one plain line: unquoted `true`, `yes` or `on` in any case is accepted, a quoted value
-   is accepted when it is one of `1`, `true`, `yes` and `on`, and any other scalar is not. A second
-   key, a value on further lines, a flow value, an anchor or a tag is unread.
+   cannot be trusted is `unread`, and a readable one is `not approved`. The key is read only on its
+   own top-level line, bare or in matching quotes, with a blank after its colon. Its value is read
+   as YAML 1.1 reads one word or one quoted string: an unquoted `true`, `yes` or `on` in any case is
+   accepted, a quoted value is accepted when its trimmed text is one of `1`, `true`, `yes` and
+   `on`, and any other word is not. A second key, a line that names the key without being one, a
+   value on further lines, or any other value is unread. A configuration that starts with a
+   byte-order mark is refused as a whole, by the same line reader the install uses.
 6. **The report adds to the entries; it does not change them.** Each Codex and Hermes agent gains a
    `trust` mapping for its present entries and, when an entry waits on the person, a `trust_fix`
    naming the step. The text output shows the state after each entry and the step as a `fix:` line.

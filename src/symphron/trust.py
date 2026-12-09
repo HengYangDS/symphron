@@ -86,6 +86,7 @@ def _known_shape(hook: object) -> bool:
             isinstance(hook.get(key), str) for key in ("eventName", "sourcePath", "trustStatus")
         )
         and isinstance(hook.get("enabled"), bool)
+        and os.path.isabs(hook["sourcePath"])
     )
 
 
@@ -120,9 +121,7 @@ def _hooks_list(executable: str | None, codex_home: Path) -> object:
             _send(process, 2, "hooks/list", {"cwds": [cwd]})
             return _reply(lines, 2, "hooks/list", end)
         finally:
-            _stop(process)
-            reader.join(2)
-            process.stdout.close()
+            _stop(process, reader)
 
 
 def _pump(stream, lines: queue.Queue) -> None:
@@ -156,13 +155,15 @@ def _reply(lines: queue.Queue, ident: int, method: str, end: float) -> object:
             raise Unread(f"no reply within {DEADLINE} s") from None
         if line is None:
             raise Unread("codex exited before replying")
+        if not line.strip():
+            continue
         try:
             message = json.loads(line)
         except ValueError:
             raise Unread("unexpected reply") from None
         if not isinstance(message, dict):
             raise Unread("unexpected reply")
-        if message.get("id") != ident or "method" in message:
+        if type(message.get("id")) is not int or message["id"] != ident or "method" in message:
             continue
         error = message.get("error")
         if error is not None:
@@ -171,22 +172,27 @@ def _reply(lines: queue.Queue, ident: int, method: str, end: float) -> object:
         return message.get("result")
 
 
-def _stop(process: subprocess.Popen) -> None:
-    """End the app-server and everything it started: SIGTERM to the group, SIGKILL after 2 s."""
+def _stop(process: subprocess.Popen, reader: threading.Thread) -> None:
+    """End the app-server and its whole group: SIGTERM, up to 2 s for the pipe to close, then
+    SIGKILL. The leader is reaped only after the last signal, so the group id cannot be reused."""
     try:
         process.stdin.close()
     except OSError:
         pass
-    for sig, wait in ((signal.SIGTERM, 2), (signal.SIGKILL, None)):
-        try:
-            os.killpg(process.pid, sig)
-        except (ProcessLookupError, PermissionError):
-            pass
-        try:
-            process.wait(wait)
-            break
-        except subprocess.TimeoutExpired:
-            continue
+    _signal(process.pid, signal.SIGTERM)
+    reader.join(2)
+    _signal(process.pid, signal.SIGKILL)
+    process.wait()
+    reader.join(2)
+    if not reader.is_alive():
+        process.stdout.close()
+
+
+def _signal(group: int, number: int) -> None:
+    try:
+        os.killpg(group, number)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def hermes(home: Path, text: str, path: Path, events: list[str], command: str) -> dict:

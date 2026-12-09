@@ -5,8 +5,8 @@
 For each Codex and Hermes entry that is present, `--check` SHALL also report whether that agent will
 run it: Codex's trust status as Codex's own app-server lists it, and Hermes's consent from its
 allowlist or its `hooks_auto_accept` setting. A state it cannot read within the deadline SHALL be
-reported as unread with the reason. The check SHALL grant no trust and no approval, and SHALL name
-the step the person takes.
+reported as unread with the reason. It reads only consent the agents keep on disk. The check SHALL
+grant no trust and no approval, and SHALL name the step the person takes.
 
 #### Scenario: Codex has not trusted an entry
 
