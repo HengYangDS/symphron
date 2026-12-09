@@ -360,7 +360,7 @@ class Install(unittest.TestCase):
             self.assertEqual(main(["install", "--check"]), 0)
         text = out.getvalue()
         self.assertIn(f"records: {self.state}", text)
-        self.assertIn("Hermes gateway", text)
+        self.assertIn("whose environment selects the records folder", text)
 
 
 if __name__ == "__main__":
