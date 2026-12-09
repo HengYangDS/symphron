@@ -2,8 +2,9 @@
 # Run from the repository root: mise install --locked, then mise run bootstrap | check | fix.
 
 [tools]
-# The floor interpreter the suite and the proof run on, and the version that produced uv.lock.
-python = "3.12.16"
+# The one interpreter inside the declared range (`requires-python` in pyproject.toml) that the suite
+# and the proof run on, and the version that produced uv.lock.
+python = "3.14.10"
 uv = "0.13.13"
 # The scanner words pass through before they are stored; the suite and the proof run with only the
 # tools declared here on PATH, so the product's scanner has to be one of them.
@@ -22,7 +23,7 @@ run = "uv sync --locked"
 
 [tasks.check]
 description = "Verify the lock, run the suite and validate the specifications"
-run = "uv lock --check && PYTHONPATH=src python3.12 -m unittest discover -s tests && openspec validate --all --strict"
+run = "uv lock --check && PYTHONPATH=src python3.14 -m unittest discover -s tests && openspec validate --all --strict"
 
 [tasks.fix]
 description = "Regenerate the lockfiles from their manifests"

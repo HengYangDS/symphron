@@ -9,7 +9,7 @@ Each release and what it holds is listed in [CHANGELOG.md](CHANGELOG.md). The re
 ## Run the tests
 
 ```bash
-PYTHONPATH=src python3.12 -m unittest discover -s tests
+PYTHONPATH=src python3.14 -m unittest discover -s tests
 ```
 
 ## License
