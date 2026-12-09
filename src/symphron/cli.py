@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -103,7 +104,7 @@ def _install(argv: list[str]) -> int:
         elif operation == "uninstall":
             report = installer.uninstall(_home())
         elif operation == "check":
-            report = installer.check(Path.home(), _home())
+            report = installer.check(Path.home(), _home(), codex=shutil.which("codex"))
         else:
             report = installer.plan(Path.home(), _home(), reply_form=reply_form)
     except installer.InstallFault as fault:
@@ -137,8 +138,10 @@ def _install_lines(operation: str, report: dict) -> str:
         lines.append(f"runs: {', '.join(report.get('runs', []))}")
     else:
         for agent in report.get("agents", []):
+            trust = agent.get("trust", {})
             entries = ", ".join(
-                f"{event} {state}" for event, state in agent.get("entries", {}).items()
+                f"{event} {state}" + (f" ({trust[event]})" if event in trust else "")
+                for event, state in agent.get("entries", {}).items()
             )
             supported = (
                 "" if agent.get("supported", True) else "; hooks unsupported by this version"
@@ -148,6 +151,8 @@ def _install_lines(operation: str, report: dict) -> str:
                 f"{'; ' + entries if entries else ''}; reply form {agent.get('reply_form')}"
                 f"{supported}"
             )
+            if agent.get("trust_fix"):
+                lines.append(f"fix: {agent['trust_fix']}")
         found = report.get("command")
         lines.append(f"symphron: {found}" if found else f"fix: {report.get('fix')}")
         for run in report.get("runs", []):

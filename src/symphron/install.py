@@ -11,7 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
-from . import hermes_hooks
+from . import hermes_hooks, trust
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, sha256
 from .install_run import Run
@@ -402,20 +402,34 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
     }
 
 
-def check(home: Path, state: Path) -> dict:
-    """Report the state of each agent's delivery and block, the command, and any unreleased run."""
+def _trust(agent: str, home: Path, codex: str | None, entries: dict, text: str, path: Path) -> dict:
+    """Whether Codex and Hermes will run each present entry, and the step that lets them."""
+    present = [event for event, value in entries.items() if value == "present"]
+    if not present or agent not in trust.FIXES:
+        return {}
+    if agent == "codex":
+        states = trust.codex(home, codex, present, _command(agent))
+    else:
+        states = trust.hermes(home, text, path, present, _command(agent))
+    step = trust.fix(agent, states)
+    return {"trust": states, **({"trust_fix": step} if step else {})}
+
+
+def check(home: Path, state: Path, codex: str | None = None) -> dict:
+    """Report the state of each agent's delivery and block, whether Codex and Hermes will run the
+    entries (asking the `codex` executable given, if any), the command, and any unreleased run."""
     agents = []
     for agent, spec in ENTRIES.items():
         path = home / spec["file"]
         if not path.exists():
             agents.append({"name": agent, "present": False, "entries": {}, "reply_form": "absent"})
             continue
+        text = ""
         try:
             style = "—"
             if spec.get("kind") == "yaml":
-                entries = hermes_hooks.states(
-                    read_text(path), path, spec["events"], _command(agent)
-                )
+                text = read_text(path)
+                entries = hermes_hooks.states(text, path, spec["events"], _command(agent))
             else:
                 document = _read_json(path)
                 entries = _states(document, agent)
@@ -431,6 +445,7 @@ def check(home: Path, state: Path) -> dict:
                 "entries": entries,
                 "reply_form": "—",
                 "output_style": style,
+                **_trust(agent, home, codex, entries, text, path),
             }
         )
     for carrier, relative in BLOCKS.items():
