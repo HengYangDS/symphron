@@ -40,6 +40,19 @@ ENTRIES = {
 # own output style, which this command reports and does not write.
 BLOCKS = {"codex": ".codex/AGENTS.md", "hermes": ".hermes/SOUL.md"}
 
+# The agents whose hooks run in a process other than the shell that runs the check.
+HOOK_HOSTS = {"hermes": "gateway"}
+
+
+def _agent_entry(agent: str, **fields) -> dict:
+    """One agent's entry in the report, naming the process that runs its hooks where it is not the
+    shell that runs the check."""
+    host = HOOK_HOSTS.get(agent)
+    entry = {"name": agent, **fields}
+    if host:
+        entry["hook_host"] = host
+    return entry
+
 
 def _command(agent: str) -> str:
     return f"symphron hook {agent}"
@@ -422,7 +435,7 @@ def check(home: Path, state: Path, codex: str | None = None) -> dict:
     for agent, spec in ENTRIES.items():
         path = home / spec["file"]
         if not path.exists():
-            agents.append({"name": agent, "present": False, "entries": {}, "reply_form": "absent"})
+            agents.append(_agent_entry(agent, present=False, entries={}, reply_form="absent"))
             continue
         text = ""
         try:
@@ -439,14 +452,14 @@ def check(home: Path, state: Path, codex: str | None = None) -> dict:
             entries = {event: "unreadable" for event in spec["events"]}
             style = "—"
         agents.append(
-            {
-                "name": agent,
-                "present": True,
-                "entries": entries,
-                "reply_form": "—",
-                "output_style": style,
+            _agent_entry(
+                agent,
+                present=True,
+                entries=entries,
+                reply_form="—",
+                output_style=style,
                 **_trust(agent, home, codex, entries, text, path),
-            }
+            )
         )
     for carrier, relative in BLOCKS.items():
         path = home / relative
@@ -457,12 +470,7 @@ def check(home: Path, state: Path, codex: str | None = None) -> dict:
         named = next((a for a in agents if a["name"] == carrier), None)
         if named is None:
             agents.append(
-                {
-                    "name": carrier,
-                    "present": path.exists(),
-                    "entries": {},
-                    "reply_form": state_text,
-                }
+                _agent_entry(carrier, present=path.exists(), entries={}, reply_form=state_text)
             )
         else:
             named["reply_form"] = state_text
@@ -470,6 +478,7 @@ def check(home: Path, state: Path, codex: str | None = None) -> dict:
     runs = _runs(state)
     return {
         "agents": agents,
+        "records": str(state),
         "command": shutil.which("symphron"),
         "fix": "put `symphron` on PATH before the hooks can run",
         "runs": [{"name": run.name, "manifest": (run / "manifest.json").exists()} for run in runs],
