@@ -16,7 +16,7 @@ symphron install --uninstall
 ```
 
 `--check` reports each agent's entries, whether Codex and Hermes will run them, the `symphron`
-command the hooks call, the folder the records are read from, and any run that was not released.
+command the hooks call, the records folder the check read, and any run that was not released.
 
 Hermes runs its hooks in the Hermes gateway process, not in the shell that runs `symphron`, and
 the gateway's environment selects the records folder (`SYMPHRON_HOME`, or `~/.config/symphron`).
