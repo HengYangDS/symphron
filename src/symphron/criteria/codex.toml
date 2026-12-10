@@ -14,6 +14,7 @@ checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0"]
 user_text_kinds = ["user.text"] # text sent as the user's; reported again as a completed item when its turn completes
 unpaired_user_kinds = ["user.goal"] # the goal set for a thread, inside the client's wrapper; no completed item exists for it
 injected_kinds = [
+  "additional_content.automation_run",
   "additional_content.goal_objective",
   "agents_md.instructions",
   "environments.environment_context",

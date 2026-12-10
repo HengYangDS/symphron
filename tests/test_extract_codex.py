@@ -331,6 +331,26 @@ class ExtractCodex(CodexCase):
         self.assertEqual(result.left_out, {"injected content": 1})
         self.assertEqual(result.counts["other"], 1)
 
+    def test_prompt_of_a_scheduled_run_is_left_out_as_injected(self):
+        prompt = stated(
+            "<external_automation_run><task>Check the queue.</task></external_automation_run>",
+            "m-15",
+            "t-2",
+            kinds=("additional_content.automation_run",),
+        )
+        result = self.run_on(
+            [
+                meta(),
+                turn("automation_heartbeat_scheduled", "t-2"),
+                prompt,
+                turn("composer"),
+                said("Stop the weekly check.", "i-16"),
+            ]
+        )
+
+        self.assertEqual([m.text for m in result.messages], ["Stop the weekly check."])
+        self.assertEqual(result.left_out, {"injected content": 1})
+
     def test_content_kind_the_criteria_do_not_know_stops_the_run(self):
         self.stops(
             [
