@@ -1,3 +1,9 @@
+## Purpose
+
+One bounded read for every JSON text the product reads: one declared depth limit, enforced
+before the interpreter's parser runs, so that a record nested too deep is refused the same way
+on every supported interpreter.
+
 ## ADDED Requirements
 
 ### Requirement: Every JSON read is bounded at one depth limit
