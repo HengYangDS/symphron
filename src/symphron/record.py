@@ -21,6 +21,7 @@ from dataclasses import asdict
 from importlib import resources
 from pathlib import Path
 
+from symphron import reading
 from symphron.extract import Message
 
 GENESIS = ""
@@ -87,7 +88,7 @@ def _head_path(path: Path) -> Path:
 def _read_head(path: Path) -> tuple[int, str]:
     """The number of lines and the hash of the last line, as the last append left them."""
     try:
-        head = json.loads(_head_path(path).read_text(encoding="utf-8"))
+        head = reading.loads(_head_path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return 0, GENESIS
     except (UnicodeDecodeError, ValueError):
@@ -117,7 +118,7 @@ def _checked(path: Path, number: int, line: bytes, prev: str) -> tuple[str, dict
     """The hash of a line and its entry, if it is a ledger line that follows the line hashed
     `prev`."""
     try:
-        record = json.loads(line.decode("utf-8"))
+        record = reading.loads(line.decode("utf-8"))
         expected = (
             _line(record["prev"], record["entry"])
             if isinstance(record, dict)
@@ -399,7 +400,7 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
                 f"{rules['scanner']} exited {run.returncode}: {run.stderr.strip()[:200]}"
             )
         try:
-            findings = json.loads(run.stdout or "[]")
+            findings = reading.loads(run.stdout or "[]")
         except ValueError:
             raise RedactionUnavailable(
                 f"{rules['scanner']} wrote a report that is not JSON"

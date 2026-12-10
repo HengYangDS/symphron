@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from pathlib import Path
 
+from symphron import reading
 from symphron.extraction import (
     Extraction,
     UnknownFormat,
@@ -42,7 +42,7 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
     if not (stripped.startswith(opened) and stripped.endswith(closed)):
         raise UnknownFormat("a message holds the question-control wrapper in another form")
     try:
-        items = json.loads(stripped[len(opened) : -len(closed)])
+        items = reading.loads(stripped[len(opened) : -len(closed)])
     except ValueError as error:
         raise UnknownFormat(f"a question-control reply holds no JSON array ({error})") from error
     if not isinstance(items, list):
@@ -56,7 +56,7 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
                 f"a question-control reply holds an item that is not {rule['item_fields']}"
             )
         try:
-            call = json.loads(item["questionItemId"])
+            call = reading.loads(item["questionItemId"])
         except ValueError as error:
             raise UnknownFormat(
                 f"a question-control reply names a call that is no JSON array ({error})"

@@ -355,6 +355,16 @@ class Update(HookCase):
         context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("has not finished", context)
 
+    def test_a_status_nested_too_deep_reads_as_not_readable(self):
+        (self.ledgers / "status").mkdir(parents=True)
+        deep = "[" * 1000 + "0" + "]" * 1000
+        (self.ledgers / "status" / f"{SESSION}.json").write_text(
+            '{"state": "done", "updated_at": "2031-01-02T03:00:00Z", "deep": %s}' % deep
+        )
+        context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("cannot be read", context)
+        self.assertNotIn("Ledgers updated", context)
+
     def test_the_question_log_cannot_be_read(self):
         from unittest import mock
 

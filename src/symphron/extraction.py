@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import json
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
+
+from . import reading
 
 
 class UnknownFormat(Exception):
@@ -78,7 +79,7 @@ def _records(path: Path, result: Extraction):
             if not line.strip():
                 continue
             try:
-                record = json.loads(line.decode("utf-8"))
+                record = reading.loads(line.decode("utf-8"))
             except (ValueError, RecursionError):
                 record = None
             if isinstance(record, dict):

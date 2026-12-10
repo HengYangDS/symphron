@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 from importlib import resources
 from pathlib import Path
 
+from symphron import reading
 from symphron.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
 from symphron.questions import read_claude_code_questions, store_questions
 from symphron.record import Unfinished, store_words
@@ -242,7 +243,7 @@ def _update(record: dict, session: str, now: str, *, read) -> None:
 def _status_line(record: dict, session: str) -> str:
     path = _status_path(record, session)
     try:
-        status = json.loads(path.read_text(encoding="utf-8"))
+        status = reading.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return (
             "Ledgers not updated yet for this session: quotes are checked against the words "

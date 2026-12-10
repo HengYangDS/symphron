@@ -11,7 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
-from . import hermes_hooks, trust
+from . import hermes_hooks, reading, trust
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, sha256
 from .install_run import Run
@@ -60,7 +60,7 @@ def _command(agent: str) -> str:
 
 def _read_json(path: Path) -> dict:
     try:
-        value = json.loads(read_text(path))
+        value = reading.loads(read_text(path))
     except ValueError as error:
         raise InstallFault(f"{path} cannot be read as JSON ({error})") from None
     if not isinstance(value, dict):
@@ -341,7 +341,7 @@ def uninstall(state: Path) -> dict:
     for run in reversed(runs):
         manifest_path = run / "manifest.json"
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = reading.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             kept.append(run.name)
             files.append({"file": str(manifest_path), "status": f"interrupted: {error}"})

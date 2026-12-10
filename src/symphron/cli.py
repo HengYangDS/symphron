@@ -11,6 +11,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from symphron import reading
+
 
 def _home() -> Path:
     return Path(os.environ.get("SYMPHRON_HOME") or Path.home() / ".config" / "symphron")
@@ -29,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     which = argv[1]
     try:
-        payload = json.load(sys.stdin)
+        payload = reading.load(sys.stdin)
     except (ValueError, RecursionError):
         return 0
     try:

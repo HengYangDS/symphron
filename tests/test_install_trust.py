@@ -365,6 +365,18 @@ class Trust(unittest.TestCase):
                     {"unread: shell-hooks-allowlist.json cannot be read"},
                 )
 
+    def test_an_allowlist_past_the_depth_limit_is_unread(self):
+        approvals = [{"event": "pre_llm_call", "command": "symphron hook hermes"}]
+        document = '{"approvals": %s, "deep": %s}' % (
+            json.dumps(approvals),
+            "[" * 1000 + "0" + "]" * 1000,
+        )
+
+        self.write(ALLOWLIST, document.encode())
+
+        trust = self.agent(check(self.home, self.state), "hermes")["trust"]
+        self.assertEqual(set(trust.values()), {"unread: shell-hooks-allowlist.json cannot be read"})
+
     def auto_accept(self, lines):
         self.write(".hermes/config.yaml", f"{lines}\n{self.config}")
         return self.agent(check(self.home, self.state), "hermes")["trust"]
