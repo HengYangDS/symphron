@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- A guide and a worked case, in English and Chinese, under `docs/`: what Symphron solves, how to
+  install it from a release tag, write a record, confirm or correct a reading, measure the effect and
+  uninstall, and one invented instruction followed through a correction, a compaction and a switch
+  of agent. The README links them in place of its own install steps.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

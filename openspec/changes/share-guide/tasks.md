@@ -1,0 +1,14 @@
+## 1. The guide and the case
+
+- [x] 1.1 Add `docs/en/guide.md` and `docs/zh/guide.md`: the problem, before and after, install from a release tag, the record and its configuration, daily use with the restatement convention, measuring the effect, uninstall and teams; done when both exist with no version named and every relative link resolving. (2026-12-10: both written; no version named, every relative link resolves under `tests/test_guide.py`.)
+- [x] 1.2 Add `docs/en/case.md` and `docs/zh/case.md`: one invented instruction through a correction, a compaction and a switch of agent, with the projections at each step; done when the two languages hold the same files. (2026-12-10: both written; `docs/en` and `docs/zh` hold `case.md` and `guide.md`.)
+- [x] 1.3 Shorten the README's install section to links to the two guides; done when the README links both and holds no `symphron install` command. (2026-12-10: the section is now "Install and use" with four links.)
+- [x] 1.4 Add an `[Unreleased]` entry to `CHANGELOG.md` naming the guide and the case. (2026-12-10: one item under `Added`.)
+
+## 2. Keep them derived
+
+- [x] 2.1 Add `tests/test_guide.py`: the same files in each language, the README's links, no version in a guide, relative links resolving, and every projection line of each case equal to what `project` prints for that case at that step; done when it passes and fails on a case with one projection line changed. (2026-12-10: six tests pass; `test_a_changed_projection_line_is_named` edits one projection line of the English case and the check names it.)
+
+## 3. Close
+
+- [ ] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is archived into `openspec/specs/`.

@@ -6,22 +6,12 @@ Symphron keeps a person's instructions in force across their coding agents. It s
 
 Each release and what it holds is listed in [CHANGELOG.md](CHANGELOG.md). The repository is published at <https://github.com/HengYangDS/symphron> and, in its organization, at `dig/misc/tools/agent-collaboration/symphron` on GitLab.
 
-## Install
+## Install and use
 
-```bash
-symphron install            # show what would be written, and write nothing
-symphron install --apply    # write each agent's entries and one record
-symphron install --check    # report the state, and change nothing
-symphron install --uninstall
-```
-
-`--check` reports each agent's entries, whether Codex and Hermes will run them, the `symphron`
-command the hooks call, the records folder the check read, and any run that was not released.
-
-Hermes runs its hooks in the Hermes gateway process, not in the shell that runs `symphron`, and
-the gateway's environment selects the records folder (`SYMPHRON_HOME`, or `~/.config/symphron`).
-Set that variable where the gateway starts: set in a shell, it moves what the CLI reads and not
-what the hooks read. `--check` prints the folder it read.
+The guide covers what Symphron solves, installing it from a release tag, writing a record, daily
+use, measuring the effect and uninstalling: [English](docs/en/guide.md), [中文](docs/zh/guide.md).
+A worked case follows one instruction through a correction, a compaction and a switch of agent:
+[English](docs/en/case.md), [中文](docs/zh/case.md).
 
 ## Run the tests
 
