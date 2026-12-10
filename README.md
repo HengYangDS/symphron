@@ -4,7 +4,7 @@ Symphron is the Greek σύμφρων, of one mind: what a person and their agent
 
 Symphron keeps a person's instructions in force across their coding agents. It stores the person's words verbatim with where they came from, lets an agent write its reading of them as a marked reading, records whether the person confirmed that reading, and puts the agreed record in front of Claude Code, Codex and Hermes through each agent's own hooks.
 
-Each release and what it holds is listed in [CHANGELOG.md](CHANGELOG.md). The repository is published at <https://github.com/HengYangDS/symphron> and, in its organization, at `dig/misc/tools/agent-collaboration/symphron` on GitLab.
+Each release and what it holds is listed in [CHANGELOG.md](CHANGELOG.md). The repository is published at <https://github.com/HengYangDS/symphron>.
 
 ## Install and use
 
