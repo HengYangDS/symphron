@@ -1,13 +1,15 @@
 ## Why
 
 When a Codex automation runs, the client starts the turn itself and hands the model the saved
-task as a user-role message whose only stated content kind is `additional_content.automation_run`.
-The criteria for Codex do not list that kind, so the extraction stops on any session that has
-had a scheduled run, and the turn-end update records the session as failed. Codex's source names
-this context as the untrusted source that supplies the prompt when a turn starts from context
-alone, and the turn that carries it is declared with the trigger `automation_heartbeat_scheduled`.
-It is the scheduler's prompt, not something the person said in that turn, which is how the
-extraction already treats a scheduled prompt in Claude Code.
+task as a message whose only stated content kind is `additional_content.automation_run`. In a
+local log, that message has the user's role, so the criteria for Codex, which do not list the
+kind, stop the extraction on any session that has had a scheduled run, and the turn-end update
+records the session as failed. Codex's source names `automation_run` as the untrusted source that
+supplies the prompt when a turn starts from context alone; in the same log, the turn that carries
+it is declared with the trigger `automation_heartbeat_scheduled`. It is the scheduler's prompt,
+not something the person said in that turn, and the extraction's contract already leaves a
+scheduled prompt out where a record states one, as Claude Code's records do (requirement
+"Messages are sorted by evidence of origin", scenario "A generated record").
 
 ## What Changes
 

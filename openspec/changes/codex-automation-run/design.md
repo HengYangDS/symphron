@@ -1,11 +1,13 @@
 ## Context
 
 Codex states a content kind for every item it hands the model. Context that a client attaches to a
-turn is stated as `additional_content.<key>`, one kind per key the client sends. Codex's app server
-registers `automation_run` as the untrusted source that supplies the prompt when a turn starts from
-context alone, and a turn started by an automation is declared with the trigger
-`automation_heartbeat_scheduled`. A local log written on 2026-12-06 holds two such messages, each
-stating only `additional_content.automation_run`; each wraps the saved task of the automation.
+turn is stated as `additional_content.<key>`, one kind per key the client sends (Codex 0.175.0, test
+`context_annotations.rs`, where an application key arrives with the developer's role). Codex's app
+server registers `automation_run` as the untrusted source that supplies the prompt when a turn starts
+from context alone (`extensions.rs`, `registry.rs` on Codex's main branch). What follows was observed,
+not read in the source: a local log written on 2026-12-06 holds two messages that state only
+`additional_content.automation_run`, each with the user's role and each wrapping the saved task of
+an automation, and each in a turn declared with the trigger `automation_heartbeat_scheduled`.
 
 ## Goals / Non-Goals
 
@@ -26,8 +28,9 @@ stating only `additional_content.automation_run`; each wraps the saved task of t
   person's own words pass silently as injected; an explicit list stops on it instead. The cost is
   one entry per new key, which the stop makes visible.
 - **Left out as injected, not returned as another class.** The prompt repeats a task saved when the
-  automation was set up; it is not what the person said in that turn. Claude Code's scheduled
-  prompts are already left out the same way.
+  automation was set up; it is not what the person said in that turn. The extraction's contract
+  already leaves a scheduled prompt out where a record states one, as Claude Code's records do
+  (requirement "Messages are sorted by evidence of origin", scenario "A generated record").
 
 ## Risks / Trade-offs
 
