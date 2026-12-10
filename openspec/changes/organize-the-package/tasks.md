@@ -12,7 +12,7 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Run the suite on the pinned interpreter, `openspec validate --all --strict`, the static gate and `ethos lane format --check`; done when all pass.
+- [x] 3.1 Run the suite on the pinned interpreter, `openspec validate --all --strict`, the static gate and `ethos lane format --check`; done when all pass. Done 2026-12-10 on `dd936d4`: 476 tests pass in 18.6 s on 3.14.10, ruff `E,F,B,I,UP` clean, `openspec validate` 8 of 8, `lane format --check` passed.
 - [x] 3.2 Read the documents that name module paths (`AGENTS.md`, `docs/en/guide.md`, `docs/zh/guide.md`, `README.md`) and correct any that the move made wrong; done when a search for the old paths finds only archived Changes. Done 2026-12-10: the search finds this Change's own design and the archived `2026-12-08-install-command`, whose `symphron.install` the move kept valid.
 
 ## 4. Review and close
