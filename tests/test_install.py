@@ -501,6 +501,20 @@ class Install(unittest.TestCase):
         self.assertIn("no record is in force", text)
         self.assertIn("whose environment selects the records folder", text)
 
+    def test_the_check_prints_a_configuration_fault_instead_of_failing(self):
+        apply(self.home, self.state)
+        (self.state / "config.toml").write_text("not: [valid toml\n", encoding="utf-8")
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
+            mock.patch("symphron.cli.Path.home", return_value=self.home),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(main(["install", "--check"]), 0)
+        text = out.getvalue()
+        self.assertIn("is not valid TOML", text)
+        self.assertNotIn("Traceback", text)
+
 
 if __name__ == "__main__":
     unittest.main()
