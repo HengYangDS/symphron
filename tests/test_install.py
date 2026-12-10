@@ -449,6 +449,15 @@ class Install(unittest.TestCase):
         claude = next(a for a in report["agents"] if a["name"] == "claude-code")
         self.assertEqual(claude["reply_form_check"]["state"], "matching")
 
+    def test_an_output_style_that_cannot_be_read_is_not_verified(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        style = Path(self.folder.name) / "style.md"
+        style.write_bytes(b"\xff\xfe")
+        report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["reply_form_check"]["state"], "not verified")
+        self.assertIn(str(style), claude["reply_form_check"]["file"])
+
     def test_the_check_reports_a_named_output_style_that_differs(self):
         apply(self.home, self.state, reply_form=self.reply())
         style = Path(self.folder.name) / "style.md"

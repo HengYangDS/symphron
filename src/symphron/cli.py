@@ -151,7 +151,16 @@ def _status_lines(found: list[dict]) -> str:
             )
         counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
         lines.append(f"  items: {record['total']} ({counts or 'none'})")
-        lines.append(f"  ledger update: {record['update']}; last delivery: {record['delivery']}")
+        size = record.get("delivery_chars")
+        delivered = record["delivery"] + (f", {size} characters" if isinstance(size, int) else "")
+        carriers = record["carriers"] or "none"
+        lines.append(f"  ledger update: {record['update']}; last delivery: {delivered}")
+        lines.append(f"  carriers: {carriers}")
+        if record["expiry"] == "expired":
+            lines.append(
+                f"  expired: to extend it, run `symphron record init` again with "
+                f"`--body {record['body']} --until <YYYY-MM-DD>` and the same scope"
+            )
     return "\n".join(lines) + "\n"
 
 

@@ -29,16 +29,12 @@ from ..extraction import (
     store_questions,
 )
 from ..record import Unfinished, project, store_words
+from ..record.config import ConfigFault, outside, records, serving
 
 PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted"}
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
 PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-class ConfigFault(Exception):
-    """The person's configuration cannot be used as it is."""
 
 
 @functools.cache
@@ -54,159 +50,6 @@ def _update_limit() -> float:
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _absolute(value, name: str, field: str) -> Path:
-    if not (isinstance(value, str) and value):
-        raise ConfigFault(f"record {name!r} needs `{field}`, a path")
-    path = Path(value).expanduser()
-    if not path.is_absolute():
-        raise ConfigFault(
-            f"record {name!r} has a `{field}` that is not an absolute path: {value!r}"
-        )
-    return path
-
-
-def _end_date(value, name: str) -> date:
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
-    if isinstance(value, str) and DAY.fullmatch(value):
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            pass
-    raise ConfigFault(
-        f"record {name!r} needs `until`, an end date written YYYY-MM-DD (found {value!r})"
-    )
-
-
-def _records(home: Path, today: date) -> list[dict] | None:
-    """The records of the person's configuration, checked; None when there is no configuration."""
-    path = home / "config.toml"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    except (OSError, UnicodeDecodeError) as error:
-        raise ConfigFault(f"it cannot be read ({error})") from None
-    try:
-        tables = tomllib.loads(text).get("record", [])
-    except tomllib.TOMLDecodeError as error:
-        raise ConfigFault(f"it is not valid TOML ({error})") from None
-    if not (isinstance(tables, list) and all(isinstance(t, dict) for t in tables)):
-        raise ConfigFault("`record` must be a list of [[record]] tables")
-    records, served, ledgers_of, scopes_of = [], {}, {}, []
-    for table in tables:
-        name = table.get("name")
-        if not (isinstance(name, str) and PLAIN_NAME.fullmatch(name)):
-            raise ConfigFault(
-                "a record needs `name`, a plain name of letters, digits, '.', '_' or '-' "
-                f"(found {name!r})"
-            )
-        if any(r["name"] == name for r in records):
-            raise ConfigFault(f"two records are named {name!r}")
-        sessions = table.get("sessions")
-        if sessions is not None and not (
-            isinstance(sessions, list)
-            and all(isinstance(s, str) and PLAIN_NAME.fullmatch(s) for s in sessions)
-        ):
-            raise ConfigFault(
-                f"record {name!r} has a `sessions` that is not a list of session ids "
-                f"(found {sessions!r})"
-            )
-        scope = table.get("scope")
-        if scope is not None and not (
-            isinstance(scope, list) and scope and all(isinstance(s, str) and s for s in scope)
-        ):
-            raise ConfigFault(
-                f"record {name!r} has a `scope` that is not a list of directories (found {scope!r})"
-            )
-        if not scope and not sessions:
-            raise ConfigFault(
-                f"record {name!r} needs `scope`, one or more absolute directories a session works "
-                "in, or `sessions`, the ids it serves"
-            )
-        budget = table.get("budget")
-        if budget is not None and not (
-            isinstance(budget, int) and not isinstance(budget, bool) and budget > 0
-        ):
-            raise ConfigFault(
-                f"record {name!r} has a `budget` that is not a positive number of characters"
-            )
-        record = {
-            "name": name,
-            "body": _absolute(table.get("body"), name, "body"),
-            "scope": [_absolute(root, name, "scope") for root in scope or ()],
-            "sessions": sessions or [],
-            "budget": budget,
-            "until": _end_date(table.get("until"), name),
-            "ledgers": _absolute(table["ledgers"], name, "ledgers")
-            if "ledgers" in table
-            else home.absolute() / "records" / name,
-        }
-        shared = ledgers_of.setdefault(os.path.normpath(record["ledgers"]), name)
-        if shared != name:
-            raise ConfigFault(
-                f"records {shared!r} and {name!r} share the ledgers {record['ledgers']}"
-            )
-        for root in record["scope"]:
-            for other, held in scopes_of:
-                for inner, outer in ((root, held), (held, root)):
-                    if inner == outer or outer in inner.parents:
-                        raise ConfigFault(
-                            f"records {other!r} and {name!r} overlap: the scope {inner} lies "
-                            f"inside {outer}"
-                        )
-            scopes_of.append((name, root))
-        if record["until"] >= today:
-            for session in record["sessions"]:
-                if served.setdefault(session, name) != name:
-                    raise ConfigFault(
-                        f"session {session} is listed by records {served[session]!r} and "
-                        f"{name!r}, both in force"
-                    )
-        records.append(record)
-    return records
-
-
-def _serving(records: list[dict] | None, session: str, cwd, day: date) -> dict | None:
-    """The record that serves this session: one whose scope holds the working directory, or one
-    that names the session while declaring no scope; narrowed by `sessions` when a record names
-    them."""
-    folder = Path(cwd).expanduser() if isinstance(cwd, str) and cwd else None
-    if folder is not None:
-        folder = Path(os.path.abspath(folder))
-    for record in records or []:
-        if record["until"] < day:
-            continue
-        if record["sessions"] and session not in record["sessions"]:
-            continue
-        if not record["scope"]:
-            if session in record["sessions"]:
-                return record
-            continue
-        if folder is not None and any(
-            folder == root or root in folder.parents for root in record["scope"]
-        ):
-            return record
-    return None
-
-
-def _outside(records: list[dict] | None, payload: dict, event: str) -> str | None:
-    """One line for a session started where no record reaches, when the records use scopes; a
-    configuration that serves by session ids only says nothing, as it did before scopes."""
-    if event != "SessionStart" or not records:
-        return None
-    if not any(record["scope"] for record in records):
-        return None
-    cwd = payload.get("cwd")
-    if not (isinstance(cwd, str) and cwd):
-        return None
-    folder = Path(os.path.abspath(Path(cwd).expanduser()))
-    return (
-        f"symphron: no record covers {folder}; `symphron install --check` lists the records and "
-        "the directories each is in force in."
-    )
 
 
 def _status_path(record: dict, session: str) -> Path:
@@ -418,7 +261,7 @@ def handle(
     )
     day = date.fromisoformat(today) if today else date.today()
     try:
-        records = _records(home, day)
+        declared = records(home, day)
     except ConfigFault as fault:
         return (
             {
@@ -430,9 +273,9 @@ def handle(
             if projects
             else None
         )
-    record = _serving(records, session, payload.get("cwd"), day)
+    record = serving(declared, session, payload.get("cwd"), day)
     if record is None:
-        line = _outside(records, payload, event)
+        line = outside(declared, payload.get("cwd")) if event == "SessionStart" else None
         return {"systemMessage": line} if line else None
     now = now or _now()
     if event == "Stop":
@@ -474,7 +317,7 @@ def handle_hermes(
     projects = event == HERMES_PROJECTS
     day = date.fromisoformat(today) if today else date.today()
     try:
-        records = _records(home, day)
+        declared = records(home, day)
     except ConfigFault as fault:
         return (
             {
@@ -486,10 +329,14 @@ def handle_hermes(
             if projects
             else None
         )
-    record = _serving(records, session, payload.get("cwd"), day)
+    record = serving(declared, session, payload.get("cwd"), day)
     if record is None:
-        line = _outside(records, payload, event)
-        return {"systemMessage": line} if line else None
+        # Hermes has no session-start event: its first `pre_llm_call` is the session's start, and
+        # `extra.is_first_turn` is how the client states that this is it.
+        extra = payload.get("extra")
+        first = isinstance(extra, dict) and extra.get("is_first_turn") is True
+        line = outside(declared, payload.get("cwd")) if projects and first else None
+        return {"context": line} if line else None
     now = now or _now()
     if event == HERMES_UPDATES:
         _update(
@@ -523,7 +370,7 @@ def handle_codex(
     projects = event == CODEX_PROJECTS or (event == CODEX_START and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
     try:
-        records = _records(home, day)
+        declared = records(home, day)
     except ConfigFault as fault:
         return (
             {
@@ -535,9 +382,9 @@ def handle_codex(
             if projects
             else None
         )
-    record = _serving(records, session, payload.get("cwd"), day)
+    record = serving(declared, session, payload.get("cwd"), day)
     if record is None:
-        line = _outside(records, payload, event)
+        line = outside(declared, payload.get("cwd")) if event == CODEX_START else None
         return {"systemMessage": line} if line else None
     now = now or _now()
     if event == CODEX_UPDATES:
