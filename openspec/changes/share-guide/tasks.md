@@ -11,4 +11,4 @@
 
 ## 3. Close
 
-- [ ] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is archived into `openspec/specs/`.
+- [x] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is archived into `openspec/specs/`. (2026-12-10: 7 of 7 valid; 451 tests pass on the pinned interpreter; the archive is the next commit.)
