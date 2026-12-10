@@ -1,3 +1,11 @@
+---
+subject: docs:zh:case
+role: tutorial
+state: canonical
+relations:
+  part_of: docs:zh
+---
+
 # 一个完整案例：一条要求，从说出口到被照做
 
 阿宁维护一个小型订单服务，平时用 Claude Code 和 Codex。下文的人、服务和每一句话都是虚构的。文中的投影，是 Symphron 照这个案例的记录和账本实际输出的内容，只把记录的路径缩短了。投影的标签和说明句是英文，这是 Symphron 输出的原样。

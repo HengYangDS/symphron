@@ -1,3 +1,11 @@
+---
+subject: docs:zh:guide
+role: how-to
+state: canonical
+relations:
+  part_of: docs:zh
+---
+
 # 让你的要求在各家编程 Agent 里一直作数
 
 Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话再长、上下文被压缩之后、换了一家 Agent，都一样。它原样保存你的话，让 Agent 写下自己怎么理解，并记下你是否认可这个理解。支持 Claude Code、Codex 和 Hermes。
