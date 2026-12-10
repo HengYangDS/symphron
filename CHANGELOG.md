@@ -27,9 +27,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   install it from a release tag, write a record, confirm or correct a reading, measure the effect and
   uninstall, and one invented instruction followed through a correction, a compaction and a switch
   of agent. The README links them in place of its own install steps.
+- `record status` names the last delivery's size and the sessions whose ledgers carry the record,
+  and an expired record names the one command that extends it.
 
 ### Changed
 
+- One module, `record/config.py`, reads `config.toml` and answers which record serves a session and
+  whether a directory lies in one's scope; the three hooks, `record status` and `install --check`
+  all call it. A directory reached through a symbolic link is the directory it points at, and a
+  record past its end date still holds the scope it declared, so a session started there is not
+  told that no record covers it. Hermes receives the line for a directory no record covers at its
+  first `pre_llm_call`, where the client says so, since it has no session-start hook.
+- `install --check` reports a reply-form or output-style file it cannot read as not verified rather
+  than failing the check.
 - `README.md` names the public repository only: the sentence giving the organization's GitLab
   location is gone, since a public reader cannot open it and the publication declaration already
   names that peer.
