@@ -15,6 +15,8 @@ repository can be installed but not adopted by someone who has not watched it be
   instruction through a correction, a compaction and a switch to another agent, with the
   projections Symphron prints at each step.
 - Shorten the README's install section to links to the two guides, so the steps are written once.
+- Give `docs/` and each language folder an index page, and each document the metadata the
+  repository's documentation registry reads (subject, role, state, relations).
 - Add a test that keeps the guides and cases derived from the product: the same files in each
   language, the README linking both guides, no version named in a guide, every relative link
   resolving, and every projection line in a case equal to what Symphron computes for that case.

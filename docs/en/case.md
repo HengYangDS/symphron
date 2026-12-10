@@ -1,3 +1,11 @@
+---
+subject: docs:en:case
+role: tutorial
+state: canonical
+relations:
+  part_of: docs:en
+---
+
 # A worked case: one instruction, from the words to the work
 
 Ning maintains a small order service and works with Claude Code and Codex. The person, the service and every word below are invented. The projections are what Symphron printed for this case's record and ledgers, with the record's path shortened.

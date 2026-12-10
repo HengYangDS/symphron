@@ -4,6 +4,7 @@
 - [x] 1.2 Add `docs/en/case.md` and `docs/zh/case.md`: one invented instruction through a correction, a compaction and a switch of agent, with the projections at each step; done when the two languages hold the same files. (2026-12-10: both written; `docs/en` and `docs/zh` hold `case.md` and `guide.md`.)
 - [x] 1.3 Shorten the README's install section to links to the two guides; done when the README links both and holds no `symphron install` command. (2026-12-10: the section is now "Install and use" with four links.)
 - [x] 1.4 Add an `[Unreleased]` entry to `CHANGELOG.md` naming the guide and the case. (2026-12-10: one item under `Added`.)
+- [ ] 1.5 Add `docs/README.md`, `docs/en/README.md` and `docs/zh/README.md` as index pages linking what their folder holds, and give every document under `docs/` its registry metadata; done when the `docs-registry` gate passes.
 
 ## 2. Keep them derived
 
@@ -11,4 +12,4 @@
 
 ## 3. Close
 
-- [x] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is archived into `openspec/specs/`. (2026-12-10: 7 of 7 valid; 451 tests pass on the pinned interpreter; the archive is the next commit.)
+- [ ] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is archived into `openspec/specs/`.

@@ -1,3 +1,11 @@
+---
+subject: docs:en:guide
+role: how-to
+state: canonical
+relations:
+  part_of: docs:en
+---
+
 # Keep your instructions in force across coding agents
 
 Symphron keeps what you told your coding agents in front of them: through long sessions, after compaction, and when you move to another agent. It stores your words verbatim, lets an agent write down how it reads them, and records whether you confirmed that reading. It works with Claude Code, Codex and Hermes.
