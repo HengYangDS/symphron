@@ -22,12 +22,18 @@ END = "<!-- symphron:reply-form:end -->"
 TIMEOUT = 15
 
 # The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
+# Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
+# or `fork`, and match a matcher against it; the hook projects on the sources where an earlier
+# projection is already in the conversation, and answers every source when no record covers the
+# directory, so `startup` is listed though it receives no projection. `clear` is left out: a
+# cleared session holds no earlier projection, and its first prompt receives one.
+START_SOURCES = "startup|resume|compact|fork"
 ENTRIES = {
     "claude-code": {
         "file": ".claude/settings.json",
         "events": {
             "UserPromptSubmit": None,
-            "SessionStart": "resume|compact",
+            "SessionStart": START_SOURCES,
             "Stop": None,
         },
     },
@@ -35,7 +41,7 @@ ENTRIES = {
         "file": ".codex/hooks.json",
         "events": {
             "UserPromptSubmit": None,
-            "SessionStart": "resume|compact",
+            "SessionStart": START_SOURCES,
             "Stop": None,
         },
     },
@@ -101,13 +107,37 @@ def _commands(groups: object) -> list[str]:
     return commands
 
 
+def _held_as_declared(groups: list, agent: str, event: str) -> bool:
+    """Whether a group at this event holds the agent's command under the matcher `ENTRIES` declares
+    now: no matcher when none is declared (a matcher would narrow it), and otherwise exactly the
+    declared one. A group under another matcher is an entry the client runs at a different set of
+    occurrences than the product states, so it is reported, not counted as present."""
+    wanted = ENTRIES[agent]["events"][event]
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            continue
+        if not any(
+            isinstance(entry, dict) and entry.get("command") == _command(agent)
+            for entry in group["hooks"]
+        ):
+            continue
+        if group.get("matcher") == wanted:
+            return True
+    return False
+
+
 def _states(document: dict, agent: str) -> dict:
     events = document.get("hooks")
     events = events if isinstance(events, dict) else {}
     report = {}
     for event in ENTRIES[agent]["events"]:
         groups = events.get(event, [])
-        report[event] = "present" if _command(agent) in _commands(groups) else "missing"
+        if _held_as_declared(groups, agent, event):
+            report[event] = "present"
+        elif _command(agent) in _commands(groups):
+            report[event] = "stale"
+        else:
+            report[event] = "missing"
     return report
 
 
@@ -130,6 +160,10 @@ def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
     hooks = _events(document)
     for event in events:
         matcher = ENTRIES[agent]["events"][event]
+        # An entry of this agent under another matcher would run beside the one written now and
+        # deliver twice wherever both match; the declared entry replaces it at this event.
+        hooks = _events(_without_entries(document, agent, [event]))
+        hooks[event] = [group for group in hooks.get(event, []) if group.get("hooks")]
         entry = {"type": "command", "command": _command(agent), "timeout": TIMEOUT}
         group: dict = {"hooks": [entry]}
         if matcher:
@@ -309,7 +343,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                     results.append({"name": agent, "file": str(path), "status": "written"})
                     continue
                 document = _read_json(path)
-                added = [e for e, s in _states(document, agent).items() if s == "missing"]
+                added = [e for e, s in _states(document, agent).items() if s != "present"]
                 if not added:
                     results.append({"name": agent, "file": str(path), "status": "present"})
                     continue

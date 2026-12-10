@@ -78,8 +78,8 @@ class CodexHook(unittest.TestCase):
         self.assertTrue(log[0]["ok"])
         self.assertEqual(log[0]["session"], SESSION)
 
-    def test_a_resumed_or_compacted_session_start_receives_the_projection(self):
-        for source in ("resume", "compact"):
+    def test_a_resumed_compacted_or_forked_session_start_receives_the_projection(self):
+        for source in ("resume", "compact", "fork"):
             with self.subTest(source=source):
                 output = handle_codex(self.payload("SessionStart", source=source), self.home)
                 self.assertIn("Keep the public API unchanged.", self.context(output))

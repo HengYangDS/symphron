@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 
 from .config import NAME, ConfigFault, _day, overlap, path_of, real, records
+from .config import extend as config_extend
 from .view import BodyFault, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
@@ -22,22 +23,6 @@ RecordFault = ConfigFault
 
 def _digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
-
-
-def _last(path: Path, key: str) -> str | None:
-    """The `key` of the last readable line of an append-only ledger, or None when it is absent."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError, OSError, UnicodeDecodeError:
-        return None
-    for line in reversed(lines):
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(entry, dict) and isinstance(entry.get(key), str):
-            return entry[key]
-    return None
 
 
 def _declared(record: dict) -> str | None:
@@ -105,16 +90,24 @@ def _report(record: dict, today: dt.date) -> dict:
 
 
 def _carriers(record: dict) -> str:
-    """The agents whose sessions the ledgers hold, from the status files the hook writes: the
-    record reaches an agent through its own hook, and a session's status is that hook's mark."""
-    folder = record["ledgers"] / "status"
+    """The agents whose carriers hold the record's projection, from the deliveries the hooks log:
+    a prompt delivery writes no status file, so the delivery itself is what says which agent
+    received it. Deliveries logged before the agent was recorded name none and are skipped."""
+    path = record["ledgers"] / "deliveries.jsonl"
     try:
-        sessions = sorted(path.stem for path in folder.glob("*.json"))
-    except OSError:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
         return ""
-    if not sessions:
-        return ""
-    return f"{len(sessions)} session(s): " + ", ".join(sessions)
+    agents = set()
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        agent = entry.get("agent") if isinstance(entry, dict) else None
+        if isinstance(agent, str) and agent:
+            agents.add(agent)
+    return ", ".join(sorted(agents))
 
 
 def _delivery(record: dict) -> dict:
@@ -162,6 +155,19 @@ def _update_state(record: dict) -> str:
 def states(home: Path) -> list[dict]:
     """Every record with its state, as `record status` prints it."""
     return [_report(record, dt.date.today()) for record in records(home, dt.date.today())]
+
+
+def extend(home: Path, *, name: str | None, until: str | None) -> dict:
+    """Give a declared record a later end date, then report it as `status` does. The command is
+    what an expired record's own line names, so it takes the record by name and nothing else."""
+    if not name:
+        raise RecordFault("`record extend` needs `--name`, the record to extend")
+    if until is None:
+        raise RecordFault("`record extend` needs `--until`, the new end date written YYYY-MM-DD")
+    today = dt.date.today()
+    config_extend(home, name, until, today)
+    found = next(record for record in records(home, today) if record["name"] == name)
+    return _report(found, today)
 
 
 def _quoted(value: str) -> str:

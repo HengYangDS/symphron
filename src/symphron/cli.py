@@ -76,15 +76,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _record(argv: list[str]) -> int:
-    """`init` adopts a body and declares where the record is in force; `status` reports every
-    record, its body's hashes and its items."""
-    from symphron.record import BodyFault, RecordFault, declare, states
+    """`init` adopts a body and declares where the record is in force; `extend` gives a declared
+    record a later end date; `status` reports every record, its body's hashes and its items."""
+    from symphron.record import BodyFault, RecordFault, declare, extend, states
 
     usage = (
         "usage: symphron record init --body PATH --scope DIR [--scope DIR] [--name NAME] "
-        "[--until YYYY-MM-DD]\n       symphron record status"
+        "[--until YYYY-MM-DD]\n       symphron record extend --name NAME --until YYYY-MM-DD\n"
+        "       symphron record status"
     )
-    if not argv or argv[0] not in ("init", "status"):
+    if not argv or argv[0] not in ("init", "extend", "status"):
         print(usage, file=sys.stderr)
         return 2
     if argv[0] == "status":
@@ -114,6 +115,17 @@ def _record(argv: list[str]) -> int:
             print(usage, file=sys.stderr)
             return 2
         index += 1
+    if argv[0] == "extend":
+        if "scope" in fields and fields["scope"]:
+            print(usage, file=sys.stderr)
+            return 2
+        try:
+            record = extend(_home(), name=fields.get("name"), until=fields.get("until"))
+        except (RecordFault, BodyFault) as fault:
+            print(f"symphron record: {fault}", file=sys.stderr)
+            return 1
+        _write(_status_lines([record]))
+        return 0
     try:
         record = declare(
             _home(),
@@ -158,8 +170,8 @@ def _status_lines(found: list[dict]) -> str:
         lines.append(f"  carriers: {carriers}")
         if record["expiry"] == "expired":
             lines.append(
-                f"  expired: to extend it, run `symphron record init` again with "
-                f"`--body {record['body']} --until <YYYY-MM-DD>` and the same scope"
+                f"  expired: to give it a later end date, run "
+                f"`symphron record extend --name {record['name']} --until <YYYY-MM-DD>`"
             )
     return "\n".join(lines) + "\n"
 

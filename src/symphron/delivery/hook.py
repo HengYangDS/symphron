@@ -11,7 +11,6 @@ from __future__ import annotations
 import functools
 import json
 import os
-import re
 import time
 import tomllib
 from datetime import UTC, date, datetime
@@ -29,12 +28,15 @@ from ..extraction import (
     store_questions,
 )
 from ..record import Unfinished, project, store_words
-from ..record.config import ConfigFault, outside, records, serving
+from ..record.config import NAME, ConfigFault, outside, records, serving
 
-PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted"}
+# The session-start sources that follow words already in the conversation, so the projection is
+# sent with a line saying earlier projections are replaced. A `startup` session holds none, and its
+# first prompt receives the projection; either kind of start outside every scope gets the one line
+# naming the directory.
+PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted", "fork": "forked"}
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
-PLAIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 @functools.cache
@@ -181,9 +183,10 @@ def _status_line(record: dict, session: str) -> str:
     )
 
 
-def _context(record: dict, event: str, source: str | None, session: str, now: str):
+def _context(record: dict, agent: str, event: str, source: str | None, session: str, now: str):
     """The projection's context for one delivery, and the projection (None when it failed); the
-    delivery is logged as it is made."""
+    delivery is logged as it is made, under the agent that reads it, so the record's own state can
+    name the agents it reaches."""
     ledgers, body = record["ledgers"], record["body"]
     projection = None
     try:
@@ -211,6 +214,7 @@ def _context(record: dict, event: str, source: str | None, session: str, now: st
     entry = {
         "at": now,
         "event": event,
+        "agent": agent,
         "source": source,
         "session": session,
         "chars": len(context),
@@ -233,9 +237,11 @@ def _context(record: dict, event: str, source: str | None, session: str, now: st
     return context, projection
 
 
-def _deliver(record: dict, event: str, source: str | None, session: str, now: str) -> dict:
+def _deliver(
+    record: dict, agent: str, event: str, source: str | None, session: str, now: str
+) -> dict:
     """The Claude Code hook output for one delivery."""
-    context, projection = _context(record, event, source, session, now)
+    context, projection = _context(record, agent, event, source, session, now)
     output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
     if projection and (projection.shortened or projection.cut or projection.exceeded):
         output["systemMessage"] = (
@@ -246,6 +252,17 @@ def _deliver(record: dict, event: str, source: str | None, session: str, now: st
     return output
 
 
+def _served(home: Path, session: str, cwd, day: date) -> tuple[list[dict], dict | None, str | None]:
+    """The records in force, the one that serves this session, and the fault that stops either
+    from being known: the file cannot be read, a record is declared badly, or two records serve
+    this one session. The hook never raises for any of them, and it never guesses."""
+    try:
+        declared = records(home, day)
+        return declared, serving(declared, session, cwd, day), None
+    except ConfigFault as fault:
+        return [], None, str(fault)
+
+
 def handle(
     payload: dict, home: Path, *, today: str | None = None, now: str | None = None
 ) -> dict | None:
@@ -253,16 +270,15 @@ def handle(
     if not isinstance(payload, dict):
         return None
     event, session = payload.get("hook_event_name"), payload.get("session_id")
-    if not (isinstance(event, str) and isinstance(session, str) and PLAIN_NAME.fullmatch(session)):
+    if not (isinstance(event, str) and isinstance(session, str) and NAME.fullmatch(session)):
         return None
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
     projects = event == "UserPromptSubmit" or (
         event == "SessionStart" and source in PROJECTED_STARTS
     )
     day = date.fromisoformat(today) if today else date.today()
-    try:
-        declared = records(home, day)
-    except ConfigFault as fault:
+    declared, record, fault = _served(home, session, payload.get("cwd"), day)
+    if fault is not None:
         return (
             {
                 "systemMessage": (
@@ -273,7 +289,6 @@ def handle(
             if projects
             else None
         )
-    record = serving(declared, session, payload.get("cwd"), day)
     if record is None:
         line = outside(declared, payload.get("cwd")) if event == "SessionStart" else None
         return {"systemMessage": line} if line else None
@@ -284,7 +299,7 @@ def handle(
             _update(record, session, now, read=_claude_code_reader(Path(transcript)))
         return None
     if projects:
-        return _deliver(record, event, source, session, now)
+        return _deliver(record, "claude-code", event, source, session, now)
     return None
 
 
@@ -311,14 +326,13 @@ def handle_hermes(
         isinstance(event, str)
         and event in (HERMES_PROJECTS, HERMES_UPDATES)
         and isinstance(session, str)
-        and PLAIN_NAME.fullmatch(session)
+        and NAME.fullmatch(session)
     ):
         return None
     projects = event == HERMES_PROJECTS
     day = date.fromisoformat(today) if today else date.today()
-    try:
-        declared = records(home, day)
-    except ConfigFault as fault:
+    declared, record, fault = _served(home, session, payload.get("cwd"), day)
+    if fault is not None:
         return (
             {
                 "context": (
@@ -329,7 +343,6 @@ def handle_hermes(
             if projects
             else None
         )
-    record = serving(declared, session, payload.get("cwd"), day)
     if record is None:
         # Hermes has no session-start event: its first `pre_llm_call` is the session's start, and
         # `extra.is_first_turn` is how the client states that this is it.
@@ -346,7 +359,7 @@ def handle_hermes(
             read=_hermes_reader(store or _hermes_store(), session),
         )
         return None
-    context, _ = _context(record, event, None, session, now)
+    context, _ = _context(record, "hermes", event, None, session, now)
     return {"context": context}
 
 
@@ -363,15 +376,14 @@ def handle_codex(
         isinstance(event, str)
         and event in (CODEX_START, CODEX_PROJECTS, CODEX_UPDATES)
         and isinstance(session, str)
-        and PLAIN_NAME.fullmatch(session)
+        and NAME.fullmatch(session)
     ):
         return None
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
     projects = event == CODEX_PROJECTS or (event == CODEX_START and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
-    try:
-        declared = records(home, day)
-    except ConfigFault as fault:
+    declared, record, fault = _served(home, session, payload.get("cwd"), day)
+    if fault is not None:
         return (
             {
                 "systemMessage": (
@@ -382,7 +394,6 @@ def handle_codex(
             if projects
             else None
         )
-    record = serving(declared, session, payload.get("cwd"), day)
     if record is None:
         line = outside(declared, payload.get("cwd")) if event == CODEX_START else None
         return {"systemMessage": line} if line else None
@@ -393,5 +404,5 @@ def handle_codex(
             _update(record, session, now, read=_codex_reader(Path(transcript)))
         return None
     if projects:
-        return _deliver(record, event, source, session, now)
+        return _deliver(record, "codex", event, source, session, now)
     return None
