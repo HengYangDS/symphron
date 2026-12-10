@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import entry_name
 from .faults import InstallFault
 
 EVENT_INDENT = "  "
@@ -147,6 +148,51 @@ def states(text: str, path: Path, events: dict, command: str) -> dict[str, str]:
                 report[event] = "present"
                 break
     return report
+
+
+def _value(line: str) -> str | None:
+    """The command of one YAML list line, quoted or bare."""
+    field = line.strip()[2:].strip()
+    if not field.startswith("command:"):
+        return None
+    value = field[len("command:") :].strip()
+    if value[:1] in ("'", '"'):
+        close = value.find(value[0], 1)
+        return value[1:close] if close > 0 else None
+    return value.split(" #", 1)[0].strip()
+
+
+def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
+    """Every event the `hooks:` block holds, and the programs the entries there run that are not
+    Symphron's, joined in the order they sort."""
+    lines = _lines_of(text, path)
+    found: dict[str, str] = {}
+    begin, end = _hooks_block(lines, path)
+    if begin < 0:
+        return found
+    spots = []
+    for index in range(begin, end):
+        line = lines[index]
+        if not line.startswith(EVENT_INDENT):
+            continue
+        rest = line[len(EVENT_INDENT) :]
+        if not rest or rest[0] in " \t#-":
+            continue
+        name, colon, _ = rest.partition(":")
+        if colon and name.strip():
+            spots.append((name.strip(), index))
+    for event, key in spots:
+        first, stop = _event_area(lines, begin, end, key)
+        names = {
+            entry_name.program(value)
+            for line in lines[first:stop]
+            if line.strip().startswith("- ")
+            and not _owns(line, command)
+            and (value := _value(line))
+        }
+        if names:
+            found[event] = ", ".join(sorted(names))
+    return found
 
 
 def with_entries(

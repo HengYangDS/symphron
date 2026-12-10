@@ -25,7 +25,7 @@ The evidence that matters is in your own sessions: how often you repeat somethin
 |                                             | Without Symphron                                  | With Symphron                                                                                                                         |
 | ------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | An instruction from early in a long session | Survives compaction only if the summary kept it   | Delivered verbatim on every prompt, and again after compaction or resume                                                              |
-| Moving to another agent                     | It starts from its own instruction files          | Its session is listed under the same record and receives the same projection                                                          |
+| Moving to another agent                     | It starts from its own instruction files          | A session in the same scope receives the same projection                                                                              |
 | The agent's reading of a short instruction  | Formed and acted on silently                      | Written into the record and shown as "to confirm" until you confirm it                                                                |
 | A reading you correct                       | The old reading stays in the conversation history | The corrected version leaves the projection; only your words are shown until the agent writes a new reading                           |
 | Your words                                  | Paraphrased in summaries                          | Stored once, verbatim, in an append-only ledger; text that gitleaks reports as a secret, such as a key or a password, is masked first |
@@ -68,17 +68,19 @@ A record is a Markdown file you own, the body, plus a few lines of configuration
 - `Words` holds your words verbatim, each quote between 「 and 」. A quote counts as yours only when it is found, character for character, in a message Symphron stored from you; otherwise it is shown as unverified.
 - `Reading` is the agent's interpretation, marked as inference. `Relations` may say `serves G-1` or `limited by C-1`.
 
-The configuration lives in `~/.config/symphron/config.toml`, or in the folder `SYMPHRON_HOME` names:
+Declare the record with `symphron record init`. It writes the configuration, creates the ledgers folder and prints what it made; your body is read and never moved, copied or edited:
 
-```toml
-[[record]]
-name = "main"
-body = "/absolute/path/to/record.md"
-sessions = ["<session id>"]
-until = 2031-06-30
+```bash
+symphron record init --body /absolute/path/to/record.md --scope /absolute/path/to/work --until 2031-06-30
 ```
 
-Symphron serves only the sessions listed, and only until `until`. Add a session's id when you start working in it: for Claude Code it is the name of the transcript file under `~/.claude/projects/<project folder>/`, without `.jsonl`; for Codex it is the id at the end of `rollout-<time>-<id>.jsonl` under `~/.codex/sessions/<year>/<month>/<day>/`; `hermes sessions list` shows Hermes's. Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
+A record is in force in the directories its `scope` names, and a session is served when its working directory lies inside one. `--scope` may be given more than once. Two records never overlap: `record init` refuses a scope that holds, or is held by, another record's scope, naming both. `--name` defaults to the body's file name.
+
+Session ids narrow a record rather than scope it. `record status` and `install --check` print each record's scope and the sessions it narrows to; a record that names sessions and no scope serves exactly those sessions, as a file written before scopes existed does. To find a session's id: for Claude Code it is the name of the transcript file under `~/.claude/projects/<project folder>/`, without `.jsonl`; for Codex it is the id at the end of `rollout-<time>-<id>.jsonl` under `~/.codex/sessions/<year>/<month>/<day>/`; `hermes sessions list` shows Hermes's.
+
+`symphron record status` reports each record: its body and the body's hash now against the hash it was adopted with, its items by state, its last ledger update, its last delivery, and whether it is still in force or has expired. A body edited outside the product shows two different hashes. `install --check` reports the same state, and names, at each lifecycle event, the entries that are some other tool's, so a second projector is visible without being changed.
+
+Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
 
 The ledgers (your stored words, the questions agents showed you, the versions of each reading and a log of deliveries) are kept under `records/<name>/` in the folder that holds the configuration.
 
@@ -98,6 +100,12 @@ My confirming a reading never approves an action.
 You confirm a reading by choosing a confirming option in the agent's question control, or, when the agent has restated one item, by starting your next message with a confirming phrase such as "Yes" followed by punctuation, a space or nothing. Answering the control with anything else corrects the reading (rejecting voids it; skipping leaves it as it was); the agent then rewrites it, and the new version goes through the same steps. The phrases that count are listed under `[agreement]` in `conventions.toml`.
 
 A reading shown long ago and never answered is shown as "not contradicted", never as confirmed. Confirming a reading does not approve a hard-to-undo action it allows; that needs its own approval question.
+
+Three habits make the record useful, and they belong in the same convention above:
+
+- One item holds one instruction, written as a rule the agent can act on, with your words verbatim in `Words` and the agent's reading in `Reading`. An item that mixes two instructions is split, so that each can be confirmed, limited or withdrawn on its own.
+- The agent restates its reading of an item whenever its reading could change what it does: before acting on the item, when the item changed, and when the person's words admit more than one reading. It restates one item at a time, in the form above.
+- Before an action an item allows, the agent reads the whole item, not only its projection line. A projection line is a reminder; the body is the item.
 
 ## Measure the effect
 

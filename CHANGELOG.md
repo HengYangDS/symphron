@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Added
 
+- `symphron record init`: declares a record from a Markdown body the person keeps, names the
+  directories it is in force in (`--scope`, repeatable) and its end date, writes the configuration,
+  keeps the body's hash beside the ledgers, and never moves, copies or edits the body.
+  `symphron record status` reports each record's body and both hashes, its items by state, its last
+  ledger update, its last delivery and its expiry.
+- A record is in force in a place: the three delivery hooks serve a session whose working directory
+  lies inside the record's scope, and `sessions`, when given, narrows the served set instead of
+  being required. A session started where no record reaches gets one line naming the directory and
+  the check command.
+- `install --check` reports every record through `record status`'s computation, names the entries
+  other tools hold at each lifecycle event without changing them, reports a machine that holds
+  entries and no record as a fault naming `record init`, and with `--reply-form` and
+  `--output-style` compares each carrier's block with its source, reporting a difference with both
+  hashes and an unnamed output style as not verified.
+- The guide states, in English and Chinese, how a record is declared and what practice an agent
+  follows with it: one instruction per item, when a reading is restated, and reading the item
+  rather than its projection line before an action the item allows.
 - A guide and a worked case, in English and Chinese, under `docs/`: what Symphron solves, how to
   install it from a release tag, write a record, confirm or correct a reading, measure the effect and
   uninstall, and one invented instruction followed through a correction, a compaction and a switch

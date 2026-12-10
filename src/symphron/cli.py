@@ -1,7 +1,8 @@
 """The `symphron` command. `symphron hook claude-code`, `symphron hook codex` and
 `symphron hook hermes` read a hook payload on standard input and print the hook's output; they
 always exit 0, so that they never block a turn. `symphron install` plans, applies, checks or
-uninstalls what Symphron writes into each agent's configuration."""
+uninstalls what Symphron writes into each agent's configuration. `symphron record init` adopts a
+body and declares where it is in force; `symphron record status` reports every record."""
 
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["install"]:
         return _install(argv[1:])
+    if argv[:1] == ["record"]:
+        return _record(argv[1:])
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
@@ -72,24 +75,110 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _record(argv: list[str]) -> int:
+    """`init` adopts a body and declares where the record is in force; `status` reports every
+    record, its body's hashes and its items."""
+    from symphron.record import BodyFault, RecordFault, declare, states
+
+    usage = (
+        "usage: symphron record init --body PATH --scope DIR [--scope DIR] [--name NAME] "
+        "[--until YYYY-MM-DD]\n       symphron record status"
+    )
+    if not argv or argv[0] not in ("init", "status"):
+        print(usage, file=sys.stderr)
+        return 2
+    if argv[0] == "status":
+        if len(argv) > 1:
+            print(usage, file=sys.stderr)
+            return 2
+        try:
+            found = states(_home())
+        except RecordFault as fault:
+            print(f"symphron record: {fault}", file=sys.stderr)
+            return 1
+        _write(_status_lines(found))
+        return 0
+    fields, index = {"scope": []}, 1
+    while index < len(argv):
+        item = argv[index]
+        if item in ("--body", "--scope", "--name", "--until"):
+            if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
+                print(usage, file=sys.stderr)
+                return 2
+            index += 1
+            if item == "--scope":
+                fields["scope"].append(argv[index])
+            else:
+                fields[item[2:]] = argv[index]
+        else:
+            print(usage, file=sys.stderr)
+            return 2
+        index += 1
+    try:
+        record = declare(
+            _home(),
+            body=fields.get("body"),
+            scope=fields["scope"],
+            name=fields.get("name"),
+            until=fields.get("until"),
+        )
+    except (RecordFault, BodyFault) as fault:
+        print(f"symphron record: {fault}", file=sys.stderr)
+        return 1
+    _write(_status_lines([record]))
+    return 0
+
+
+def _status_lines(found: list[dict]) -> str:
+    if not found:
+        return (
+            "no record is declared; `symphron record init --body PATH --scope DIR` declares one\n"
+        )
+    lines = []
+    for record in found:
+        scope = ", ".join(str(root) for root in record["scope"]) or "no scope"
+        sessions = ", ".join(record["sessions"]) or "any session inside the scope"
+        lines.append(f"{record['name']}: {record['body']}")
+        lines.append(
+            f"  scope: {scope}; sessions: {sessions}; until: {record['until']} ({record['expiry']})"
+        )
+        if record.get("fault"):
+            lines.append(f"  {record['fault']}")
+        else:
+            lines.append(
+                f"  body sha256: declared {record['declared']}, now {record['current']}"
+                f"{'' if record['unchanged'] else ' (changed outside the product)'}"
+            )
+        counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
+        lines.append(f"  items: {record['total']} ({counts or 'none'})")
+        lines.append(f"  ledger update: {record['update']}; last delivery: {record['delivery']}")
+    return "\n".join(lines) + "\n"
+
+
 def _install(argv: list[str]) -> int:
     """Plan by default; `--apply`, `--uninstall` or `--check` choose the operation."""
     from symphron import install as installer
 
-    operations, reply_form, as_json, index = [], None, False, 0
-    usage = "usage: symphron install [--apply|--uninstall|--check] [--reply-form PATH] [--json]"
+    operations, reply_form, output_style, as_json, index = [], None, None, False, 0
+    usage = (
+        "usage: symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
+        "[--output-style PATH] [--json]"
+    )
     while index < len(argv):
         item = argv[index]
         if item in ("--apply", "--uninstall", "--check"):
             operations.append(item)
         elif item == "--json":
             as_json = True
-        elif item == "--reply-form":
+        elif item in ("--reply-form", "--output-style"):
             if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
                 print(usage, file=sys.stderr)
                 return 2
             index += 1
-            reply_form = Path(argv[index])
+            if item == "--reply-form":
+                reply_form = Path(argv[index])
+            else:
+                output_style = Path(argv[index])
         else:
             print(usage, file=sys.stderr)
             return 2
@@ -106,7 +195,13 @@ def _install(argv: list[str]) -> int:
         elif operation == "uninstall":
             report = installer.uninstall(_home())
         elif operation == "check":
-            report = installer.check(Path.home(), _home(), codex=shutil.which("codex"))
+            report = installer.check(
+                Path.home(),
+                _home(),
+                codex=shutil.which("codex"),
+                reply_form=reply_form,
+                output_style=output_style,
+            )
         else:
             report = installer.plan(Path.home(), _home(), reply_form=reply_form)
     except installer.InstallFault as fault:
@@ -155,12 +250,29 @@ def _install_lines(operation: str, report: dict) -> str:
             )
             if agent.get("trust_fix"):
                 lines.append(f"fix: {agent['trust_fix']}")
+            verdict = agent.get("reply_form_check")
+            if verdict and verdict["state"] != "not verified":
+                lines.append(
+                    f"{agent['name']} reply form: {verdict['state']} ({verdict.get('file')})"
+                )
+            elif verdict:
+                lines.append(f"{agent['name']} reply form: not verified; {verdict['fix']}")
             if agent.get("hook_host") == "gateway":
                 lines.append(
                     "Hermes gateway: the hooks run in the Hermes gateway process, "
                     "whose environment selects the records folder"
                 )
-        lines.append(f"records: {report.get('records')}")
+        lines.append(f"records: {report.get('records_home')}")
+        for record in report.get("records", []):
+            lines.append(
+                f"  record {record['name']}: {record['total']} items; {record['expiry']}; "
+                f"body {record.get('current', '—')}"
+            )
+        if report.get("record_fix"):
+            lines.append(f"fix: {report['record_fix']}")
+        for agent in report.get("agents", []):
+            for event, names in agent.get("other_entries", {}).items():
+                lines.append(f"{agent['name']} {event} also runs: {names}")
         found = report.get("command")
         lines.append(f"symphron: {found}" if found else f"fix: {report.get('fix')}")
         for run in report.get("runs", []):
