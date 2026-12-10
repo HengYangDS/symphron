@@ -164,7 +164,7 @@ class Trust(unittest.TestCase):
     def symphron_hooks(self, prompt="trusted", start="trusted", stop="trusted"):
         return [
             listed_hook(self.source, "userPromptSubmit", prompt),
-            listed_hook(self.source, "sessionStart", start, matcher="resume|compact"),
+            listed_hook(self.source, "sessionStart", start, matcher="startup|resume|compact|fork"),
             listed_hook(self.source, "stop", stop),
         ]
 

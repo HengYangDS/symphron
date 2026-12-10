@@ -92,6 +92,16 @@ From that reading, the invariants this Change holds the product to:
    so. A record past its end date still holds its scope: its directories are covered, so they never
    get the line, though the record serves nothing there.
 
+   Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
+   or `fork`, and match the installed matcher against it (Claude Code's hooks reference, Codex's
+   hooks reference, read 2026-12-11). The product installs `startup|resume|compact|fork`: the
+   projection is sent on the sources whose conversation already holds earlier projections
+   (`resume`, `compact`, `fork`), while `startup` receives none and its first prompt receives one;
+   every one of these sources receives the "no record covers" line, which is the case the matcher
+   exists for. `clear` is left out, as a cleared context holds no earlier projection. An entry the
+   product finds under an older matcher is reported `stale` and replaced by the apply, never added
+   beside: two entries would both match `resume` and deliver twice.
+
 ## Risks / Trade-offs
 
 - **A record is in force only where its scope reaches.** A session started outside every scope

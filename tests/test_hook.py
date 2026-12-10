@@ -126,8 +126,8 @@ class Hook(HookCase):
             [(d["event"], d["chars"] == len(context)) for d in logged], [("UserPromptSubmit", True)]
         )
 
-    def test_a_resumed_or_compacted_session(self):
-        for source in ("resume", "compact"):
+    def test_a_resumed_compacted_or_forked_session(self):
+        for source in ("resume", "compact", "fork"):
             with self.subTest(source=source):
                 context = self.run_hook("SessionStart", source=source)["hookSpecificOutput"][
                     "additionalContext"
@@ -474,7 +474,7 @@ class Plugin(unittest.TestCase):
                     self.assertTrue(
                         h["command"].startswith("symphron hook claude-code"), h["command"]
                     )
-        self.assertEqual(hooks["SessionStart"][0]["matcher"], "resume|compact")
+        self.assertEqual(hooks["SessionStart"][0]["matcher"], "startup|resume|compact|fork")
 
     def test_the_command_is_missing(self):
         import subprocess

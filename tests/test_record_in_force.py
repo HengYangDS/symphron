@@ -10,12 +10,12 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-import test_extract_claude_code as claude_code
-
 from symphron.cli import main
 from symphron.delivery import handle
 
-SESSION = claude_code.SESSION
+# This module serves and reports records only, so its session id is its own; it borrows nothing
+# from another test module.
+SESSION = "5e551e11-2222-4333-8444-555555555555"
 BODY = """### D-1 · decision · active
 
 - Words: 「Keep the public API unchanged.」
@@ -111,6 +111,26 @@ class ServingByScope(Case):
         output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
         self.assertIn("overlap", json.dumps(output, ensure_ascii=False).lower())
 
+    def test_one_session_served_by_scope_and_by_name_is_refused(self):
+        self.write_config(scope=[self.inside])
+        path = self.home / "config.toml"
+        path.write_text(
+            f'[[record]]\nname = "named"\nbody = "{self.body}"\n'
+            f'sessions = ["{SESSION}"]\nuntil = "2099-12-31"\n\n'
+            + path.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
+        text = json.dumps(output, ensure_ascii=False)
+        self.assertIn("served by records", text)
+        self.assertIn("'named'", text)
+        self.assertIn("'invented'", text)
+
+    def test_the_same_record_served_by_scope_is_not_an_ambiguity(self):
+        self.write_config(scope=[self.inside], sessions=[SESSION])
+        output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
+        self.assertNotIn("served by records", json.dumps(output, ensure_ascii=False))
+
 
 class ASessionStartOutsideEveryScope(Case):
     def start(self, cwd, source="startup"):
@@ -139,6 +159,47 @@ class ASessionStartOutsideEveryScope(Case):
     def test_a_configuration_of_session_ids_only_says_nothing(self):
         self.write_config(sessions=[SESSION])
         self.assertIsNone(handle(self.start(self.outside), self.home, today="2026-12-10"))
+
+
+class ServingThroughEveryAgent(Case):
+    """Each agent's own hook serves a session by the place it works in, and a record that names its
+    sessions and declares no scope serves exactly those through every hook."""
+
+    def hermes(self, cwd, session=SESSION):
+        return {"hook_event_name": "pre_llm_call", "session_id": session, "cwd": str(cwd)}
+
+    def codex(self, cwd, session=SESSION):
+        return {"hook_event_name": "UserPromptSubmit", "session_id": session, "cwd": str(cwd)}
+
+    def test_hermes_inside_a_scope_receives_the_projection(self):
+        from symphron.delivery import handle_hermes
+
+        self.write_config(scope=[self.inside])
+        output = handle_hermes(self.hermes(self.inside), self.home, today="2026-12-10")
+        self.assertIn("Keep the public API unchanged.", output["context"])
+
+    def test_codex_inside_a_scope_receives_the_projection(self):
+        from symphron.delivery import handle_codex
+
+        self.write_config(scope=[self.inside])
+        output = handle_codex(self.codex(self.inside), self.home, today="2026-12-10")
+        self.assertIn("Keep the public API unchanged.", json.dumps(output, ensure_ascii=False))
+
+    def test_a_record_with_no_scope_serves_its_session_through_every_hook(self):
+        from symphron.delivery import handle_codex, handle_hermes
+
+        self.write_config(sessions=[SESSION])
+        hermes = handle_hermes(self.hermes(self.outside), self.home, today="2026-12-10")
+        self.assertIn("Keep the public API unchanged.", hermes["context"])
+        codex = handle_codex(self.codex(self.outside), self.home, today="2026-12-10")
+        self.assertIn("Keep the public API unchanged.", json.dumps(codex, ensure_ascii=False))
+
+    def test_a_record_with_no_scope_serves_no_other_session(self):
+        from symphron.delivery import handle_codex, handle_hermes
+
+        self.write_config(sessions=[SESSION])
+        self.assertIsNone(handle_hermes(self.hermes(self.inside, "another"), self.home))
+        self.assertIsNone(handle_codex(self.codex(self.inside, "another"), self.home))
 
 
 class CreatingTheRecord(Case):
@@ -343,7 +404,28 @@ class DefectsFoundByReview(Case):
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
         self.assertIn("characters", out)
-        self.assertIn("carriers", out)
+        self.assertIn("carriers: claude-code", out)
+
+    def test_a_prompt_only_delivery_names_its_agent_as_a_carrier(self):
+        """A prompt delivery writes no status file; the delivery itself is what says which agent
+        received the projection, so the status never answers "none" for a record in use."""
+        from symphron.delivery import handle_hermes
+
+        self.write_config(scope=[self.inside])
+        handle_hermes(
+            {"hook_event_name": "pre_llm_call", "session_id": SESSION, "cwd": str(self.inside)},
+            self.home,
+            today="2026-12-10",
+        )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("carriers: hermes", out)
+
+    def test_a_record_nothing_served_names_no_carrier(self):
+        self.write_config(scope=[self.inside])
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("carriers: none", out)
 
     def test_status_names_the_command_that_extends_an_expired_record(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
@@ -351,6 +433,66 @@ class DefectsFoundByReview(Case):
         self.assertEqual(code, 0, out)
         self.assertIn("expired", out)
         self.assertIn("--until", out)
+
+    def test_the_command_status_names_extends_the_record_in_one_run(self):
+        self.write_config(scope=[self.inside], until="2020-01-01")
+        config = self.home / "config.toml"
+        before = config.read_text(encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        line = next(text for text in out.splitlines() if "later end date" in text)
+        extend = line.split("run `symphron ", 1)[1].split("`", 1)[0]
+        arguments = [part.replace("<YYYY-MM-DD>", "2099-12-31") for part in extend.split()]
+        self.assertEqual(arguments[:2], ["record", "extend"])
+        code, again = self.run_cli(*arguments)
+        self.assertEqual(code, 0, again)
+        self.assertIn("until: 2099-12-31 (in force)", again)
+        self.assertEqual(
+            config.read_text(encoding="utf-8"),
+            before.replace('until = "2020-01-01"', 'until = "2099-12-31"'),
+        )
+
+    def test_extending_leaves_every_other_record_alone(self):
+        self.write_config(scope=[self.inside], until="2020-01-01")
+        second = self.root / "second"
+        second.mkdir()
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write(
+                f'\n[[record]]\nname = "other"\nbody = "{self.body}"\n'
+                f'scope = ["{second}"]\nuntil = "2030-01-01"\n'
+            )
+        code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
+        self.assertEqual(code, 0, out)
+        code, status = self.run_cli("record", "status")
+        self.assertIn("until: 2099-12-31 (in force)", status)
+        self.assertIn("until: 2030-01-01 (in force)", status)
+
+    def test_extend_refuses_a_name_no_record_holds(self):
+        self.write_config(scope=[self.inside], until="2020-01-01")
+        code, out = self.run_cli("record", "extend", "--name", "missing", "--until", "2099-12-31")
+        self.assertNotEqual(code, 0)
+        self.assertIn("missing", out)
+
+    def test_extend_refuses_a_date_that_has_already_passed(self):
+        self.write_config(scope=[self.inside], until="2020-01-01")
+        before = (self.home / "config.toml").read_text(encoding="utf-8")
+        code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2020-02-01")
+        self.assertNotEqual(code, 0)
+        self.assertIn("passed", out)
+        self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
+
+    def test_an_extend_that_would_put_one_session_under_two_records_is_refused(self):
+        self.write_config(scope=[self.inside], sessions=[SESSION], until="2020-01-01")
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write(
+                f'\n[[record]]\nname = "other"\nbody = "{self.body}"\n'
+                f'sessions = ["{SESSION}"]\nuntil = "2030-01-01"\n'
+            )
+        before = (self.home / "config.toml").read_text(encoding="utf-8")
+        code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
+        self.assertNotEqual(code, 0)
+        self.assertIn("both in force", out)
+        self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
 
 
 class WhereTheLineGoes(Case):

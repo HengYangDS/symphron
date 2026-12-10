@@ -50,18 +50,24 @@ def _digest(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _compared(block: str | None, source: str | None, file: Path) -> dict:
+def _compared(
+    block: str | None, source: str | None, file: Path, source_file: Path | None = None
+) -> dict:
     """One carrier's block against the source it was copied from: matching, different with both
-    hashes, absent, or not verified with the file to compare by hand."""
+    hashes, absent, or not verified with the file to compare by hand. A source that was named but
+    cannot be read is named in the fix, so the person is not left to guess which file failed."""
     if source is None:
-        return {
-            "state": "not verified",
-            "file": str(file),
-            "fix": (
+        if source_file is not None and source_file.exists():
+            fix = (
+                f"the file {source_file} cannot be read as UTF-8 text; compare the block with it "
+                "by hand"
+            )
+        else:
+            fix = (
                 "name the file with `--reply-form` and, for an output style, "
                 "`--output-style PATH`; nothing else compares it"
-            ),
-        }
+            )
+        return {"state": "not verified", "file": str(source_file or file), "fix": fix}
     if block is None:
         return {"state": "absent", "file": str(file), "source": _digest(source.strip())}
     same = block.strip() == source.strip()
@@ -129,7 +135,7 @@ def check(
         except InstallFault:
             state_text, block = "unreadable", None
         named = next((a for a in agents if a["name"] == carrier), None)
-        verdict = _compared(block, source, path)
+        verdict = _compared(block, source, path, reply_form)
         if named is None:
             agents.append(
                 _agent_entry(
@@ -157,7 +163,7 @@ def check(
     else:
         style = _source(output_style)
         claude["reply_form_check"] = (
-            _compared(style, source, output_style)
+            _compared(style, source, output_style, reply_form)
             if style is not None
             else {
                 "state": "not verified",

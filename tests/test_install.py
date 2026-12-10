@@ -138,6 +138,32 @@ class Install(unittest.TestCase):
                 self.commands(CLAUDE, event).count("symphron hook claude-code"), 1, event
             )
 
+    def test_an_entry_under_an_older_matcher_is_reported_and_replaced(self):
+        document = self.read(CLAUDE)
+        document["hooks"]["SessionStart"] = [
+            {
+                "matcher": "resume|compact",
+                "hooks": [
+                    {"type": "command", "command": "symphron hook claude-code", "timeout": 10}
+                ],
+            }
+        ]
+        self.write(CLAUDE, document)
+        report = plan(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["entries"]["SessionStart"], "stale")
+        apply(self.home, self.state)
+        groups = [
+            group
+            for group in self.read(CLAUDE)["hooks"]["SessionStart"]
+            if any(
+                entry.get("command") == "symphron hook claude-code"
+                for entry in group.get("hooks", [])
+            )
+        ]
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["matcher"], "startup|resume|compact|fork")
+
     def test_the_apply_keeps_the_file_mode(self):
         path = self.home / CLAUDE
         path.chmod(0o600)
@@ -386,6 +412,25 @@ class Install(unittest.TestCase):
         report = check(self.home / "nothing-here", self.state)
         self.assertNotIn("record_fix", report)
 
+    def test_a_record_with_no_scope_is_reported_by_the_check(self):
+        """A hand-written record that names its sessions and no scope still reads as one record:
+        the check reports what `record status` reports, whatever the record is held by."""
+        apply(self.home, self.state)
+        path = Path(self.folder.name) / "invented.md"
+        path.write_text(
+            "### D-1 · decision · active\n\n- Words: 「Keep the public API unchanged.」\n",
+            encoding="utf-8",
+        )
+        (self.state / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{path}"\n'
+            'sessions = ["invented-session"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        report = check(self.home, self.state)
+        self.assertEqual([record["name"] for record in report["records"]], ["invented"])
+        self.assertEqual(report["records"][0]["scope"], [])
+        self.assertEqual(report["records"][0]["sessions"], ["invented-session"])
+
     def test_the_check_names_another_tool_at_the_same_event(self):
         apply(self.home, self.state)
         before = self.digest(CLAUDE)
@@ -433,6 +478,25 @@ class Install(unittest.TestCase):
         verdict = codex["reply_form_check"]
         self.assertEqual(verdict["state"], "different")
         self.assertNotEqual(verdict["source"], verdict["block"])
+
+    def test_a_reply_form_source_that_cannot_be_read_is_not_verified(self):
+        """A source the check cannot read makes every comparison "not verified", never a failure;
+        Claude Code's carrier stays unverified for its own reason, the output style it does not
+        write, so only the carriers that hold a block name the source in their fix."""
+        apply(self.home, self.state)
+        unreadable = Path(self.folder.name) / "unreadable.md"
+        unreadable.write_bytes(b"\xff\xfe")
+        report = check(self.home, self.state, reply_form=unreadable)
+        verdicts = {
+            agent["name"]: agent["reply_form_check"]
+            for agent in report["agents"]
+            if "reply_form_check" in agent
+        }
+        self.assertEqual(set(verdicts), {"claude-code", "codex", "hermes"})
+        for name, verdict in verdicts.items():
+            self.assertEqual(verdict["state"], "not verified", name)
+        for name in ("codex", "hermes"):
+            self.assertIn(str(unreadable), verdicts[name]["fix"], name)
 
     def test_the_check_reports_claude_codes_carrier_as_not_verified(self):
         apply(self.home, self.state, reply_form=self.reply())

@@ -59,18 +59,20 @@ def _inside_one_another(one: Path, other: Path) -> bool:
     return one == other or other in one.parents or one in other.parents
 
 
-def records(home: Path, today: dt.date) -> list[dict]:
+def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
     """Every record the configuration declares, checked. A file that cannot be read or parsed, a
     record missing a name, an absolute body, a scope or an end date, two records sharing a name,
     ledgers or overlapping scopes, or one session listed by two records in force: each is a fault,
-    and the caller shows it rather than guessing."""
+    and the caller shows it rather than guessing. `text` checks a configuration about to be written
+    in place of the file, so a write is refused before it happens."""
     path = path_of(home)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return []
-    except (OSError, UnicodeDecodeError) as error:
-        raise ConfigFault(f"{path} cannot be read ({error})") from None
+    if text is None:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return []
+        except (OSError, UnicodeDecodeError) as error:
+            raise ConfigFault(f"{path} cannot be read ({error})") from None
     try:
         tables = tomllib.loads(text).get("record", [])
     except tomllib.TOMLDecodeError as error:
@@ -184,20 +186,96 @@ def covers(record: dict, folder: Path) -> bool:
 def serving(records: list[dict], session: str, cwd, today: dt.date) -> dict | None:
     """The record that serves this session: one whose scope holds the working directory, or one
     that names the session while declaring no scope; narrowed by `sessions` when a record names
-    them, and only before the record's end date."""
+    them, and only before the record's end date. Two records qualifying is a fault, never a
+    choice: only one of them may put its words in front of the session, and nothing in the file
+    says which, so the order of its tables would decide it invisibly."""
+    found = [record for record in records if _serves(record, session, cwd, today)]
+    if len(found) > 1:
+        names = " and ".join(repr(record["name"]) for record in found)
+        raise ConfigFault(
+            f"session {session} is served by records {names}: one names it in `sessions` and "
+            "another holds its directory in `scope`, and two records never serve one session"
+        )
+    return found[0] if found else None
+
+
+def _serves(record: dict, session: str, cwd, today: dt.date) -> bool:
+    if record["until"] < today:
+        return False
+    if record["sessions"] and session not in record["sessions"]:
+        return False
+    if not record["scope"]:
+        return session in record["sessions"]
     folder = folder_of(cwd)
-    for record in records:
-        if record["until"] < today:
+    return folder is not None and covers(record, folder)
+
+
+_END_LINE = re.compile(r"^(?P<lead>\s*until\s*=\s*)(?P<value>.+?)(?P<trail>\s*(?:#.*)?)$")
+_TABLE_HEAD = re.compile(r"^\s*\[\[?\s*record\s*\]\]?\s*(?:#.*)?$")
+
+
+def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
+    """The `until` line of the `[[record]]` table named `name`, as a line number and its parts;
+    None when no name line or no `until` line of that table can be rewritten as it stands."""
+    inside, same, found = False, False, None
+    for index, line in enumerate(text.splitlines()):
+        if _TABLE_HEAD.match(line):
+            if found is not None:
+                break
+            inside, same = True, False
             continue
-        if record["sessions"] and session not in record["sessions"]:
+        if not inside:
             continue
-        if not record["scope"]:
-            if session in record["sessions"]:
-                return record
+        if re.match(r"^\s*\[", line):
+            inside = False
             continue
-        if folder is not None and covers(record, folder):
-            return record
-    return None
+        key = re.match(r"^\s*name\s*=\s*(?P<value>.+?)\s*(?:#.*)?$", line)
+        if key:
+            same = key.group("value").strip("'\"") == name
+            continue
+        if same and (match := _END_LINE.match(line)):
+            found = index, match
+    return found
+
+
+def extend(home: Path, name: str, until: str, today: dt.date) -> None:
+    """Write a new end date into the one `[[record]]` table named `name`, keeping every other line
+    as it is, then check the file again as a whole, so a new date that would make two records
+    overlap or put one session under two records in force is refused and the file is left as it
+    was. Only a record already declared is extended; a new one is `record init`'s to declare."""
+    path = path_of(home)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ConfigFault(f"no record is declared in {path}") from None
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigFault(f"{path} cannot be read ({error})") from None
+    end = _day(until, name)
+    if end <= today:
+        raise ConfigFault(
+            f"the new end date {end} has passed; give a date after {today}, or the record stays "
+            "expired"
+        )
+    located = _end_line(text, name)
+    if located is None:
+        raise ConfigFault(f"no record is named {name!r} in {path}")
+    index, match = located
+    lines = text.splitlines(keepends=True)
+    lines[index] = f'{match.group("lead")}"{end.isoformat()}"{match.group("trail")}'
+    if not lines[index].endswith("\n"):
+        lines[index] += "\n"
+    written = "".join(lines)
+    scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        scratch.write_text(written, encoding="utf-8")
+        records(home, today, written)
+        os.replace(scratch, path)
+    except ConfigFault:
+        scratch.unlink(missing_ok=True)
+        raise
+    except OSError as error:
+        scratch.unlink(missing_ok=True)
+        raise ConfigFault(f"the new end date cannot be written ({error})") from None
 
 
 def outside(records: list[dict], cwd) -> str | None:
