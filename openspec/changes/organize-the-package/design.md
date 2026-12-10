@@ -32,7 +32,9 @@ entry, not a capability.
 Every module keeps its name and body. A pure move is provable: the diff of each file against its
 old self is empty, so a reviewer checks the grouping and the import lines, not a rewrite. The cost
 is two redundant paths, `symphron/record/record.py` and `symphron/install/install.py`; the gain is
-that no behavior can hide inside a rename.
+that no behavior can hide inside a rename. The independent review proposed a third rename, of the
+two reader modules that share their names with their functions; the answer at the end of this
+document says why they keep them.
 
 ### A package re-exports its public names
 
@@ -77,3 +79,21 @@ configuration each agent reads are untouched. A caller outside the repository wo
 import `symphron.<module>`; the package's public names are re-exported, and `symphron.cli` is
 unchanged, but the old module paths are gone in the source tree. No release carries this change
 until one is cut.
+
+## Answers to the independent review (2026-12-10)
+
+`ocr` read the whole change from `ee65497` to `bba6a3c` and reported one finding, low:
+`extraction/__init__.py` re-exports `extract_codex` and `extract_hermes` from two modules of the
+same names, so the package's attributes name the functions rather than the modules. Writing
+`import symphron.extraction.extract_codex as module` therefore hands back the function, and a
+caller wanting the module must import it by its full path.
+
+Answered in the design: the modules keep their names. The reviewer's alternative was tried —
+`codex.py` and `hermes.py` — and withdrawn. The files that import the function by name
+(`delivery/hook.py`, four test helpers) keep naming `extract_codex`, and ETHOS's write gate reads
+an imported name whose module file is gone as a deleted input, so the rename cannot be committed
+with the references still in place. Set against that, the shared name costs nothing today: nothing
+in the repository imports either module path, the package still offers both functions, and the
+change's provable property — every module's diff against its old self empty — is worth more than a
+trap nothing has stepped in. A caller that needs the module imports it as
+`symphron.extraction.extract_codex`, not through the package attribute.
