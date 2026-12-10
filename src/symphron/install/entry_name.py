@@ -58,7 +58,7 @@ def program(command: str) -> str:
             continue
         head = token.strip("'\"")
         before, equals, after = head.partition("=")
-        if equals and "/" not in before and not after[:1] in ("'", '"'):
+        if equals and "/" not in before and after[:1] not in ("'", '"'):
             continue  # NAME=value, a variable the line sets rather than a program it runs
         name = head.replace("\\", "/").rsplit("/", 1)[-1]
         if PROGRAM.fullmatch(name):
