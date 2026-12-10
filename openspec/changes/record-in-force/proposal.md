@@ -22,6 +22,9 @@ only thing projecting.
   at the same events, so that a second projector is visible.
 - `--check` compares each reply-form block's text with the source file, and a named output style
   with the same source, reporting drift, absence, and what it cannot verify.
+- The guide states the practice an agent follows with a record: what a good item holds, when it must
+  restate a reading, and that it reads an item before an action the item allows, in English and
+  Chinese.
 - `CHANGELOG.md` records the change under `Unreleased`.
 
 ## Capabilities
