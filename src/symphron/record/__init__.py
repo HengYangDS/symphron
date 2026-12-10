@@ -13,6 +13,7 @@ from .record import (
     verify,
     word_key,
 )
+from .registry import RecordFault, declare, states
 from .state import Reading, State, StateFault, compute, reading_entry, reading_key, store_readings
 from .view import BodyFault, Item, Projection, parse_body, project, sync_readings, verify_quotes
 
@@ -23,6 +24,7 @@ __all__ = [
     "LedgerFault",
     "Projection",
     "Reading",
+    "RecordFault",
     "RedactionUnavailable",
     "RewrittenWords",
     "State",
@@ -30,6 +32,7 @@ __all__ = [
     "Unfinished",
     "append",
     "compute",
+    "declare",
     "entries",
     "parse_body",
     "project",
@@ -37,6 +40,7 @@ __all__ = [
     "reading_key",
     "redact_texts",
     "store_readings",
+    "states",
     "store_words",
     "sync_readings",
     "verify",

@@ -1,6 +1,5 @@
-"""Install, check and uninstall what Symphron writes into each agent's own configuration: the
-delivery hook entries that call `symphron hook <agent>`, and the reply-form block the person
-supplies. A plan comes before any write; each applying run keeps one numbered backup, written
+"""Install and uninstall what Symphron writes into each agent's own configuration: the delivery
+hook entries that call `symphron hook <agent>`, and the reply-form block the person supplies. A plan comes before any write; each applying run keeps one numbered backup, written
 beside a manifest before the first write, and restores every file of the run when a write fails; an
 uninstall removes only what the run wrote and checks each file against its recorded hash."""
 
@@ -12,7 +11,7 @@ import shutil
 from pathlib import Path
 
 from .. import reading
-from . import hermes_hooks, trust
+from . import entry_name, hermes_hooks
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, sha256
 from .install_run import Run
@@ -25,11 +24,19 @@ TIMEOUT = 15
 ENTRIES = {
     "claude-code": {
         "file": ".claude/settings.json",
-        "events": {"UserPromptSubmit": None, "SessionStart": "resume|compact", "Stop": None},
+        "events": {
+            "UserPromptSubmit": None,
+            "SessionStart": "resume|compact",
+            "Stop": None,
+        },
     },
     "codex": {
         "file": ".codex/hooks.json",
-        "events": {"UserPromptSubmit": None, "SessionStart": "resume|compact", "Stop": None},
+        "events": {
+            "UserPromptSubmit": None,
+            "SessionStart": "resume|compact",
+            "Stop": None,
+        },
     },
     "hermes": {
         "file": ".hermes/config.yaml",
@@ -101,6 +108,21 @@ def _states(document: dict, agent: str) -> dict:
         groups = events.get(event, [])
         report[event] = "present" if _command(agent) in _commands(groups) else "missing"
     return report
+
+
+def _other_json(document: dict, agent: str) -> dict[str, str]:
+    """Every event the document holds, and the programs the entries there run that are not
+    Symphron's, joined in the order they sit."""
+    events = document.get("hooks")
+    events = events if isinstance(events, dict) else {}
+    own, found = _command(agent), {}
+    for event, groups in events.items():
+        names = sorted(
+            {entry_name.program(command) for command in _commands(groups) if command != own}
+        )
+        if names:
+            found[event] = ", ".join(names)
+    return found
 
 
 def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
@@ -306,7 +328,11 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                     updated = _with_block(text, body)
                 except InstallFault as fault:
                     results.append(
-                        {"name": carrier, "file": str(path), "status": f"refused: {fault}"}
+                        {
+                            "name": carrier,
+                            "file": str(path),
+                            "status": f"refused: {fault}",
+                        }
                     )
                     continue
                 if updated == text:
@@ -413,74 +439,4 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
         "status": "mismatch",
         "before_sha256": item["before_sha256"],
         "now_sha256": digest,
-    }
-
-
-def _trust(agent: str, home: Path, codex: str | None, entries: dict, text: str, path: Path) -> dict:
-    """Whether Codex and Hermes will run each present entry, and the step that lets them."""
-    present = [event for event, value in entries.items() if value == "present"]
-    if not present or agent not in trust.FIXES:
-        return {}
-    if agent == "codex":
-        states = trust.codex(home, codex, present, _command(agent))
-    else:
-        states = trust.hermes(home, text, path, present, _command(agent))
-    step = trust.fix(agent, states)
-    return {"trust": states, **({"trust_fix": step} if step else {})}
-
-
-def check(home: Path, state: Path, codex: str | None = None) -> dict:
-    """Report the state of each agent's delivery and block, whether Codex and Hermes will run the
-    entries (asking the `codex` executable given, if any), the command, and any unreleased run."""
-    agents = []
-    for agent, spec in ENTRIES.items():
-        path = home / spec["file"]
-        if not path.exists():
-            agents.append(_agent_entry(agent, present=False, entries={}, reply_form="absent"))
-            continue
-        text = ""
-        try:
-            style = "—"
-            if spec.get("kind") == "yaml":
-                text = read_text(path)
-                entries = hermes_hooks.states(text, path, spec["events"], _command(agent))
-            else:
-                document = _read_json(path)
-                entries = _states(document, agent)
-                if agent == "claude-code":
-                    style = document.get("outputStyle")
-        except InstallFault:
-            entries = {event: "unreadable" for event in spec["events"]}
-            style = "—"
-        agents.append(
-            _agent_entry(
-                agent,
-                present=True,
-                entries=entries,
-                reply_form="—",
-                output_style=style,
-                **_trust(agent, home, codex, entries, text, path),
-            )
-        )
-    for carrier, relative in BLOCKS.items():
-        path = home / relative
-        try:
-            state_text = "absent" if not path.exists() else _block_state(read_text(path))
-        except InstallFault:
-            state_text = "unreadable"
-        named = next((a for a in agents if a["name"] == carrier), None)
-        if named is None:
-            agents.append(
-                _agent_entry(carrier, present=path.exists(), entries={}, reply_form=state_text)
-            )
-        else:
-            named["reply_form"] = state_text
-            named["block_file"] = str(path)
-    runs = _runs(state)
-    return {
-        "agents": agents,
-        "records": str(state),
-        "command": shutil.which("symphron"),
-        "fix": "put `symphron` on PATH before the hooks can run",
-        "runs": [{"name": run.name, "manifest": (run / "manifest.json").exists()} for run in runs],
     }

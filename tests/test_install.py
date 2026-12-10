@@ -323,7 +323,7 @@ class Install(unittest.TestCase):
     def test_the_check_names_the_folder_the_records_are_read_from(self):
         apply(self.home, self.state)
         report = check(self.home, self.state)
-        self.assertEqual(report["records"], str(self.state))
+        self.assertEqual(report["records_home"], str(self.state))
 
     def test_the_check_names_the_hermes_gateway_as_the_process_that_runs_its_hooks(self):
         apply(self.home, self.state)
@@ -338,6 +338,126 @@ class Install(unittest.TestCase):
         hermes = next(a for a in report["agents"] if a["name"] == "hermes")
         self.assertEqual(hermes["hook_host"], "gateway")
         self.assertFalse(hermes["present"])
+
+    # The records and the other writers.
+
+    def declare(self, until="2099-12-31"):
+        path = Path(self.folder.name) / "invented.md"
+        path.write_text(
+            "### D-1 · decision · active\n\n- Words: 「Keep the public API unchanged.」\n",
+            encoding="utf-8",
+        )
+        (self.state / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{path}"\n'
+            f'scope = ["{self.home}"]\nuntil = "{until}"\n',
+            encoding="utf-8",
+        )
+
+    def test_the_check_reports_a_record_in_force(self):
+        apply(self.home, self.state)
+        self.declare()
+        report = check(self.home, self.state)
+        named = report["records"]
+        self.assertEqual([record["name"] for record in named], ["invented"])
+        self.assertEqual(named[0]["expiry"], "in force")
+
+    def test_the_check_names_an_expired_record(self):
+        apply(self.home, self.state)
+        self.declare(until="2020-01-01")
+        report = check(self.home, self.state)
+        self.assertEqual(report["records"][0]["expiry"], "expired")
+
+    def test_a_machine_with_entries_and_no_record_is_a_fault(self):
+        apply(self.home, self.state)
+        report = check(self.home, self.state)
+        self.assertEqual(report["records"], [])
+        self.assertIn("symphron record init", report["record_fix"])
+
+    def test_the_check_reports_a_record_whose_body_is_gone(self):
+        apply(self.home, self.state)
+        self.declare()
+        body = Path(self.folder.name) / "invented.md"
+        body.unlink()
+        report = check(self.home, self.state)
+        self.assertEqual(report["records"][0]["name"], "invented")
+        self.assertIn("cannot be read", report["records"][0]["fault"])
+
+    def test_a_machine_with_no_entries_and_no_record_is_no_fault(self):
+        report = check(self.home / "nothing-here", self.state)
+        self.assertNotIn("record_fix", report)
+
+    def test_the_check_names_another_tool_at_the_same_event(self):
+        apply(self.home, self.state)
+        before = self.digest(CLAUDE)
+        report = check(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["other_entries"]["UserPromptSubmit"], "other-tool")
+        self.assertEqual(claude["other_entries"]["PreToolUse"], "other-tool")
+        self.assertEqual(self.digest(CLAUDE), before)
+
+    def test_the_check_names_another_tool_in_hermes_hooks(self):
+        self.write(
+            ".hermes/config.yaml",
+            "hooks:\n  pre_llm_call:\n    - command: 'symphron hook hermes'\n"
+            "    - command: 'other-tool think'\n",
+        )
+        report = check(self.home, self.state)
+        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
+        self.assertEqual(hermes["other_entries"]["pre_llm_call"], "other-tool")
+
+    def test_the_check_names_a_long_entry_by_its_program_only(self):
+        path = self.home / CLAUDE
+        document = self.read(CLAUDE)
+        document["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] = (
+            "/opt/bin/some-hook --payload " + "x" * 4000
+        )
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        report = check(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["other_entries"]["UserPromptSubmit"], "some-hook")
+        self.assertNotIn("xxxx", json.dumps(report))
+
+    # The reply form.
+
+    def test_the_check_compares_the_block_with_its_source(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        report = check(self.home, self.state, reply_form=self.reply())
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        self.assertEqual(codex["reply_form_check"]["state"], "matching")
+
+    def test_the_check_reports_a_source_changed_after_the_apply(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        changed = self.reply("Speak differently.\n")
+        report = check(self.home, self.state, reply_form=changed)
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        verdict = codex["reply_form_check"]
+        self.assertEqual(verdict["state"], "different")
+        self.assertNotEqual(verdict["source"], verdict["block"])
+
+    def test_the_check_reports_claude_codes_carrier_as_not_verified(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        report = check(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["reply_form_check"]["state"], "not verified")
+        self.assertIn("output style", claude["reply_form_check"]["fix"])
+
+    def test_the_check_compares_a_named_output_style(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        style = Path(self.folder.name) / "style.md"
+        style.write_text(REPLY, encoding="utf-8")
+        report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["reply_form_check"]["state"], "matching")
+
+    def test_the_check_reports_a_named_output_style_that_differs(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        style = Path(self.folder.name) / "style.md"
+        style.write_text("Something else.\n", encoding="utf-8")
+        report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        verdict = claude["reply_form_check"]
+        self.assertEqual(verdict["state"], "different")
+        self.assertEqual(verdict["file"], str(style))
 
     # The command.
 
@@ -369,6 +489,7 @@ class Install(unittest.TestCase):
             self.assertEqual(main(["install", "--check"]), 0)
         text = out.getvalue()
         self.assertIn(f"records: {self.state}", text)
+        self.assertIn("no record is in force", text)
         self.assertIn("whose environment selects the records folder", text)
 
 
