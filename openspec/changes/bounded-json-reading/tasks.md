@@ -17,5 +17,5 @@
 
 ## 3. Close
 
-- [ ] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is
+- [x] 3.1 `openspec validate --all --strict` passes, the full suite passes, and the change is
   archived into `openspec/specs/`.
