@@ -142,6 +142,11 @@ The extraction SHALL return a user-role message whose stated content kinds are e
 - **WHEN** every kind a user-role message states is listed as injected
 - **THEN** it is not returned and is counted as left out
 
+#### Scenario: The prompt of a scheduled run
+
+- **WHEN** a user-role message states only the kind of the prompt the client supplies when an automation starts a turn
+- **THEN** it is not returned and is counted as left out, and the messages the person sent in the same session are read
+
 #### Scenario: A kind the criteria do not know
 
 - **WHEN** a user-role message states an unknown kind, a mix of the user's kind with another, or no kind
