@@ -19,8 +19,9 @@ interpreter.
 
 ### Requirement: A refusal reads as text that cannot be parsed
 
-A refused text SHALL reach its caller as text that cannot be parsed, which the delivery, extraction,
-record and install specs already state for a record nested too deep to parse.
+A refused text SHALL reach its caller as text that cannot be parsed, the state the delivery and
+extraction specs name for a record nested too deep to parse and the record and install specs name
+for text that cannot be parsed.
 
 #### Scenario: The caller's handling is the one its spec states
 

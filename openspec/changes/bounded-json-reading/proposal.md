@@ -26,13 +26,14 @@ interpreter it runs on.
 
 ### Modified Capabilities
 
-None. The `delivery`, `extraction`, `record` and `install` specs already state what each caller
-does with a record nested too deep to parse; this change makes that state reachable on every
-supported interpreter.
+None. The `delivery` and `extraction` specs state what their callers do with a record nested too
+deep to parse, and the `record` and `install` specs state what theirs do with text that cannot be
+parsed, which a depth refusal is; this change makes those states reachable on every supported
+interpreter.
 
 ## Impact
 
-One new module, `fileio` left as it is, and a one-line change at each of the fifteen parse sites.
+One new module, and a one-line change at each of the fifteen parse sites.
 No dependency, no format change, no release. A payload or record between the new limit and the old
 interpreter limit, which 3.14.11 read and 3.14.10 refused, is now refused on both; nothing a client
 has been observed to write comes near the limit.
