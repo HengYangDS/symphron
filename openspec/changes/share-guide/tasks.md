@@ -7,7 +7,7 @@
 
 ## 2. Keep them derived
 
-- [x] 2.1 Add `tests/test_guide.py`: the same files in each language, the README's links, no version in a guide, relative links resolving, and every projection line of each case equal to what `project` prints for that case at that step; done when it passes and fails on a case with one projection line changed. (2026-12-10: six tests pass; `test_a_changed_projection_line_is_named` edits one projection line of the English case and the check names it.)
+- [x] 2.1 Add `tests/test_guide.py`: the same files in each language, the README's links, no version in a guide, relative links resolving, and every projection line of each case equal to what `project` prints for that case at that step; done when it passes and fails on a case with one projection line changed. (2026-12-10: eight tests pass; each step's block is compared whole and in order, an edited line and a block left out are each named, and the corrected step shows no reading.)
 
 ## 3. Close
 

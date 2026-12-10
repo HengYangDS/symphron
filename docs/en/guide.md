@@ -40,7 +40,7 @@ You need [uv](https://docs.astral.sh/uv/), [gitleaks](https://github.com/gitleak
    symphron install --check                      # report the state; changes nothing
    ```
 
-   `--reply-form` is optional. The file stays yours and Symphron keeps no copy of it; the plan names where its block lands. Symphron writes no block for Claude Code, so put the [convention below](#daily-use) in your own `CLAUDE.md`.
+   `--reply-form` is optional. The file stays yours and Symphron keeps no copy of it; the plan names where its block lands. Symphron writes no block for Claude Code: its carrier is your own output style, which `--check` reports and does not write. Put the reply form and the [convention below](#daily-use) in your output style, or in your `CLAUDE.md`.
 
 3. Do what `--check` names for each agent. Codex runs a new or changed hook only after you trust it in Codex, and Hermes only after you approve it (unless it accepts hooks automatically). Symphron grants neither.
 

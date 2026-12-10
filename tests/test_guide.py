@@ -24,8 +24,8 @@ CASES = {
         "reading": "Until 2.0 ships, no response field is removed, renamed or changes type; "
         "new fields may be added.",
         "correction": "Renaming is fine if the old name keeps working until 2.0.",
-        "new_reading": "Until 2.0 ships, no response field is removed or changes type; a field may be "
-        "renamed only if the old name keeps returning the same value.",
+        "new_reading": "Until 2.0 ships, no response field is removed or changes type; a field "
+        "may be renamed only if the old name keeps returning the same value.",
         "ask": "I read this as: [C-1 v1] {reading} Is that right?",
         "restate": "I read this as: [C-1 v2] {reading}",
         "yes": "Yes.",
@@ -97,14 +97,59 @@ def projections(language: str) -> dict[str, list[str]]:
         return steps
 
 
-def missing(case_text: str, steps: dict[str, list[str]]) -> list[str]:
-    """Projection lines the case does not show as whole lines; the two header lines at the first step only."""
-    lines_shown = set(case_text.splitlines())
-    gaps = []
-    for step, lines in steps.items():
-        for line in lines if step == "first" else lines[2:]:
-            if line and line not in lines_shown:
-                gaps.append(f"{step}: {line}")
+def blocks(case_text: str) -> list[list[str]]:
+    """The case's projection blocks, in order: every fenced `text` block."""
+    found, current = [], None
+    for line in case_text.splitlines():
+        if line.startswith("```"):
+            if current is None:
+                current = []
+                in_text = line.strip() == "```text"
+                current.append("text" if in_text else "other")
+            else:
+                if current[0] == "text":
+                    found.append(current[1:])
+                current = None
+        elif current is not None:
+            current.append(line)
+    return found
+
+
+def problems(case_text: str, steps: dict[str, list[str]]) -> list[str]:
+    """What the case gets wrong: a block missing, a block out of order, or a line that differs.
+
+    Each step must be its own block: the first carries the projection's two header lines and then
+    every line; the others carry exactly the lines after the header. A line the case adds or drops
+    is named, and a step with no block of its own is named, so a stale line fails as surely as a
+    missing step."""
+    found = blocks(case_text)
+    order = list(steps)
+
+    def body(step: str) -> list[str]:
+        return steps[step] if step == "first" else steps[step][2:]
+
+    gaps, cursor = [], 0
+    for step in order:
+        expected = body(step)
+        if cursor >= len(found):
+            gaps.append(f"{step}: no projection block")
+            continue
+        block = found[cursor]
+        if block == expected:
+            cursor += 1
+            continue
+        if block in (body(later) for later in order[order.index(step) + 1 :]):
+            gaps.append(f"{step}: no projection block")
+            continue
+        cursor += 1
+        for number, (want, got) in enumerate(zip(expected, block)):
+            if want != got:
+                gaps.append(f"{step} line {number + 1}: expected {want!r}, the case shows {got!r}")
+                break
+        if len(block) != len(expected):
+            gaps.append(f"{step}: {len(block)} lines, expected {len(expected)}")
+    if cursor < len(found):
+        gaps.append(f"{len(found)} projection blocks, expected {len(order)}")
     return gaps
 
 
@@ -124,7 +169,8 @@ class GuideFiles(unittest.TestCase):
         for language in LANGUAGES:
             with self.subTest(language=language):
                 text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
-                self.assertIsNone(re.search(r"\bv?\d+\.\d+\.\d+\b", text))
+                self.assertIsNone(re.search(r"\b\d+\.\d+(\.\d+)?\b(?<!2\.0)", text))
+                self.assertIn("CHANGELOG.md", text)
 
     def test_every_relative_link_resolves(self):
         for page in sorted(DOCS.rglob("*.md")):
@@ -140,14 +186,30 @@ class CaseProjections(unittest.TestCase):
         for language in LANGUAGES:
             with self.subTest(language=language):
                 text = (DOCS / language / "case.md").read_text(encoding="utf-8")
-                self.assertEqual(missing(text, projections(language)), [])
+                self.assertEqual(problems(text, projections(language)), [])
 
     def test_a_changed_projection_line_is_named(self):
         steps = projections("en")
         text = (DOCS / "en" / "case.md").read_text(encoding="utf-8")
-        line = next(line for line in steps["confirmed"] if line.startswith("- C-1 reading"))
-        edited = text.replace(line, line + " (edited)")
-        self.assertEqual(missing(edited, steps), [f"confirmed: {line}"])
+        shown = steps["confirmed"][2:]
+        line = next(line for line in shown if line.startswith("- C-1 reading"))
+        changed = line + " (edited)"
+        edited = text.replace(line, changed)
+        number = shown.index(line) + 1
+        expected = f"confirmed line {number}: expected {line!r}, the case shows {changed!r}"
+        self.assertEqual(problems(edited, steps), [expected])
+
+    def test_a_block_left_out_of_its_step_is_named(self):
+        steps = projections("en")
+        text = (DOCS / "en" / "case.md").read_text(encoding="utf-8")
+        block = "```text\n" + "\n".join(steps["corrected"][2:]) + "\n```\n"
+        self.assertEqual(text.count(block), 1)
+        found = problems(text.replace(block, ""), steps)
+        self.assertEqual(found, ["corrected: no projection block"])
+
+    def test_the_corrected_step_shows_no_reading(self):
+        text = (DOCS / "en" / "case.md").read_text(encoding="utf-8")
+        self.assertNotIn("C-1 reading", "\n".join(blocks(text)[1]))
 
 
 if __name__ == "__main__":

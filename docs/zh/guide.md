@@ -40,7 +40,7 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
    symphron install --check                      # 报告现状，什么也不改
    ```
 
-   `--reply-form` 可以不带。那个文件始终是你的，Symphron 不留副本；区块落在哪里，计划里会列出。Symphron 不为 Claude Code 写区块，请把[下面的约定](#平时怎么用)放进你自己的 `CLAUDE.md`。
+   `--reply-form` 可以不带。那个文件始终是你的，Symphron 不留副本；区块落在哪里，计划里会列出。Symphron 不为 Claude Code 写区块：它的落点是你自己的输出风格（output style），`--check` 只报告、不写入。请把回复格式和[下面的约定](#平时怎么用)放进你的输出风格，或者放进你的 `CLAUDE.md`。
 
 3. `--check` 会为每家列出还要做的步骤，照着做。新的或改过的钩子，Codex 要你在 Codex 里信任之后才运行，Hermes 要你批准之后才运行（设为自动接受钩子的除外）。这两件事 Symphron 都不替你做。
 
