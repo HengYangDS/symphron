@@ -359,7 +359,7 @@ class Update(HookCase):
         (self.ledgers / "status").mkdir(parents=True)
         deep = "[" * 1000 + "0" + "]" * 1000
         (self.ledgers / "status" / f"{SESSION}.json").write_text(
-            '{"state": "done", "updated_at": "2031-01-02T03:00:00Z", "deep": %s}' % deep
+            '{"state": "done", "updated_at": "2031-01-02T03:00:00Z", "deep": ' + deep + "}"
         )
         context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("cannot be read", context)

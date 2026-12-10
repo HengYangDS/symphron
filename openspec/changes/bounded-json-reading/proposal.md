@@ -15,7 +15,7 @@ interpreter it runs on.
 - Add one reader for JSON text, and one fixed depth limit it enforces, before the parser runs.
 - Route every JSON read in the product through it, so a record nested deeper than the limit is
   refused the same way on every supported interpreter.
-- Keep every existing caller's behaviour: what each caller does with an unparseable record stays
+- Keep every existing caller's behaviour: what each caller does with an unparsable record stays
   what its spec already states.
 
 ## Capabilities

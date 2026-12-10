@@ -169,7 +169,7 @@ class Install(unittest.TestCase):
         self.assertEqual((self.home / CLAUDE).read_bytes(), b"\xff\xfe{}")
 
     def test_a_configuration_past_the_depth_limit_is_refused(self):
-        document = '{"hooks": {}, "deep": %s}' % ("[" * 1000 + "0" + "]" * 1000)
+        document = '{"hooks": {}, "deep": ' + "[" * 1000 + "0" + "]" * 1000 + "}"
         (self.home / CLAUDE).write_text(document, encoding="utf-8")
 
         report = apply(self.home, self.state)
