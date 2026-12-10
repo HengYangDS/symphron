@@ -11,6 +11,6 @@ relations:
 - [Guide](guide.md): what Symphron solves, installing it from a release tag, writing a record, daily
   use, measuring the effect, uninstalling, and teams.
 - [Worked case](case.md): one invented instruction through a correction, a compaction and a switch
-  of agent, with what Symphron printed at each step.
+  of agent, with what Symphron printed along the way.
 
 The same pages in Chinese: [中文](../zh/README.md).
