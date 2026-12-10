@@ -19,7 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   other tools hold at each lifecycle event without changing them, reports a machine that holds
   entries and no record as a fault naming `record init`, and with `--reply-form` and
   `--output-style` compares each carrier's block with its source, reporting a difference with both
-  hashes and an unnamed output style as not verified.
+  hashes and an unnamed output style as not verified. A `config.toml` it cannot read is printed
+  with its fault instead of ending the check.
 - The guide states, in English and Chinese, how a record is declared and what practice an agent
   follows with it: one instruction per item, when a reading is restated, and reading the item
   rather than its projection line before an action the item allows.
