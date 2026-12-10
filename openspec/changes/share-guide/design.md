@@ -27,9 +27,12 @@ settings or third-party distributors; a release.
   the tags, as the README already does, so a release never leaves the guide out of date.
 - **The case's projections are computed in the test, not copied by hand.** The test builds the
   case's invented record and ledgers with the same helpers the state and view tests use, runs
-  `project` at the three steps the case shows, and requires every printed line (the record path
-  shortened to `~/notes/record.md`) to appear as a whole line in the case. The case shows the full
-  header once and then only the two sections; the test checks the header in the first step only.
+  `project` at the three steps the case shows, and compares each step with the case's projection
+  block for that step, in order (the record path shortened to `~/notes/record.md`). The first block
+  holds the whole projection; the later two hold only the two sections, since the header repeats.
+  A whole-block comparison names a stale or added line and a step left without its block, which a
+  check that each printed line appears somewhere in the case would miss (independent review,
+  2026-12-10).
   Surveyed first (`tool-survey`, 2026-12-10): the local skills, the skills market and the agent-native
   CLI catalogue hold nothing that checks documentation against program output. The usual tools for
   it, `doctest`, `pytest-markdown-docs` and `cog`, either run code blocks written in the document or
