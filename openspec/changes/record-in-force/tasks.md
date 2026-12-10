@@ -34,7 +34,10 @@
 - [ ] 4.1 Replace the guide's hand-written configuration with `record init` and state that session
       ids narrow a record rather than scope it, in English and Chinese; done when both guides name
       the command and neither requires `sessions`.
-- [ ] 4.2 Record the change under `Unreleased` in `CHANGELOG.md`; done when that section names the
-      record's creation, its scope and the check's reports.
-- [ ] 4.3 The suite, static analysis, `openspec validate --all --strict` and the lane's format check
+- [ ] 4.2 State the practice in both guides: what a good item holds, when an agent must restate a
+      reading, and that it reads an item before an action the item allows; done when each guide
+      states the three and neither points to another skill for them.
+- [ ] 4.3 Record the change under `Unreleased` in `CHANGELOG.md`; done when that section names the
+      record's creation, its scope, the check's reports and the guide's practice.
+- [ ] 4.4 The suite, static analysis, `openspec validate --all --strict` and the lane's format check
       pass on the commit; done when each reports pass.
