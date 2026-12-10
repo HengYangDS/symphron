@@ -5,8 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extract import UnknownFormat
-from symphron.questions import read_claude_code_questions
+from symphron.extraction import UnknownFormat, read_claude_code_questions
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from hermes_store import SESSION, HermesStore, session, store
 
-from symphron.extract import UnknownFormat, extract_hermes
+from symphron.extraction import UnknownFormat, extract_hermes
 
 
 class ExtractHermes(HermesStore):

@@ -307,7 +307,7 @@ class Install(unittest.TestCase):
 
     def test_the_check_names_a_missing_command(self):
         apply(self.home, self.state)
-        with mock.patch("symphron.install.shutil.which", return_value=None):
+        with mock.patch("symphron.install.install.shutil.which", return_value=None):
             report = check(self.home, self.state)
         self.assertIsNone(report["command"])
         self.assertIn("PATH", report["fix"])

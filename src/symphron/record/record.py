@@ -22,7 +22,8 @@ from importlib import resources
 from pathlib import Path
 
 from symphron import reading
-from symphron.extract import Message
+
+from ..extraction import Message
 
 GENESIS = ""
 

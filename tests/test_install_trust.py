@@ -282,7 +282,7 @@ class Trust(unittest.TestCase):
     def test_a_silent_codex_is_stopped_at_the_deadline(self):
         executable = self.codex("silent")
         started = time.monotonic()
-        with mock.patch("symphron.trust.DEADLINE", 1):
+        with mock.patch("symphron.install.trust.DEADLINE", 1):
             report = check(self.home, self.state, codex=executable)
         self.assertLess(time.monotonic() - started, 10)
         trust = self.agent(report, "codex")["trust"]
@@ -303,7 +303,7 @@ class Trust(unittest.TestCase):
     def test_a_child_that_ignores_sigterm_is_killed_within_the_deadline(self):
         executable = self.codex("stubborn")
         started = time.monotonic()
-        with mock.patch("symphron.trust.DEADLINE", 1):
+        with mock.patch("symphron.install.trust.DEADLINE", 1):
             report = check(self.home, self.state, codex=executable)
         self.assertLess(time.monotonic() - started, 8)
         trust = self.agent(report, "codex")["trust"]

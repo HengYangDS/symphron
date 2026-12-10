@@ -14,7 +14,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import hermes_hooks, reading
+from .. import reading
+from . import hermes_hooks
 from .faults import InstallFault
 
 DEADLINE = 20  # seconds for the whole exchange with Codex's app-server

@@ -5,9 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.questions import question_key
-from symphron.record import RewrittenWords, append, word_key
-from symphron.state import Reading, compute, store_readings
+from symphron.extraction import question_key
+from symphron.record import Reading, RewrittenWords, append, compute, store_readings, word_key
 
 AGENT, SESSION = "claude-code", "sess-invented"
 

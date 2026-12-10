@@ -13,7 +13,7 @@ import test_extract_claude_code as claude_code
 import test_questions as questions
 
 from symphron.cli import main
-from symphron.hook import handle
+from symphron.delivery import handle
 from symphron.record import entries
 
 SESSION = claude_code.SESSION
@@ -223,7 +223,7 @@ class Hook(HookCase):
         )
         printed = io.StringIO()
         with (
-            mock.patch("symphron.hook.handle", side_effect=RuntimeError("broken install")),
+            mock.patch("symphron.delivery.hook.handle", side_effect=RuntimeError("broken install")),
             mock.patch.object(sys, "stdin", io.StringIO(payload)),
             redirect_stdout(printed),
         ):
@@ -334,7 +334,7 @@ class Update(HookCase):
     def test_the_status_says_running_while_the_update_runs(self):
         from unittest import mock
 
-        from symphron import extract
+        from symphron.extraction import extract
 
         seen = []
 
@@ -342,7 +342,7 @@ class Update(HookCase):
             seen.append(self.status()["state"])
             return extract.extract_claude_code(path)
 
-        with mock.patch("symphron.hook.extract_claude_code", side_effect=extraction):
+        with mock.patch("symphron.delivery.hook.extract_claude_code", side_effect=extraction):
             self.run_hook("Stop")
         self.assertEqual(seen, ["running"])
         self.assertEqual(self.status()["state"], "done")
@@ -368,10 +368,11 @@ class Update(HookCase):
     def test_the_question_log_cannot_be_read(self):
         from unittest import mock
 
-        from symphron.extract import UnknownFormat
+        from symphron.extraction import UnknownFormat
 
         with mock.patch(
-            "symphron.hook.read_claude_code_questions", side_effect=UnknownFormat("odd block")
+            "symphron.delivery.hook.read_claude_code_questions",
+            side_effect=UnknownFormat("odd block"),
         ):
             self.run_hook("Stop")
         self.assertEqual(list(entries(self.ledgers / "words.jsonl")), [])
@@ -436,7 +437,7 @@ class Update(HookCase):
     def test_an_update_stopped_at_its_limit(self):
         from unittest import mock
 
-        with mock.patch("symphron.hook._update_limit", return_value=0):
+        with mock.patch("symphron.delivery.hook._update_limit", return_value=0):
             self.run_hook("Stop")
         status = self.status()
         self.assertEqual(status["state"], "failed")
@@ -449,13 +450,13 @@ class Update(HookCase):
         self.assertIsNone(self.run_hook("SessionStart", source=[]))
 
     def test_the_update_limit_leaves_time_before_the_stop_timeout(self):
-        from symphron.hook import _update_limit
+        from symphron.delivery import hook as delivery
 
         root = Path(__file__).resolve().parent.parent / "adapters" / "claude-code"
         stop = json.loads((root / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][
             0
         ]
-        self.assertLessEqual(_update_limit() + 10, stop["timeout"])
+        self.assertLessEqual(delivery._update_limit() + 10, stop["timeout"])
 
 
 class Plugin(unittest.TestCase):

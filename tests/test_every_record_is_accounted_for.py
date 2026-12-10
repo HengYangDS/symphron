@@ -14,7 +14,7 @@ import test_extract_codex as codex
 import test_extract_hermes as hermes
 from codex_records import wrapper
 
-from symphron.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
+from symphron.extraction import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
 
 ROUNDS = 400
 JUNK = [
@@ -326,7 +326,7 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
 
     def test_claude_code_question_log(self):
         """What the person was shown is logged once each, citable, or the run stops."""
-        from symphron.questions import question_key, read_claude_code_questions
+        from symphron.extraction import question_key, read_claude_code_questions
 
         form = claude_code.assistant_tool_use(
             "AskUserQuestion",

@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, RecursionError):
         return 0
     try:
-        from symphron import hook
+        from symphron.delivery import hook
 
         if which == "hermes":
             output = hook.handle_hermes(payload, _home())
