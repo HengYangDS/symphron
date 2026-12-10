@@ -2,6 +2,8 @@
 
 Entry point for every agent working in this repository.
 
+Use the installed ETHOS product. Run `ethos status --json` in the target worktree and follow its current result; the version-matched guidance it reports under `governance_context.agent_guidance.path` is the operating contract. OpenSpec owns accepted Change intent and its task progress. Before changing tracked files, obtain a passing current `ethos lane prewrite` decision for the exact root and paths. This file grants no mutation authority, and no host state, projection or visible Work Lane does.
+
 ## What this is
 
 A small library and command that keeps a person's own words, an agent's marked readings of them, and the state of agreement between the two, for one person working with several coding agents. `openspec/specs/` states the accepted behavior; `openspec/changes/` holds work in progress.
