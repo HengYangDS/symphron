@@ -1,6 +1,7 @@
 """Install and uninstall what Symphron writes into each agent's own configuration: the delivery
-hook entries that call `symphron hook <agent>`, and the reply-form block the person supplies. A plan comes before any write; each applying run keeps one numbered backup, written
-beside a manifest before the first write, and restores every file of the run when a write fails; an
+hook entries that call `symphron hook <agent>`, and the reply-form block the person supplies. A
+plan comes before any write; each applying run keeps one numbered backup, written beside a
+manifest before the first write, and restores every file of the run when a write fails; an
 uninstall removes only what the run wrote and checks each file against its recorded hash."""
 
 from __future__ import annotations
