@@ -79,6 +79,18 @@ From that reading, the invariants this Change holds the product to:
    write; saying "present" about what it never wrote would be a claim it cannot support.
 7. **Expiry is a state, not a silence.** A record past its end date is reported as expired with the
    one command that extends it, in both status and check.
+8. **One owner reads the configuration.** `record/config.py` parses `config.toml` and answers the two
+   questions the rest asks of it: which record serves this session, and whether a directory lies in
+   any record's scope. The delivery hooks, `record status` and `install --check` all call it. The
+   alternative, which this Change began with, is a parser per entry point: two parsers drifted in
+   days, refusing a relative scope in one and accepting it in another, and comparing paths without
+   resolving symbolic links, so `/tmp` and `/private/tmp` were different places. A rule about a
+   record is written once, and no entry point can answer it differently.
+9. **The line reaches an agent through the channel that agent reads.** Claude Code and Codex state a
+   session start, and the line goes in their own output; Hermes has no session-start shell event, so
+   its first `pre_llm_call` is the session's start, and `extra.is_first_turn` is how the client says
+   so. A record past its end date still holds its scope: its directories are covered, so they never
+   get the line, though the record serves nothing there.
 
 ## Risks / Trade-offs
 
