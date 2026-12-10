@@ -7,5 +7,5 @@
 
 ## 2. Checks
 
-- [ ] 2.1 The suite, static analysis, `openspec validate --all --strict` and the lane's format
+- [x] 2.1 The suite, static analysis, `openspec validate --all --strict` and the lane's format
       check pass on the commit; done when each reports pass.
