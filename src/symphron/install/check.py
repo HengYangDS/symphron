@@ -35,6 +35,17 @@ def _block_text(text: str) -> str | None:
     return text[text.index(BEGIN) + len(BEGIN) : text.index(END)].strip()
 
 
+def _source(path: Path | None) -> str | None:
+    """A file named as a source, or None when it is absent or cannot be read: a source this run
+    cannot read makes a comparison "not verified", never a failed check."""
+    if path is None:
+        return None
+    try:
+        return read_text(path)
+    except InstallFault:
+        return None
+
+
 def _digest(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -75,7 +86,7 @@ def check(
     entries (asking the `codex` executable given, if any), each agent's other entries at the same
     events, every record in force, whether the reply-form blocks match their source, the command,
     and any unreleased run."""
-    source = read_text(reply_form) if reply_form is not None else None
+    source = _source(reply_form)
     agents = []
     for agent, spec in ENTRIES.items():
         path = home / spec["file"]
@@ -134,14 +145,8 @@ def check(
             named["block_file"] = str(path)
             named["reply_form_check"] = verdict
     claude = next(a for a in agents if a["name"] == "claude-code")
-    claude["reply_form_check"] = (
-        _compared(
-            read_text(output_style) if output_style.exists() else None,
-            source,
-            output_style,
-        )
-        if output_style is not None
-        else {
+    if output_style is None:
+        claude["reply_form_check"] = {
             "state": "not verified",
             "file": str(home / ENTRIES["claude-code"]["file"]),
             "fix": (
@@ -149,7 +154,20 @@ def check(
                 "`--output-style PATH --reply-form PATH` to compare it"
             ),
         }
-    )
+    else:
+        style = _source(output_style)
+        claude["reply_form_check"] = (
+            _compared(style, source, output_style)
+            if style is not None
+            else {
+                "state": "not verified",
+                "file": str(output_style),
+                "fix": (
+                    f"the file {output_style} cannot be read as UTF-8 text; compare it by hand "
+                    "with the reply form"
+                ),
+            }
+        )
     try:
         records = record_states(state)
     except RecordFault as fault:
