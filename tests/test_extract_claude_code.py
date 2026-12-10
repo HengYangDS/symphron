@@ -243,7 +243,7 @@ class ExtractClaudeCode(unittest.TestCase):
 
     def test_a_line_past_the_depth_limit_is_counted_as_unreadable(self):
         record = user("Still here.", "n-17", origin={"kind": "human"})
-        line = json.dumps(record)[:-1] + ', "deep": %s}' % ("[" * 1000 + "0" + "]" * 1000)
+        line = json.dumps(record)[:-1] + ', "deep": ' + "[" * 1000 + "0" + "]" * 1000 + "}"
 
         result = self.run_on([line])
 

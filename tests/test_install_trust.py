@@ -367,10 +367,8 @@ class Trust(unittest.TestCase):
 
     def test_an_allowlist_past_the_depth_limit_is_unread(self):
         approvals = [{"event": "pre_llm_call", "command": "symphron hook hermes"}]
-        document = '{"approvals": %s, "deep": %s}' % (
-            json.dumps(approvals),
-            "[" * 1000 + "0" + "]" * 1000,
-        )
+        deep = "[" * 1000 + "0" + "]" * 1000
+        document = '{"approvals": ' + json.dumps(approvals) + ', "deep": ' + deep + "}"
 
         self.write(ALLOWLIST, document.encode())
 
