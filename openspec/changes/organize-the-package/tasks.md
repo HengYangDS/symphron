@@ -18,4 +18,4 @@
 ## 4. Review and close
 
 - [x] 4.1 An independent reviewer reads the whole change; done when findings are answered in code or design. Done 2026-12-10: `ocr` read `ee65497..bba6a3c` and raised one low finding — the two reader modules share their names with their functions. Its suggested rename was tried and withdrawn because the write gate reads it as a deleted input; the design records that reason and the paths that reach the modules.
-- [ ] 4.2 Archive the Change; done when the archive succeeds with every box ticked.
+- [x] 4.2 Archive the Change; done when the archive succeeds with every box ticked. Done 2026-12-10: every box above is ticked and the archive runs on this head.
