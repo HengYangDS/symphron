@@ -36,7 +36,8 @@ CASES = {
         "task": "订单列表加上分页。",
         "reading": "2.0 发布之前，响应里的字段不删、不改名、不改类型；可以加新字段。",
         "correction": "改名可以，旧名字在 2.0 之前要一直能用。",
-        "new_reading": "2.0 发布之前，响应里的字段不删、不改类型；要改名，旧名字必须继续返回同样的值。",
+        "new_reading": "2.0 发布之前，响应里的字段不删、不改类型；"
+        "要改名，旧名字必须继续返回同样的值。",
         "ask": "我这样理解：[C-1 v1] {reading} 对吗？",
         "restate": "我这样理解：[C-1 v2] {reading}",
         "yes": "认可",
@@ -142,7 +143,7 @@ def problems(case_text: str, steps: dict[str, list[str]]) -> list[str]:
             gaps.append(f"{step}: no projection block")
             continue
         cursor += 1
-        for number, (want, got) in enumerate(zip(expected, block)):
+        for number, (want, got) in enumerate(zip(expected, block, strict=False)):
             if want != got:
                 gaps.append(f"{step} line {number + 1}: expected {want!r}, the case shows {got!r}")
                 break
