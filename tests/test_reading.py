@@ -65,9 +65,16 @@ class Strings(unittest.TestCase):
         self.assertEqual(loads(text), {"a": value})
 
     def test_a_closing_bracket_in_a_string_does_not_close_anything(self):
-        text = json.dumps({"a": "]" * 10000}) + "\n"
+        text = "[" * MAX_DEPTH + '"]"' + "[0]" + "]" * MAX_DEPTH
 
-        self.assertEqual(loads(text), {"a": "]" * 10000})
+        with self.assertRaises(NestedTooDeep):
+            loads(text)
+
+    def test_an_escaped_backslash_before_the_closing_quote_hides_no_bracket(self):
+        text = '{"a": "\\\\", "b": ' + "[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1) + "}"
+
+        with self.assertRaises(NestedTooDeep):
+            loads(text)
 
     def test_an_unterminated_string_is_left_to_the_parser(self):
         with self.assertRaises(json.JSONDecodeError):

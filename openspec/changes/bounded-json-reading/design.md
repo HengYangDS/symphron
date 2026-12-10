@@ -29,11 +29,13 @@ refusal.
   that judges the text, and the value it returns is returned unchanged.
 - **A refusal is an exception the existing callers already catch.** The reader raises one class
   derived from both `ValueError` and `RecursionError`: every site today catches at least one of
-  those for "not parseable", so no site gains a new code path and none is left unguarded by
-  omission. The class's docstring says why it derives from both.
+  those for "not parseable", so no site needs a new branch to refuse it and none is left unguarded
+  by omission. A site that catches only `ValueError` now refuses a text deeper than the old
+  interpreter limit instead of letting `RecursionError` escape, which is the state its spec
+  already gives that text. The class's docstring says why it derives from both.
 - **Fourteen of the fifteen sites change one call; the fifteenth changes to reading the stream first.**
-  `json.load(sys.stdin)` reads a stream; the reader takes text, so the hook reads stdin to text and
-  passes it. Decoding remains where it already is for bytes sources.
+  `json.load(sys.stdin)` reads a stream, so the reader's `load` reads the stream and passes its
+  text to the same read. Decoding remains where it already is for bytes sources.
 - **Surveyed first** (`tool-survey`, 2026-12-10): the local skills, the skills market and the
   agent-native CLI catalogue hold nothing that bounds JSON nesting for a standard-library Python
   package. The usual answer in the wider ecosystem is to raise the interpreter's recursion limit
@@ -45,9 +47,10 @@ refusal.
 - **A record between 512 and the interpreter's limit is now refused on every interpreter.** No
   client has been observed to write one; the cost is that such a record is counted as unreadable
   rather than read, which is the behaviour the specs state for records nested too deep.
-- **The scan walks each parsed text once more.** Session files are read line by line; the walk is
-  linear in the line and the parse follows immediately, so the added cost is a fraction of the
-  parse, and it is bounded by an early stop.
+- **The scan walks each parsed text once more.** Measured here on 2026-12-10: 18.7 MB in 0.35 s,
+  about 54 MB a second, which is twenty times the 0.017 s the parse took. It is linear in the
+  text and stops at the first level past the limit; no client file observed comes near a
+  megabyte.
 - **Depth is counted on the text, before the parser.** A malformed text can be refused for depth
   before it would be refused for syntax; both are "cannot be parsed", and no caller distinguishes
   them.
