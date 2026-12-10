@@ -273,6 +273,9 @@ def _install_lines(operation: str, report: dict) -> str:
                 )
         lines.append(f"records: {report.get('records_home')}")
         for record in report.get("records", []):
+            if "fault" in record:
+                lines.append(f"  record {record['name']}: {record['fault']}")
+                continue
             lines.append(
                 f"  record {record['name']}: {record['total']} items; {record['expiry']}; "
                 f"body {record.get('current', '—')}"
