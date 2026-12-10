@@ -12,7 +12,7 @@ from pathlib import Path
 import codex_records
 
 from symphron.cli import main
-from symphron.hook import handle_codex
+from symphron.delivery import handle_codex
 
 SESSION = codex_records.THREAD
 BODY = """### D-1 · decision · active

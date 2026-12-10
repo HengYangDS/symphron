@@ -14,7 +14,7 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from symphron.record import append, entries
+from .record import append, entries
 
 
 class StateFault(Exception):

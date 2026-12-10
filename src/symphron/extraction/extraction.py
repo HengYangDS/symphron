@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from . import reading
+from .. import reading
 
 
 class UnknownFormat(Exception):

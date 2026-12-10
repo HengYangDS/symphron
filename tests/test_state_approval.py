@@ -6,7 +6,7 @@ import unittest
 
 from test_state import Ledgers, append, at_seconds, reading, said, sha, shown, word_key
 
-from symphron.state import StateFault
+from symphron.record import StateFault
 
 
 class Approval(unittest.TestCase):

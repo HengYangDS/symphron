@@ -19,10 +19,16 @@ from importlib import resources
 from pathlib import Path
 
 from symphron import reading
-from symphron.extract import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
-from symphron.questions import read_claude_code_questions, store_questions
-from symphron.record import Unfinished, store_words
-from symphron.view import project
+
+from ..extraction import (
+    UnknownFormat,
+    extract_claude_code,
+    extract_codex,
+    extract_hermes,
+    read_claude_code_questions,
+    store_questions,
+)
+from ..record import Unfinished, project, store_words
 
 PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted"}
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from symphron.extract import (
+from .extract import (
     Extraction,
     UnknownFormat,
     _criteria,

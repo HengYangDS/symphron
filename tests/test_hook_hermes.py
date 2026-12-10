@@ -12,7 +12,7 @@ from pathlib import Path
 from hermes_store import SESSION, session, store
 
 from symphron.cli import main
-from symphron.hook import handle_hermes
+from symphron.delivery import handle_hermes
 from symphron.record import entries
 
 SESSION = SESSION

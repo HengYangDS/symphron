@@ -7,9 +7,7 @@ from pathlib import Path
 
 from test_state import Ledgers, at, said, shown
 
-from symphron.record import append
-from symphron.state import StateFault
-from symphron.view import parse_body, project
+from symphron.record import StateFault, append, parse_body, project
 
 BODY = """# Invented record
 

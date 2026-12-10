@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extract import UnknownFormat, extract_hermes
+from symphron.extraction import UnknownFormat, extract_hermes
 
 SESSION = "sess-invented-1"
 MESSAGE_COLUMNS = (

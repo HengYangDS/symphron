@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from symphron.extract_codex import extract_codex
-from symphron.extract_hermes import extract_hermes
-from symphron.extraction import (
+from .extract_codex import extract_codex
+from .extract_hermes import extract_hermes
+from .extraction import (
     Extraction,
     Message,
     UnknownFormat,

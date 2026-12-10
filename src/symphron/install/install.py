@@ -11,7 +11,8 @@ import json
 import shutil
 from pathlib import Path
 
-from . import hermes_hooks, reading, trust
+from .. import reading
+from . import hermes_hooks, trust
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, sha256
 from .install_run import Run

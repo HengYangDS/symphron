@@ -9,7 +9,7 @@ from pathlib import Path
 
 from test_state import Ledgers, at, said, shown
 
-from symphron.view import project
+from symphron.record import project
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"

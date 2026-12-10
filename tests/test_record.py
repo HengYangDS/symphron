@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extract import Message
+from symphron.extraction import Message
 from symphron.record import LedgerFault, RewrittenWords, append, entries, store_words, verify
 
 
@@ -308,7 +308,7 @@ class Redaction(unittest.TestCase):
     def test_stored_messages_are_not_scanned_again(self):
         from unittest import mock
 
-        from symphron import record
+        from symphron.record import record
 
         batch = [message(f"token {TOKEN}"), message("keep the old name", record="rec-2")]
         store_words(self.path, batch)
@@ -337,7 +337,7 @@ class Redaction(unittest.TestCase):
     def test_the_scanner_cannot_run(self):
         from unittest import mock
 
-        from symphron import record
+        from symphron.record import record
 
         with mock.patch.object(record, "_scanner", return_value="/nonexistent/gitleaks"):
             with self.assertRaises(record.RedactionUnavailable):
@@ -367,8 +367,7 @@ class Carry(unittest.TestCase):
         }
 
     def test_a_crash_inside_the_first_append_leaves_a_whole_append(self):
-        from symphron import record
-        from symphron.record import word_key
+        from symphron.record import record, word_key
 
         first = record._line(record.GENESIS, self.row("written, head not", record="rec-0"))
         self.path.write_bytes(first)
@@ -380,8 +379,7 @@ class Carry(unittest.TestCase):
         self.assertEqual(self.path.with_name(self.path.name + ".uncommitted").read_bytes(), first)
 
     def test_a_fresh_ledger_has_its_head_before_its_first_line(self):
-        from symphron import record
-        from symphron.record import word_key
+        from symphron.record import record, word_key
 
         append(self.path, [self.row("one")], key=word_key)
         self.assertTrue(record._head_path(self.path).exists())
@@ -391,7 +389,7 @@ class Carry(unittest.TestCase):
         import time
         from unittest import mock
 
-        from symphron import record
+        from symphron.record import record
 
         with mock.patch.object(record.subprocess, "run") as run:
             stored = record.redact_texts(["anything"], time.monotonic() - 1)
@@ -399,7 +397,7 @@ class Carry(unittest.TestCase):
         run.assert_not_called()
 
     def test_a_question_holding_a_secret_is_stored_redacted(self):
-        from symphron.questions import QuestionLog, Shown, store_questions
+        from symphron.extraction import QuestionLog, Shown, store_questions
 
         question = Shown(
             agent="claude-code",

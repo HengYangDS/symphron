@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from symphron import reading
-from symphron.extraction import (
+
+from .extraction import (
     Extraction,
     UnknownFormat,
     _criteria,

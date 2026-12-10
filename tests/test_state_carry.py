@@ -6,8 +6,7 @@ import unittest
 
 from test_state import Ledgers, at, at_seconds, reading, said, sha, shown
 
-from symphron.record import append
-from symphron.state import StateFault
+from symphron.record import StateFault, append
 
 
 class Carry(unittest.TestCase):

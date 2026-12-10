@@ -14,8 +14,8 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
-from symphron.record import append, entries
-from symphron.state import (
+from .record import append, entries
+from .state import (
     Reading,
     StateFault,
     compute,

@@ -51,3 +51,11 @@ def _refuse_past_the_limit(text: str) -> None:
                 raise NestedTooDeep(f"the JSON text is nested deeper than {MAX_DEPTH} levels")
         elif character in "]}":
             depth -= 1
+
+
+__all__ = [
+    "MAX_DEPTH",
+    "NestedTooDeep",
+    "load",
+    "loads",
+]
