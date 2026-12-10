@@ -7,6 +7,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from symphron import reading
 from symphron.extraction import (
     Extraction,
     UnknownFormat,
@@ -35,7 +36,7 @@ def _config(session: sqlite3.Row) -> dict:
     if raw is None or raw == "":
         return {}
     try:
-        config = json.loads(raw)
+        config = reading.loads(raw)
     except (json.JSONDecodeError, RecursionError) as error:
         msg = f"session {session['id']!r} has a model_config that is not valid JSON"
         raise UnknownFormat(msg) from error
@@ -66,7 +67,7 @@ def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
     if not content.startswith(prefix):
         return content, 0
     try:
-        parts = json.loads(content[len(prefix) :])
+        parts = reading.loads(content[len(prefix) :])
     except (json.JSONDecodeError, RecursionError):
         parts = None
     if not isinstance(parts, list):
@@ -220,7 +221,7 @@ def extract_hermes(path: Path) -> Extraction:
             _leave_out(result, next(reason for reason, holds in client_marks.items() if holds))
             continue
         try:
-            payload = json.loads(row["content"] or "")
+            payload = reading.loads(row["content"] or "")
         except (json.JSONDecodeError, RecursionError):
             payload = None
         if not isinstance(payload, dict):

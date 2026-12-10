@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import hermes_hooks
+from . import hermes_hooks, reading
 from .faults import InstallFault
 
 DEADLINE = 20  # seconds for the whole exchange with Codex's app-server
@@ -158,7 +158,7 @@ def _reply(lines: queue.Queue, ident: int, method: str, end: float) -> object:
         if not line.strip():
             continue
         try:
-            message = json.loads(line)
+            message = reading.loads(line)
         except ValueError:
             raise Unread("unexpected reply") from None
         if not isinstance(message, dict):
@@ -222,7 +222,7 @@ def hermes(home: Path, text: str, path: Path, events: list[str], command: str) -
 def _approvals(path: Path) -> tuple[set[tuple[str, str]], bool]:
     """The approved `(event, command)` pairs and whether the allowlist can be trusted."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        raw = reading.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return set(), True
     except (ValueError, OSError, UnicodeDecodeError):

@@ -168,6 +168,15 @@ class Install(unittest.TestCase):
         self.assertIn("refused", claude["status"])
         self.assertEqual((self.home / CLAUDE).read_bytes(), b"\xff\xfe{}")
 
+    def test_a_configuration_past_the_depth_limit_is_refused(self):
+        document = '{"hooks": {}, "deep": %s}' % ("[" * 1000 + "0" + "]" * 1000)
+        (self.home / CLAUDE).write_text(document, encoding="utf-8")
+
+        report = apply(self.home, self.state)
+
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertIn("refused", claude["status"])
+
     def test_a_failed_run_restores_every_file(self):
         directory = self.home / ".codex"
         before = (self.digest(CLAUDE), self.digest(CODEX_HOOKS))

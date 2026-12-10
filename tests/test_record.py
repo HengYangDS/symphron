@@ -112,6 +112,14 @@ class Ledger(unittest.TestCase):
         with self.assertRaises(LedgerFault):
             verify(self.path)
 
+    def test_a_line_past_the_depth_limit_cannot_be_written_back(self):
+        append(self.path, [{"key": "a"}])
+        with open(self.path, "a") as ledger:
+            ledger.write('{"prev":"","entry":{"bad":' + "[" * 1000 + "0" + "]" * 1000 + "}}\n")
+        with self.assertRaises(LedgerFault) as raised:
+            verify(self.path)
+        self.assertIn("can be written back", str(raised.exception))
+
     def test_a_missing_ledger_is_empty(self):
         self.assertEqual(verify(self.path), 0)
         self.assertEqual(list(entries(self.path)), [])

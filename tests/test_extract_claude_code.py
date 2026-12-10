@@ -241,6 +241,15 @@ class ExtractClaudeCode(unittest.TestCase):
         self.assertEqual([m.text for m in result.messages], ["Still here."])
         self.assertEqual(result.unreadable_lines, 2)
 
+    def test_a_line_past_the_depth_limit_is_counted_as_unreadable(self):
+        record = user("Still here.", "n-17", origin={"kind": "human"})
+        line = json.dumps(record)[:-1] + ', "deep": %s}' % ("[" * 1000 + "0" + "]" * 1000)
+
+        result = self.run_on([line])
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.unreadable_lines, 1)
+
     def test_form_returned_with_no_answer_is_left_out_and_counted(self):
         asking = assistant_tool_use(
             "AskUserQuestion", "t-50", {"questions": [{"question": "Which layout?"}]}
