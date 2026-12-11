@@ -92,7 +92,7 @@ def _read_head(path: Path) -> tuple[int, str]:
         head = reading.loads(_head_path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return 0, GENESIS
-    except (UnicodeDecodeError, ValueError):
+    except UnicodeDecodeError, ValueError:
         raise LedgerFault(path, 0, "has a head that is not JSON") from None
     if not (
         isinstance(head, dict)
@@ -127,7 +127,7 @@ def _checked(path: Path, number: int, line: bytes, prev: str) -> tuple[str, dict
             and isinstance(record["entry"], dict)
             else None
         )
-    except (UnicodeError, ValueError, TypeError, RecursionError):
+    except UnicodeError, ValueError, TypeError, RecursionError:
         raise LedgerFault(path, number, "is not a JSON line that can be written back") from None
     if expected is None:
         raise LedgerFault(path, number, "is not a ledger entry")
@@ -340,7 +340,9 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
     """Each text with every secret the scanner finds replaced by a mark naming its rule, and the
     number of places replaced. One scanner run per text; a scanner that cannot run raises
     RedactionUnavailable. With a deadline (a `time.monotonic()` value), scanning stops there and
-    the texts scanned so far are returned, so the result may be shorter than `texts`."""
+    the texts scanned so far are returned, so the result may be shorter than `texts`; a run cut
+    short by the deadline is the deadline reached, while a run that outlasts the scanner's own
+    limit is a scanner that did not finish."""
     rules, scanner = _redaction(), _scanner()
     if scanner is None or not os.access(scanner, os.X_OK):
         raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
@@ -348,17 +350,27 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
     def left() -> float:
         return float("inf") if deadline is None else deadline - time.monotonic()
 
+    def limit() -> tuple[float, bool]:
+        """A run's timeout, and whether it is the deadline rather than the scanner's limit."""
+        remaining = left()
+        return min(rules["deadline_seconds"], remaining), remaining < rules["deadline_seconds"]
+
     if left() <= 0:
         return []
+    timeout, by_deadline = limit()
     try:
         version = subprocess.run(
             [scanner, "version"],
             capture_output=True,
             text=True,
-            timeout=min(rules["deadline_seconds"], left()),
+            timeout=timeout,
             stdin=subprocess.DEVNULL,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired as error:
+        if by_deadline:
+            return []
+        raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
+    except OSError as error:
         raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
     found = tuple(int(n) for n in re.findall(r"\d+", version.stdout)[:3])
     if version.returncode != 0 or found < tuple(
@@ -372,6 +384,7 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
     for text in texts:
         if left() <= 0:
             break
+        timeout, by_deadline = limit()
         try:
             run = subprocess.run(
                 [
@@ -392,9 +405,13 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
                 input=text,
                 capture_output=True,
                 text=True,
-                timeout=min(rules["deadline_seconds"], left()),
+                timeout=timeout,
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except subprocess.TimeoutExpired as error:
+            if by_deadline:
+                break
+            raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
+        except OSError as error:
             raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
         if run.returncode != 0:
             raise RedactionUnavailable(

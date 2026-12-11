@@ -213,8 +213,8 @@ def serving(
     if len(found) > 1:
         names = " and ".join(repr(record["name"]) for record in found)
         raise ConfigFault(
-            f"session {session} is served by records {names}: one names it in `sessions` and "
-            "another holds its directory in `scope`, and two records never serve one session"
+            f"session {session} is served by records {names}, each through its `sessions`, its "
+            "`conversations` or its `scope`, and two records never serve one session"
         )
     return found[0] if found else None
 

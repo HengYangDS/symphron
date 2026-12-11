@@ -44,8 +44,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   record under the ledgers' `cursors/`. It then reads the other session records the record names,
   and those it has read before that have grown. A pass stops reading at half its limit and moves its
   place only past what is stored; the status and the projection's first line say how many bytes are
-  still to be read and which named sessions have no record. Before, each turn read the whole record
-  three times, which took 28 to 53 seconds on records of 570 and 704 MB.
+  still to be read and which named sessions have no record. A session record that cannot be read
+  is named in the status and the others are still read; a question already stored is not scanned
+  again. Before, each turn read the whole record three times, which took 28 to 53 seconds on
+  records of 570 and 704 MB.
 - The hook timeout is declared once, in `conventions.toml`: 15 seconds, of which 5 are kept for
   starting and answering, so the update's limit is 10. The installer writes it into every entry and
   the Claude Code plugin carries it; before, the plugin gave 10 seconds to a prompt and 60 to the end
@@ -61,6 +63,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - `README.md` names the public repository only: the sentence giving the organization's GitLab
   location is gone, since a public reader cannot open it and the publication declaration already
   names that peer.
+
+### Fixed
+
+- A secret scan that the update's deadline cuts short ends the store with what was scanned, as the
+  deadline intends; before, the scanner's timeout was reported as the scanner not finishing, and the
+  update failed without storing the messages it had scanned.
+- Buttons whose call was refused before it ran answer nothing: a message equal to one of their labels
+  is the person's own words. An MCP server's refusal of a call's arguments ("Input validation
+  error") is recognised as a refusal, and a refused call whose options are not objects no longer
+  stops the read.
 
 ## [0.3.0] - 2026-12-10
 

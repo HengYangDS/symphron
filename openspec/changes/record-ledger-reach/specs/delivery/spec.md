@@ -92,13 +92,23 @@ time and outcome of the update, and what remains to be read, beside the ledgers.
 
 #### Scenario: A named session whose record is not found
 
-- **WHEN** a session the record names has no record beside the current one
+- **WHEN** a session the record names has no record beside the current one and none the update read before
 - **THEN** the status names that session and nothing is read for it
 
 #### Scenario: The record cannot be read
 
 - **WHEN** a session record the update reads has a shape the extraction or the question log does not know, or a line that is not readable JSON
-- **THEN** nothing the update read from that record is stored, its place does not move, the failure is recorded beside the ledgers naming the record, and the next projection says that the update failed and why
+- **THEN** nothing the update read from that record is stored, its place does not move, the other session records are still read, the failure is recorded beside the ledgers naming the record, and the next projection says that the update failed and why
+
+#### Scenario: The session's own record is not there
+
+- **WHEN** the record a turn's end names for its session is not there
+- **THEN** the update is recorded as failed, naming the path
+
+#### Scenario: A session the record no longer names
+
+- **WHEN** a record that names sessions no longer names one it read before
+- **THEN** that session's record is not continued
 
 #### Scenario: An update stopped before it finished
 

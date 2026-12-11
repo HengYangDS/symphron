@@ -66,5 +66,6 @@ unshown_blocks = ["thinking", "tool_use"]
 unshown_flags = ["isSidechain", "isApiErrorMessage"]
 unshown_models = ["<synthetic>"]
 # A tool call whose result is an error containing one of these was refused before it ran, so a question
-# it carried was never shown.
-refused_before_shown = ["InputValidationError"]
+# or an option it carried was never shown. The first is the client's own tools' wording; the second is
+# an MCP server's refusal of a call's arguments (JSON-RPC -32602), as client 2.1.330 recorded it.
+refused_before_shown = ["InputValidationError", "Input validation error"]

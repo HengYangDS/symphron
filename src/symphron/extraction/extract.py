@@ -16,6 +16,7 @@ from .extraction import (
     _leave_out,
     _records,
     _stops_on_an_unexpected_shape,
+    _tool_results,
 )
 
 __all__ = [
@@ -60,12 +61,14 @@ class ClaudeCodeWords:
         self.prefixes = tuple(criteria["other_prefixes"])
         self.carriers = criteria["user_role_records"]
         self.checked = set(criteria["checked_versions"])
+        self.refused_markers = criteria["assistant"]["refused_before_shown"]
         state = state or {}
         self.asked: dict[str, str] = dict(state.get("asked") or {})  # form call id -> control
         # buttons shown just before the next reply, with the id of the call that showed them
+        # labels are None when the options are not objects, which the call's result must explain
         kept = state.get("offered")
-        self.offered: tuple[str, str, set[str], str] | None = (
-            (kept[0], kept[1], set(kept[2]), kept[3]) if kept else None
+        self.offered: tuple[str, str, set[str] | None, str] | None = (
+            (kept[0], kept[1], None if kept[2] is None else set(kept[2]), kept[3]) if kept else None
         )
 
     def state(self) -> dict:
@@ -73,7 +76,12 @@ class ClaudeCodeWords:
         offered = self.offered
         return {
             "asked": dict(self.asked),
-            "offered": [offered[0], offered[1], sorted(offered[2]), offered[3]]
+            "offered": [
+                offered[0],
+                offered[1],
+                None if offered[2] is None else sorted(offered[2]),
+                offered[3],
+            ]
             if offered
             else None,
         }
@@ -112,7 +120,16 @@ class ClaudeCodeWords:
                     self.asked[block.get("id")] = control["tool"]
                     self.offered = None  # a newer question withdraws buttons offered before it
                 else:
-                    labels = {o.get(control["label"]) for o in asks.get(control["options"]) or []}
+                    options = asks.get(control["options"]) or []
+                    labels = (
+                        {
+                            o[control["label"]]
+                            for o in options
+                            if isinstance(o.get(control["label"]), str)
+                        }
+                        if all(isinstance(o, dict) for o in options)
+                        else None
+                    )
                     self.offered = (
                         control["tool"],
                         asks.get(control["question"], ""),
@@ -152,6 +169,9 @@ class ClaudeCodeWords:
             else None
         )
         form = isinstance(answers, dict) and isinstance(content, list)
+        if tool_result and self.offered:
+            if _tool_results(record, self.refused_markers).get(self.offered[3]):
+                self.offered = None  # refused before it ran: the buttons were never shown
         if tool_result and not form:
             _leave_out(
                 result, "tool result"
@@ -248,6 +268,11 @@ class ClaudeCodeWords:
             evidence += f"; {others} content block(s) that are not text"
         if source == "relayed":
             self.keep(record, source, text, evidence, sender=origin.get("from"))
+        elif source == "own" and live and live[2] is None:
+            raise UnknownFormat(
+                f"{live[0]} offered options that are not objects, and its result does not say "
+                "the call was refused before it was shown"
+            )
         elif source == "own" and live and text in live[2]:
             self.keep(
                 record,

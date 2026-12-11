@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import json
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -80,12 +81,36 @@ def _records(path: Path, result: Extraction):
                 continue
             try:
                 record = reading.loads(line.decode("utf-8"))
-            except (ValueError, RecursionError):
+            except ValueError, RecursionError:
                 record = None
             if isinstance(record, dict):
                 yield record
             else:
                 result.unreadable_lines += 1
+
+
+def _tool_results(record: dict, markers) -> dict[str, bool]:
+    """The tool results a user record carries, by call id: whether each is an error holding one of
+    the markers of a call refused before it ran, so that nothing it carried was shown."""
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if record.get("type") != "user" or not isinstance(content, list):
+        return {}
+    found = {}
+    for block in content:
+        if not (
+            isinstance(block, dict)
+            and block.get("type") == "tool_result"
+            and block.get("tool_use_id")
+        ):
+            continue
+        refused = False
+        if block.get("is_error"):
+            said = block.get("content")
+            said = said if isinstance(said, str) else json.dumps(said, ensure_ascii=False)
+            refused = any(marker in said for marker in markers)
+        found[block["tool_use_id"]] = refused
+    return found
 
 
 def _keep(
