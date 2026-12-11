@@ -43,6 +43,10 @@ None.
   inside the hook's timeout.
 - `record`: `record init` declares session ids, conversation ids and a budget, and needs a scope, a
   session or a conversation.
+- `extraction`: buttons whose call was refused before it ran offer nothing, and a refusal an MCP
+  server reports is recognised as one. Reading the records of the machine this was measured on
+  found both: a refused call's options were still taken as offered, and one whose options were not
+  objects stopped the read of an earlier session.
 
 ## Impact
 

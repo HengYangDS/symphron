@@ -38,19 +38,30 @@ are fed and which sessions a record names.
    gives. The checks that refuse a record seen twice hold within a pass; across passes the ledgers'
    keys do that work, and a repeat that differs stops the store as before. The readers become
    walkers that take one record at a time, and a whole read is the walker fed every record, so the
-   two paths cannot drift. A survey of the installed Skills, the Skills library and market, the
+   two paths cannot drift. Both walkers read a call's refusal from one function, so the words
+   reader withdraws buttons whose call was refused before it ran, as the question reader already
+   skipped their question; a refused call whose options are not objects is therefore read, and one
+   that was not refused stops the read. A survey of the installed Skills, the Skills library and market, the
    agent-native CLI catalogue and the installed tools found no incremental reader for a
    client's private record format; the product stays on the standard library.
 3. **A pass stops at a share of the limit, and the place moves only with what is stored.** Reading
    stops at a record boundary when half the update's limit is spent; the rest stores the words and
    questions read. The cursor is written only when everything read in the pass is stored. A store
    stopped at its deadline leaves the cursor where it was, and the next pass reads the same lines
-   again and scans only what is not yet stored, so each pass makes progress. The status says how many
+   again and scans only what is not yet stored, so each pass makes progress: a word or a question
+   already stored unredacted is compared, not scanned again. A secret scan cut short by the
+   deadline is the deadline reached, not a scanner that failed. An agent record whose control
+   call never had a result is logged at the person's next prompt, which a call never outlives; at
+   the end of a session record it waits, and the status counts it as `waiting`. The status says how many
    bytes of the sessions' records remain, and the projection's status line repeats it.
 4. **The update reaches every session the record serves.** After the session that ended the turn,
    the update continues the record's other cursors whose files have grown, then the sessions the
    record names that it has not read yet, found beside the current record under the name the
-   client's criteria give. A file that is not there is named in the status, not guessed elsewhere.
+   client's criteria give, or where the update read it before. A file that is not there is named
+   in the status, not guessed elsewhere. A record that names sessions continues only those; one
+   narrowed by scope or conversation alone continues every record it has read. A session record
+   that cannot be read is named with its fault, and the update still reads the others; the
+   session's own record not being there is a failure too.
    The alternative, a command the person runs over old records, keeps calling on the person and
    misses each later continuation.
 5. **A session is named by its session id or its conversation id.** The client's criteria may name an
@@ -92,12 +103,25 @@ are fed and which sessions a record names.
   start stops the store and is reported, as any differing repeat is.
 - **Old records are re-read when they grow.** A record the client no longer writes does not grow,
   and its cursor costs one stat per update.
+- **A session the agent starts inherits the conversation id.** The variable is in the environment
+  of every process the client starts, so a `claude` the agent runs inside the conversation would
+  very likely be served by a record that lists the conversation, and its prompts read. The same
+  holds already for any session started inside a record's scope; whether the person's words are
+  told apart from an agent's prompt there is the extraction's origin rule, not the serving rule.
+  Not yet measured; a marker the client sets for such a session, once checked, would join the
+  criteria beside the conversation variable.
+- **The limit is not a hard bound.** Reading and scanning stop at the limit, but a writer's wait
+  for the ledger lock (up to `lock_wait_seconds`) and the parse of the ledgers before a store are
+  outside it. An update killed at the hook's timeout leaves its status `running`, which the next
+  projection reports, and its cursor where it was, so nothing is lost and nothing is stored twice.
 
 ## Migration
 
 - A configuration and ledgers written before this Change keep their meaning; no file is rewritten.
-- The installer's next `--apply` writes the declared timeout into each agent's entries; an entry
-  with another timeout is replaced, not added beside.
+- The declared timeout is the 15 seconds the installer already wrote, so installed entries keep
+  their meaning. An entry edited by hand to another timeout is left as it is: the installer
+  compares command and matcher, not the timeout. If the declared timeout changes, that comparison
+  is where the timeout joins, for JSON entries and Hermes's block alike.
 - The machine this was measured on is migrated after the Change lands, as the record-in-force design
   states: declare the two records with their conversation and session ids, let the update read their
   sessions, compare the two projections, then retire the older projector.

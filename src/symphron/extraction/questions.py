@@ -4,8 +4,8 @@ the agent."""
 
 from __future__ import annotations
 
+import copy
 import hashlib
-import json
 import re
 import tomllib
 from collections import Counter
@@ -14,12 +14,12 @@ from importlib import resources
 from pathlib import Path
 
 from .extract import (
-    Extraction,
     UnknownFormat,
     _criteria,
     _records,
     _stops_on_an_unexpected_shape,
 )
+from .extraction import _tool_results
 
 
 @dataclass(frozen=True)
@@ -73,28 +73,6 @@ def question_key(entry: dict) -> tuple:
     )
 
 
-def _refused_calls(path: Path, markers: list[str]) -> set[str]:
-    """Ids of tool calls whose result is an error that marks a refusal before the tool ran."""
-    refused, ignored = set(), Extraction()
-    for record in _records(path, ignored):
-        content = (
-            (record.get("message") or {}).get("content")
-            if isinstance(record.get("message"), dict)
-            else None
-        )
-        for block in content if record.get("type") == "user" and isinstance(content, list) else []:
-            if (
-                isinstance(block, dict)
-                and block.get("type") == "tool_result"
-                and block.get("is_error")
-            ):
-                said = block.get("content")
-                said = said if isinstance(said, str) else json.dumps(said, ensure_ascii=False)
-                if any(marker in said for marker in markers):
-                    refused.add(block.get("tool_use_id"))
-    return refused
-
-
 def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[str]:
     """A reply text cut into the pieces that can each be a restatement or a question: lines,
     then a cut before each restatement phrase, then a cut after each question mark and the
@@ -106,6 +84,20 @@ def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[s
         for part in re.split(rf"(?=(?:{starts}))", line) if starts else [line]:
             pieces.extend(found.group(0).strip() for found in sentence.finditer(part))
     return [piece for piece in pieces if piece]
+
+
+def _prompt(record: dict) -> bool:
+    """Whether a record is a prompt that starts a turn: a user record with typed content and no
+    tool result, not one the client marks as its own."""
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if record.get("type") != "user" or record.get("isMeta"):
+        return False
+    if isinstance(content, str):
+        return bool(content.strip())
+    return isinstance(content, list) and not any(
+        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+    )
 
 
 class ClaudeCodeQuestions:
@@ -130,7 +122,8 @@ class ClaudeCodeQuestions:
         self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
         self.phrases = tuple(rules["restatement_phrases"])
         self.read: set[tuple] = set()
-        self.held: list[dict] = list((state or {}).get("held") or [])
+        # copied, so that feeding never changes the state the caller passed in
+        self.held: list[dict] = copy.deepcopy(list((state or {}).get("held") or []))
 
     def state(self) -> dict:
         """What the next record needs from the ones before it, as JSON values."""
@@ -193,32 +186,15 @@ class ClaudeCodeQuestions:
         self.held = waiting
 
     def finish(self) -> None:
-        """At the end of a whole read, a call without a result was shown: log what it holds."""
+        """At the end of a whole read, or at the person's next prompt, a call without a result was
+        shown: log what it holds."""
         for held in self.held:
             self._log(held)
         self.held = []
 
     def _results(self, record: dict) -> None:
-        content = (
-            (record.get("message") or {}).get("content")
-            if isinstance(record.get("message"), dict)
-            else None
-        )
-        if record.get("type") != "user" or not isinstance(content, list):
-            return
-        for block in content:
-            if not (
-                isinstance(block, dict)
-                and block.get("type") == "tool_result"
-                and block.get("tool_use_id")
-            ):
-                continue
-            refused = False
-            if block.get("is_error"):
-                said = block.get("content")
-                said = said if isinstance(said, str) else json.dumps(said, ensure_ascii=False)
-                refused = any(marker in said for marker in self.refused_markers)
-            self._result(block.get("tool_use_id"), refused)
+        for call, refused in _tool_results(record, self.refused_markers).items():
+            self._result(call, refused)
 
     def _control_questions(self, control: dict, asks) -> list[str]:
         if not isinstance(asks, dict):
@@ -241,6 +217,8 @@ class ClaudeCodeQuestions:
     def feed(self, record: dict) -> None:
         if record.get("type") != "assistant":
             self._results(record)
+            if self.held and _prompt(record):
+                self.finish()  # a new turn: the calls still waiting were never answered
             return
         message = record.get("message")
         if not isinstance(message, dict) or not isinstance(message.get("content"), list):
@@ -330,16 +308,20 @@ def store_questions(
     """Store the logged questions once each, with secrets redacted. With a deadline (a
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
     a question is never stored unscanned."""
-    from symphron.record import Unfinished, append, redact_texts
+    from symphron.record import Unfinished, append, entries, redact_texts
 
-    entries = [shown.entry_for_ledger() for shown in log.questions]
-    scanned = redact_texts([entry["text"] for entry in entries], deadline) if entries else []
-    for entry, (text, places) in zip(entries, scanned, strict=False):
+    wanted = [shown.entry_for_ledger() for shown in log.questions]
+    stored = {question_key(e): e for e in entries(path)} if wanted and path.exists() else {}
+    # a question stored as it is, unredacted, is not scanned again
+    present = sum(1 for e in wanted if stored.get(question_key(e)) == e)
+    to_scan = [e for e in wanted if stored.get(question_key(e)) != e]
+    scanned = redact_texts([e["text"] for e in to_scan], deadline) if to_scan else []
+    for entry, (text, places) in zip(to_scan, scanned, strict=False):
         if text != entry["text"]:
             entry["text"] = text
             entry["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
             entry["redacted"] = places
-    added, already = append(path, entries[: len(scanned)], key=question_key)
-    if len(scanned) < len(entries):
-        raise Unfinished(added, len(entries) - len(scanned))
-    return added, already
+    added, already = append(path, to_scan[: len(scanned)], key=question_key)
+    if len(scanned) < len(to_scan):
+        raise Unfinished(added, len(to_scan) - len(scanned))
+    return added, already + present

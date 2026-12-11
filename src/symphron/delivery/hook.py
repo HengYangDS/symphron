@@ -106,7 +106,7 @@ def _update(record: dict, session: str, now: str, work) -> None:
     """Run one update of the ledgers and keep its outcome in the session's status. The status says
     `running` first, so an update the agent stops shows as unfinished. `work` is given the
     update's deadline (a `time.monotonic()` value), stores what it reads, and returns what the
-    status adds to `done`; a failure is kept in the status in its place."""
+    status adds; the `faults` it returns, or a failure it raises, make the update a failure."""
     status_path = _status_path(record, session)
     try:
         _write_json(status_path, {"state": "running", "started_at": now})
@@ -115,7 +115,13 @@ def _update(record: dict, session: str, now: str, work) -> None:
         # and says so
         return
     try:
-        status = {"state": "done", "updated_at": now} | work(time.monotonic() + _update_limit())
+        found = work(time.monotonic() + _update_limit())
+        faults = found.pop("faults", None)
+        status = (
+            {"state": "failed", "failed_at": now, "error": "; ".join(faults)[:1200]}
+            if faults
+            else {"state": "done", "updated_at": now}
+        ) | found
     except Unfinished as stop:
         status = {
             "state": "failed",
@@ -177,52 +183,84 @@ def _cursors(ledgers: Path) -> dict[Path, Cursor]:
 def _claude_code_work(record: dict, transcript: Path):
     """An update over the Claude Code session records the record serves: this turn's own first,
     then the others it has read before whose files have grown, then the sessions it names and has
-    not read yet, found beside this one. Each is read from where the last update stopped, for at
-    most half the time left, and its cursor moves only once what was read is stored. The status
-    counts in `behind` the bytes not yet stored, and lists in `missing` the named sessions whose
-    record is not there."""
+    not read yet, found beside this one. A record that names sessions continues only those. Each is
+    read from where the last update stopped, for at most half the time left, and its cursor moves
+    only once what was read is stored. A record that cannot be read is named in `faults` and the
+    others are still read. The status counts in `behind` the bytes not yet stored, lists in
+    `missing` the named sessions whose record is not there, and counts in `waiting` the agent
+    records whose control calls have no result yet."""
     ledgers = record["ledgers"]
+
+    def held(cursor: Cursor | None) -> int:
+        return len(cursor.questions.get("held") or []) if cursor else 0
+
+    def one(file: Path, cursor: Cursor | None, deadline: float) -> tuple[int, int]:
+        """Continue one session record; the bytes it leaves and the records it holds."""
+        size = file.stat().st_size
+        if cursor is not None and cursor.offset == size:
+            return 0, held(cursor)  # unchanged since it was read: one stat
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return size - (cursor.offset if cursor and cursor.offset <= size else 0), held(cursor)
+        found = read_claude_code(file, cursor, deadline=time.monotonic() + left / 2)
+        if found.unreadable_lines:
+            raise UnknownFormat(f"{found.unreadable_lines} lines are not readable JSON")
+        try:
+            if found.questions:
+                store_questions(
+                    ledgers / "questions.jsonl",
+                    QuestionLog(questions=found.questions),
+                    deadline=deadline,
+                )
+            if found.messages:
+                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+        except Unfinished:
+            return size - found.began, held(cursor)  # the cursor stays; the next update rereads
+        _write_json(_cursor_path(ledgers, file), {"path": str(file)} | found.cursor.as_dict())
+        return found.remaining, held(found.cursor)
 
     def work(deadline: float) -> dict:
         cursors = _cursors(ledgers)
-        named = {claude_code_record_beside(transcript, s): s for s in record["sessions"]}
-        behind, missing = 0, []
-        for file in dict.fromkeys([transcript, *cursors, *named]):
-            cursor = cursors.get(file)
+        names, read_before = record["sessions"], {file.stem: file for file in cursors}
+        named = {}
+        for session in names:
+            beside = claude_code_record_beside(transcript, session)
+            named[beside if beside.exists() else read_before.get(session, beside)] = session
+        continued = [file for file in cursors if not names or file.stem in names]
+        behind, waiting, missing, faults = 0, 0, [], []
+        for file in dict.fromkeys([transcript, *continued, *named]):
             try:
-                size = file.stat().st_size
+                left, holding = one(file, cursors.get(file), deadline)
             except FileNotFoundError:
-                if file in named:
+                if file == transcript:
+                    faults.append(f"{file}: the session's record is not there")
+                elif file in named:
                     missing.append(named[file])
                 continue
-            if cursor is not None and cursor.offset == size:
-                continue  # unchanged since it was read: one stat
-            left = deadline - time.monotonic()
-            if left <= 0:
-                behind += size - (cursor.offset if cursor and cursor.offset < size else 0)
+            except Exception as error:  # named in the status; the other records are still read
+                faults.append(f"{file}: {type(error).__name__}: {error}"[:400])
                 continue
-            found = read_claude_code(file, cursor, deadline=time.monotonic() + left / 2)
-            if found.unreadable_lines:
-                raise UnknownFormat(
-                    f"{found.unreadable_lines} lines of {file} are not readable JSON"
-                )
-            try:
-                if found.questions:
-                    store_questions(
-                        ledgers / "questions.jsonl",
-                        QuestionLog(questions=found.questions),
-                        deadline=deadline,
-                    )
-                if found.messages:
-                    store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
-            except Unfinished:
-                behind += size - found.began  # the cursor stays; the next update reads it again
-                continue
-            _write_json(_cursor_path(ledgers, file), {"path": str(file)} | found.cursor.as_dict())
-            behind += found.remaining
-        return {"behind": behind, "missing": missing}
+            behind, waiting = behind + left, waiting + holding
+        found = {"behind": behind, "missing": missing, "waiting": waiting}
+        return found | ({"faults": faults} if faults else {})
 
     return work
+
+
+def _reach(status: dict) -> str:
+    """What an update left: bytes still to read, and named sessions whose record is not there."""
+    said = ""
+    if isinstance(status.get("behind"), int) and status["behind"] > 0:
+        said += (
+            f" {status['behind']} bytes of the session records this record reads are still to be "
+            "read, so a quote not yet verified may be among them; the next turns' ends continue."
+        )
+    if isinstance(status.get("missing"), list) and status["missing"]:
+        said += (
+            f" No record of the sessions {', '.join(map(str, status['missing']))}, which this "
+            "record names, was found beside this session's record or read before."
+        )
+    return said
 
 
 def _status_line(record: dict, session: str) -> str:
@@ -238,23 +276,11 @@ def _status_line(record: dict, session: str) -> str:
         status = None
     state = status.get("state") if isinstance(status, dict) else None
     if state == "done":
-        line = f"Ledgers updated {status.get('updated_at')}."
-        if status.get("behind"):
-            line += (
-                f" {status['behind']} bytes of the session records this record reads are still to "
-                "be read, so a quote not yet verified may be among them; the next turns' ends "
-                "continue."
-            )
-        if status.get("missing"):
-            line += (
-                f" No record of the sessions {', '.join(status['missing'])}, which this record "
-                "names, was found beside this session's record."
-            )
-        return line
+        return f"Ledgers updated {status.get('updated_at')}.{_reach(status)}"
     if state == "failed":
         return (
             f"Ledger update failed at {status.get('failed_at')}: {status.get('error')}. "
-            "Quotes are checked against the words stored before it."
+            f"Quotes are checked against the words stored so far.{_reach(status)}"
         )
     if state == "running":
         return (

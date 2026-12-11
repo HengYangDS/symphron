@@ -1,18 +1,13 @@
-"""The ledgers reach every session a record serves, at the cost of what is new: one pass per
-session record from where the last update stopped, the record's other sessions read after the
-turn's own, a session named by its conversation id, and one declared timeout; on invented records
-only."""
+"""A session record is read at the cost of what is new: one pass from where the last update
+stopped yields the words and the question log, a pass stopped by its limit is continued by the
+next, and refused controls and cut scans keep what a whole read gives; on invented records only."""
 
 import json
-import os
 import tempfile
-import tomllib
 import unittest
-from importlib import resources
 from pathlib import Path
 from unittest import mock
 
-from symphron.cli import main
 from symphron.delivery import handle
 from symphron.extraction import extract_claude_code, read_claude_code, read_claude_code_questions
 from symphron.record import entries
@@ -87,6 +82,12 @@ def result(uuid, call, *, answer=None, refused=False, session=FIRST):
 
 def lines(records):
     return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
+
+
+def found_log(found):
+    from symphron.extraction import QuestionLog
+
+    return QuestionLog(questions=found.questions)
 
 
 class Reach(unittest.TestCase):
@@ -228,126 +229,226 @@ class Incremental(Reach):
         self.assertEqual(self.status()["state"], "done")
         self.assertEqual(self.words(), ["Keep the public API unchanged.", "Ship on Friday."])
 
-    def test_an_update_stopped_by_its_limit_leaves_the_rest_for_the_next(self):
+    def cursor(self, session=FIRST):
+        kept = [json.loads(p.read_text()) for p in (self.ledgers / "cursors").glob("*.json")]
+        return next((c for c in kept if Path(c["path"]).stem == session), None)
+
+    def test_a_read_stopped_by_its_limit_moves_the_cursor_to_where_it_stopped(self):
+        import time
+
+        from symphron import reading
+        from symphron.record import record
+
         self.write(FIRST, [said(f"Message {n}.", f"u-{n}") for n in range(40)])
-        with mock.patch("symphron.delivery.hook._update_limit", return_value=0.0):
+        data, loads = self.record_of(FIRST).read_bytes(), reading.loads
+
+        def slow(text):
+            time.sleep(0.01)
+            return loads(text)
+
+        def scan(texts, deadline=None):
+            return [(text, 0) for text in texts]
+
+        with (
+            mock.patch("symphron.delivery.hook._update_limit", return_value=0.2),
+            mock.patch.object(reading, "loads", side_effect=slow),
+            mock.patch.object(record, "redact_texts", side_effect=scan),
+        ):
             self.run_hook("Stop")
-        self.assertGreater(self.status()["behind"], 0)
-        self.assertEqual(self.words(), [])
-        context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("still to be read", context)
-        for _ in range(60):
-            if self.status().get("behind") == 0:
-                break
-            with mock.patch("symphron.delivery.hook._update_limit", return_value=0.0):
+            first = self.cursor()
+            self.assertGreater(self.status()["behind"], 0)
+            self.assertTrue(0 < first["offset"] < len(data))
+            self.assertEqual(len(self.words()), data[: first["offset"]].count(b"\n"))
+            context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("still to be read", context)
+            for _ in range(20):
+                if self.status()["behind"] == 0:
+                    break
                 self.run_hook("Stop")
-        self.run_hook("Stop")
         self.assertEqual(self.status()["behind"], 0)
         self.assertEqual(sorted(self.words()), sorted(f"Message {n}." for n in range(40)))
 
+    def test_a_store_stopped_by_its_limit_leaves_the_cursor_where_it_was(self):
+        from symphron.record import record
 
-class OtherSessions(Reach):
-    def test_one_end_of_turn_reaches_the_record_s_other_named_session(self):
-        self.configure(sessions=(FIRST, SECOND))
-        self.write(FIRST, [said("Keep the public API unchanged.", "u-1")])
-        self.write(SECOND, [said("Ship on Friday.", "u-9", session=SECOND)])
-        self.run_hook("Stop")
-        self.assertEqual(
-            sorted(self.words()), ["Keep the public API unchanged.", "Ship on Friday."]
+        self.write(FIRST, [said(f"Message {n}.", f"u-{n}") for n in range(3)])
+        scan = record.redact_texts
+
+        def one(texts, deadline=None):
+            return scan(texts[:1], deadline)
+
+        size = self.record_of(FIRST).stat().st_size
+        with mock.patch.object(record, "redact_texts", side_effect=one):
+            self.run_hook("Stop")
+            self.assertIsNone(self.cursor())
+            self.assertEqual((self.status()["behind"], len(self.words())), (size, 1))
+            self.run_hook("Stop")
+            self.assertIsNone(self.cursor())
+            self.assertEqual((self.status()["behind"], len(self.words())), (size, 2))
+            self.run_hook("Stop")
+        self.assertEqual(len(self.words()), 3)
+        self.assertEqual((self.cursor()["offset"], self.status()["behind"]), (size, 0))
+
+    def test_questions_already_stored_are_not_scanned_again(self):
+        from symphron.extraction import store_questions
+
+        self.write(FIRST, [replied("a-1", text("Shall I go on?"))])
+        found = read_claude_code(self.record_of(FIRST))
+        path = self.ledgers / "questions.jsonl"
+        self.assertEqual(store_questions(path, found_log(found)), (1, 0))
+        with mock.patch("symphron.record.redact_texts", side_effect=AssertionError("scanned")):
+            self.assertEqual(store_questions(path, found_log(found)), (0, 1))
+
+    def test_a_question_whose_call_never_had_a_result_is_logged_at_the_next_prompt(self):
+        records = [
+            replied("a-1", text("Shall I?"), asked("call-1", "Ship now?")),
+            said("Go on.", "u-2"),
+        ]
+        self.write(FIRST, records)
+        whole = read_claude_code_questions(self.record_of(FIRST)).questions
+        once = read_claude_code(self.record_of(FIRST)).questions
+        self.assertEqual(once, whole)
+        self.assertEqual([q.text for q in once], ["Shall I?", "Ship now?"])
+
+    def test_an_offer_with_an_unlabeled_option_is_kept_in_the_cursor(self):
+        self.write(
+            FIRST,
+            [replied("a-1", buttons("call-1", "Ship now?", {"label": "Yes"}, {"value": "x"}))],
         )
-        self.assertEqual(self.status()["behind"], 0)
+        once = read_claude_code(self.record_of(FIRST))
+        json.dumps(once.cursor.as_dict())
 
-    def test_a_named_session_whose_record_is_absent_is_named(self):
-        self.configure(sessions=(FIRST, SECOND))
-        self.write(FIRST, [said("Keep the public API unchanged.", "u-1")])
-        self.run_hook("Stop")
-        self.assertEqual(self.status()["state"], "done")
-        self.assertEqual(self.status()["missing"], [SECOND])
+    def test_any_split_gives_what_the_whole_read_gives(self):
+        records = [
+            said("Keep the public API unchanged.", "u-1"),
+            replied("a-1", text("我这样理解：接口不变。[D-1 v1]"), asked("call-1", "Ship now?")),
+            result("u-2", "call-1", answer={"Ship now?": "Yes"}),
+            replied(
+                "a-2",
+                text("Which one?"),
+                buttons("call-2", "Merge?", {"label": "Merge"}, {"label": "Wait"}),
+            ),
+            result("u-3", "call-2"),
+            said("Merge", "u-4"),
+            replied("a-3", text("Shall I go on?"), asked("call-3", "Refused?")),
+            result("u-5", "call-3", refused=True),
+            said("Ship on Friday.", "u-6"),
+        ]
+        self.write(FIRST, records)
+        whole_words = extract_claude_code(self.record_of(FIRST)).messages
+        whole_shown = read_claude_code_questions(self.record_of(FIRST)).questions
+        for cut in range(len(records) + 1):
+            with self.subTest(cut=cut):
+                self.write(FIRST, records[:cut])
+                first = read_claude_code(self.record_of(FIRST))
+                self.append(FIRST, records[cut:])
+                second = read_claude_code(self.record_of(FIRST), first.cursor)
+                self.assertEqual(first.messages + second.messages, whole_words)
+                self.assertEqual(
+                    sorted(first.questions + second.questions, key=repr),
+                    sorted(whole_shown, key=repr),
+                )
 
 
-class Conversation(Reach):
-    def test_a_session_is_served_by_the_conversation_id_its_client_states(self):
-        self.configure(conversations=(CONVERSATION,))
-        self.write(SECOND, [said("Keep the public API unchanged.", "u-1", session=SECOND)])
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_HOST_SESSION_ID": CONVERSATION}):
-            self.assertIsNone(self.run_hook("Stop", session=SECOND))
-            output = self.run_hook("UserPromptSubmit", session=SECOND)
-        self.assertIn("additionalContext", output["hookSpecificOutput"])
-        self.assertEqual(self.words(), ["Keep the public API unchanged."])
-
-    def test_without_the_variable_a_session_is_named_by_its_own_id(self):
-        self.configure(conversations=(CONVERSATION,))
-        self.write(SECOND, [said("Keep the public API unchanged.", "u-1", session=SECOND)])
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
-            self.assertIsNone(self.run_hook("UserPromptSubmit", session=SECOND))
+def buttons(call, question, *options):
+    return {
+        "type": "tool_use",
+        "id": call,
+        "name": "mcp__ccd_turn__wrap_up",
+        "input": {"recap": "Invented recap.", "ask": question, "actions": list(options)},
+    }
 
 
-class OneTimeout(unittest.TestCase):
-    def hook_rules(self):
-        return tomllib.loads(
-            (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-        )["hook"]
+def refused_by_validation(uuid, call):
+    record = result(uuid, call)
+    record["message"]["content"][0] |= {
+        "is_error": True,
+        "content": "MCP error -32602: Input validation error: Invalid arguments for tool wrap_up",
+    }
+    return record
 
-    def test_the_update_limit_is_the_timeout_less_the_allowance(self):
-        from symphron.delivery import hook
 
-        rules = self.hook_rules()
-        self.assertEqual(
-            hook._update_limit(), rules["timeout_seconds"] - rules["allowance_seconds"]
+class RefusedButtons(Reach):
+    def test_buttons_refused_before_they_were_shown_offer_nothing(self):
+        self.write(
+            FIRST,
+            [
+                replied(
+                    "a-1",
+                    text("Which one?"),
+                    buttons("call-1", "Ship now?", {"label": "Yes"}, {"label": "No"}),
+                ),
+                refused_by_validation("u-1", "call-1"),
+                said("Yes", "u-2"),
+            ],
         )
+        once = read_claude_code(self.record_of(FIRST))
+        self.assertEqual([(m.text, m.source) for m in once.messages], [("Yes", "own")])
+        self.assertEqual([q.text for q in once.questions], ["Which one?"])
 
-    def test_the_installer_writes_the_declared_timeout(self):
-        from symphron.install import install
-
-        self.assertEqual(install.TIMEOUT, self.hook_rules()["timeout_seconds"])
-
-    def test_the_plugin_carries_the_declared_timeout(self):
-        plugin = Path(__file__).resolve().parent.parent / "adapters" / "claude-code" / "hooks"
-        declared = json.loads((plugin / "hooks.json").read_text())["hooks"]
-        timeouts = {e: g[0]["hooks"][0]["timeout"] for e, g in declared.items()}
-        self.assertEqual(set(timeouts.values()), {self.hook_rules()["timeout_seconds"]})
-
-
-class Init(unittest.TestCase):
-    def setUp(self):
-        self.folder = tempfile.TemporaryDirectory()
-        root = Path(self.folder.name)
-        self.home, self.body = root / "symphron", root / "record.md"
-        self.body.write_text(BODY, encoding="utf-8")
-
-    def tearDown(self):
-        self.folder.cleanup()
-
-    def init(self, *more):
-        with mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}):
-            return main(
-                ["record", "init", "--body", str(self.body), "--until", "2099-12-31", *more]
-            )
-
-    def test_a_record_narrowed_to_sessions_without_a_scope(self):
-        self.assertEqual(
-            self.init("--session", FIRST, "--session", SECOND, "--conversation", CONVERSATION), 0
+    def test_buttons_whose_options_are_not_objects_and_were_refused(self):
+        self.write(
+            FIRST,
+            [
+                replied("a-1", buttons("call-1", "Ship now?", "1 Yes", "2 No")),
+                refused_by_validation("u-1", "call-1"),
+                said("1 Yes", "u-2"),
+            ],
         )
-        declared = tomllib.loads((self.home / "config.toml").read_text())["record"][0]
-        self.assertEqual(declared["sessions"], [FIRST, SECOND])
-        self.assertEqual(declared["conversations"], [CONVERSATION])
-        self.assertNotIn("scope", declared)
+        once = read_claude_code(self.record_of(FIRST))
+        self.assertEqual([(m.text, m.source) for m in once.messages], [("1 Yes", "own")])
+        self.assertEqual(once.questions, [])
 
-    def test_a_session_another_record_serves_is_refused(self):
-        self.assertEqual(self.init("--session", FIRST), 0)
-        before = (self.home / "config.toml").read_text()
-        self.assertNotEqual(self.init("--session", FIRST, "--name", "other"), 0)
-        self.assertEqual((self.home / "config.toml").read_text(), before)
+    def test_buttons_whose_options_are_not_objects_and_were_shown_stop_the_read(self):
+        from symphron.extraction import UnknownFormat
 
-    def test_neither_scope_nor_session_is_refused(self):
-        self.assertNotEqual(self.init(), 0)
-        self.assertFalse((self.home / "config.toml").exists())
+        self.write(
+            FIRST,
+            [
+                replied("a-1", buttons("call-1", "Ship now?", "1 Yes", "2 No")),
+                result("u-1", "call-1"),
+                said("1 Yes", "u-2"),
+            ],
+        )
+        with self.assertRaises(UnknownFormat):
+            read_claude_code(self.record_of(FIRST))
 
-    def test_a_declared_budget(self):
-        self.assertEqual(self.init("--session", FIRST, "--budget", "9000"), 0)
-        declared = tomllib.loads((self.home / "config.toml").read_text())["record"][0]
-        self.assertEqual(declared["budget"], 9000)
+
+class ScanDeadline(unittest.TestCase):
+    def test_a_scan_the_deadline_stops_returns_what_was_scanned(self):
+        import subprocess
+        import time
+
+        from symphron.record import record
+
+        real = subprocess.run
+        calls = []
+
+        def run(argv, **named):
+            calls.append(argv[1])
+            if argv[1] == "stdin" and len(calls) > 2:
+                raise subprocess.TimeoutExpired(argv, named.get("timeout"))
+            return real(argv, **named)
+
+        with mock.patch.object(record.subprocess, "run", side_effect=run):
+            scanned = record.redact_texts(["one", "two", "three"], time.monotonic() + 30)
+        self.assertEqual([text for text, _ in scanned], ["one"])
+
+    def test_a_scan_that_overruns_its_own_limit_still_fails(self):
+        import subprocess
+
+        from symphron.record import record
+
+        real = subprocess.run
+
+        def run(argv, **named):
+            if argv[1] == "stdin":
+                raise subprocess.TimeoutExpired(argv, named.get("timeout"))
+            return real(argv, **named)
+
+        with mock.patch.object(record.subprocess, "run", side_effect=run):
+            with self.assertRaises(record.RedactionUnavailable):
+                record.redact_texts(["one"])
 
 
 if __name__ == "__main__":

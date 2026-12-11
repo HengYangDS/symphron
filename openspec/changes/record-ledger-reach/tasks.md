@@ -12,6 +12,17 @@
       all of it is stored; report the bytes left in the status and in the projection's status line;
       done when an update stopped part way leaves its cursor unmoved and the next update stores the
       rest.
+- [x] 1.4 Withdraw buttons whose call was refused before it ran, recognise an MCP server's refusal
+      of a call's arguments, and let a deadline that cuts a secret scan short end the store with
+      what was scanned; done when a refused call's labels answer nothing, one whose options are not
+      objects and was refused is read while one that was shown stops the read, and a scan cut by the
+      deadline returns the texts scanned before it.
+- [x] 1.5 Answer the independent review: store questions without scanning those already stored,
+      read each session record on its own so one that cannot be read names itself and stops no
+      other, find a named session where it was read before, continue only the sessions a record
+      names, fail when the session's own record is not there, log a call that never had a result
+      at the next prompt, keep an unlabeled option out of the cursor, and test a read and a store
+      stopped by the limit; done when each has a test and the suite passes.
 
 ## 2. The update reaches every session the record serves
 
