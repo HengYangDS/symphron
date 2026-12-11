@@ -47,9 +47,9 @@ def _stops_on_an_unexpected_shape(extract):
     do not know."""
 
     @functools.wraps(extract)
-    def run(path: Path) -> Extraction:
+    def run(path: Path, *more, **named):
         try:
-            return extract(path)
+            return extract(path, *more, **named)
         except (
             AttributeError,
             IndexError,

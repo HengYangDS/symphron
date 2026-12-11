@@ -80,6 +80,7 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
     if not (isinstance(tables, list) and all(isinstance(t, dict) for t in tables)):
         raise ConfigFault(f"{path}: `record` must be a list of [[record]] tables")
     found, served, ledgers_of, scopes_of = [], {}, {}, []
+    conversed: dict[str, str] = {}
     for table in tables:
         name = table.get("name")
         if not (isinstance(name, str) and NAME.fullmatch(name)):
@@ -98,6 +99,15 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                 f"record {name!r} has a `sessions` that is not a list of session ids "
                 f"(found {sessions!r})"
             )
+        conversations = table.get("conversations")
+        if conversations is not None and not (
+            isinstance(conversations, list)
+            and all(isinstance(c, str) and NAME.fullmatch(c) for c in conversations)
+        ):
+            raise ConfigFault(
+                f"record {name!r} has a `conversations` that is not a list of conversation ids "
+                f"(found {conversations!r})"
+            )
         scope = table.get("scope")
         if scope is not None and not (
             isinstance(scope, list) and scope and all(isinstance(s, str) and s for s in scope)
@@ -105,10 +115,10 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
             raise ConfigFault(
                 f"record {name!r} has a `scope` that is not a list of directories (found {scope!r})"
             )
-        if not scope and not sessions:
+        if not scope and not sessions and not conversations:
             raise ConfigFault(
                 f"record {name!r} needs `scope`, one or more absolute directories a session works "
-                "in, or `sessions`, the ids it serves"
+                "in, or `sessions` or `conversations`, the ids it serves"
             )
         budget = table.get("budget")
         if budget is not None and not (
@@ -122,6 +132,7 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
             "body": _absolute(table.get("body"), name, "body"),
             "scope": [_absolute(root, name, "scope") for root in scope or ()],
             "sessions": sessions or [],
+            "conversations": conversations or [],
             "budget": budget,
             "until": _day(table.get("until"), name),
             "ledgers": _absolute(table["ledgers"], name, "ledgers")
@@ -147,6 +158,12 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                     raise ConfigFault(
                         f"session {session} is listed by records {served[session]!r} and "
                         f"{name!r}, both in force"
+                    )
+            for conversation in record["conversations"]:
+                if conversed.setdefault(conversation, name) != name:
+                    raise ConfigFault(
+                        f"conversation {conversation} is listed by records "
+                        f"{conversed[conversation]!r} and {name!r}, both in force"
                     )
         found.append(record)
     return found
@@ -183,13 +200,16 @@ def covers(record: dict, folder: Path) -> bool:
     return any(folder == root or root in folder.parents for root in record["scope"])
 
 
-def serving(records: list[dict], session: str, cwd, today: dt.date) -> dict | None:
+def serving(
+    records: list[dict], session: str, cwd, today: dt.date, conversation: str | None = None
+) -> dict | None:
     """The record that serves this session: one whose scope holds the working directory, or one
-    that names the session while declaring no scope; narrowed by `sessions` when a record names
-    them, and only before the record's end date. Two records qualifying is a fault, never a
-    choice: only one of them may put its words in front of the session, and nothing in the file
-    says which, so the order of its tables would decide it invisibly."""
-    found = [record for record in records if _serves(record, session, cwd, today)]
+    that names the session while declaring no scope; narrowed, when a record names sessions or
+    conversations, to a session whose id or whose conversation id it lists; and only before the
+    record's end date. Two records qualifying is a fault, never a choice: only one of them may put
+    its words in front of the session, and nothing in the file says which, so the order of its
+    tables would decide it invisibly."""
+    found = [record for record in records if _serves(record, session, cwd, today, conversation)]
     if len(found) > 1:
         names = " and ".join(repr(record["name"]) for record in found)
         raise ConfigFault(
@@ -199,13 +219,17 @@ def serving(records: list[dict], session: str, cwd, today: dt.date) -> dict | No
     return found[0] if found else None
 
 
-def _serves(record: dict, session: str, cwd, today: dt.date) -> bool:
+def _serves(record: dict, session: str, cwd, today: dt.date, conversation: str | None) -> bool:
     if record["until"] < today:
         return False
-    if record["sessions"] and session not in record["sessions"]:
+    names = record["sessions"] or record["conversations"]
+    named = session in record["sessions"] or (
+        conversation is not None and conversation in record["conversations"]
+    )
+    if names and not named:
         return False
     if not record["scope"]:
-        return session in record["sessions"]
+        return named
     folder = folder_of(cwd)
     return folder is not None and covers(record, folder)
 

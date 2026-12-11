@@ -44,27 +44,44 @@ def _typed_text(content, reminder: re.Pattern) -> tuple[str, bool, int]:
     )
 
 
-@_stops_on_an_unexpected_shape
-def extract_claude_code(path: Path) -> Extraction:
-    criteria = _criteria("claude-code")
-    tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
-    reminder = re.compile(rf"\s*(?:<({tags})>.*?</\1>\s*)+", re.S)
-    controls = {c["tool"]: c for c in criteria["control"]}
-    generated = set(criteria["generated_turn_origins"])
-    prefixes = tuple(criteria["other_prefixes"])
-    carriers = criteria["user_role_records"]
+class ClaudeCodeWords:
+    """The words of a Claude Code session record, fed one record at a time. What crosses a record
+    boundary is its state: the form calls asked and not yet answered, and the buttons offered just
+    before the next reply. A whole read feeds it every record; a read from a cursor feeds it the
+    new ones with the state the previous read left."""
 
-    checked = set(criteria["checked_versions"])
+    def __init__(self, result: Extraction, state: dict | None = None):
+        criteria = _criteria("claude-code")
+        tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
+        self.criteria, self.result = criteria, result
+        self.reminder = re.compile(rf"\s*(?:<({tags})>.*?</\1>\s*)+", re.S)
+        self.controls = {c["tool"]: c for c in criteria["control"]}
+        self.generated = set(criteria["generated_turn_origins"])
+        self.prefixes = tuple(criteria["other_prefixes"])
+        self.carriers = criteria["user_role_records"]
+        self.checked = set(criteria["checked_versions"])
+        state = state or {}
+        self.asked: dict[str, str] = dict(state.get("asked") or {})  # form call id -> control
+        # buttons shown just before the next reply, with the id of the call that showed them
+        kept = state.get("offered")
+        self.offered: tuple[str, str, set[str], str] | None = (
+            (kept[0], kept[1], set(kept[2]), kept[3]) if kept else None
+        )
 
-    result = Extraction()
-    asked: dict[str, str] = {}  # tool_use id -> form control that asked
-    # buttons shown just before the next reply, with the id of the call that showed them
-    offered: tuple[str, str, set[str], str] | None = None
+    def state(self) -> dict:
+        """What the next record needs from the ones before it, as JSON values."""
+        offered = self.offered
+        return {
+            "asked": dict(self.asked),
+            "offered": [offered[0], offered[1], sorted(offered[2]), offered[3]]
+            if offered
+            else None,
+        }
 
-    def keep(record: dict, source: str, text: str, evidence: str, **more) -> None:
+    def keep(self, record: dict, source: str, text: str, evidence: str, **more) -> None:
         _keep(
-            result,
-            criteria["agent"],
+            self.result,
+            self.criteria["agent"],
             record.get("sessionId", ""),
             record.get("uuid", ""),
             record.get("timestamp", ""),
@@ -74,7 +91,10 @@ def extract_claude_code(path: Path) -> Extraction:
             **more,
         )
 
-    for record in _records(path, result):
+    def feed(self, record: dict) -> None:
+        criteria, result, reminder = self.criteria, self.result, self.reminder
+        controls, generated, prefixes = self.controls, self.generated, self.prefixes
+        carriers, checked = self.carriers, self.checked
         if record.get("type") == "system" and record.get("version") not in checked:
             result.counts["unchecked_version"] += 1
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
@@ -89,17 +109,17 @@ def extract_claude_code(path: Path) -> Extraction:
                     continue
                 asks = block.get("input") or {}
                 if control["shape"] == "form":
-                    asked[block.get("id")] = control["tool"]
-                    offered = None  # a newer question withdraws buttons offered before it
+                    self.asked[block.get("id")] = control["tool"]
+                    self.offered = None  # a newer question withdraws buttons offered before it
                 else:
                     labels = {o.get(control["label"]) for o in asks.get(control["options"]) or []}
-                    offered = (
+                    self.offered = (
                         control["tool"],
                         asks.get(control["question"], ""),
                         labels,
                         block.get("id") or "",
                     )
-            continue
+            return
         queued = record.get("attachment") if record.get("type") == "attachment" else None
         if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:
             record = {**record, "origin": queued.get("origin"), "isMeta": False}
@@ -110,7 +130,7 @@ def extract_claude_code(path: Path) -> Extraction:
                     f"a user-role message sits in a record of type {record.get('type')!r}, "
                     f"which the criteria for {criteria['agent']} do not know"
                 )
-            continue
+            return
 
         if not (
             isinstance(content, str)
@@ -136,9 +156,9 @@ def extract_claude_code(path: Path) -> Extraction:
             _leave_out(
                 result, "tool result"
             )  # part of the agent's own turn: an offer made in it stays open
-            continue
-        live, offered = (
-            offered,
+            return
+        live, self.offered = (
+            self.offered,
             None,
         )  # an offer is answered only by the user-role record that directly follows it
         if form:
@@ -154,11 +174,11 @@ def extract_claude_code(path: Path) -> Extraction:
                 (
                     b.get("tool_use_id")
                     for b in content
-                    if isinstance(b, dict) and b.get("tool_use_id") in asked
+                    if isinstance(b, dict) and b.get("tool_use_id") in self.asked
                 ),
                 None,
             )
-            tool = asked.get(call) if call else None
+            tool = self.asked.get(call) if call else None
             answers = {
                 question: str(answer) for question, answer in answers.items() if str(answer).strip()
             }
@@ -170,7 +190,7 @@ def extract_claude_code(path: Path) -> Extraction:
                     else "answers whose question is not in this record",
                 )
             for question, answer in answers.items() if tool else ():
-                keep(
+                self.keep(
                     record,
                     "control",
                     answer,
@@ -179,10 +199,10 @@ def extract_claude_code(path: Path) -> Extraction:
                     question=question,
                     asked_in=call,
                 )
-            continue
+            return
         if not text.strip():
             _leave_out(result, "no typed text")
-            continue
+            return
         origin = record.get("origin")
         if isinstance(origin, dict):
             kind = origin.get("kind")
@@ -223,13 +243,13 @@ def extract_claude_code(path: Path) -> Extraction:
             _leave_out(
                 result, evidence if source == "other" else "starts with a prefix the client writes"
             )
-            continue
+            return
         if others:
             evidence += f"; {others} content block(s) that are not text"
         if source == "relayed":
-            keep(record, source, text, evidence, sender=origin.get("from"))
+            self.keep(record, source, text, evidence, sender=origin.get("from"))
         elif source == "own" and live and text in live[2]:
-            keep(
+            self.keep(
                 record,
                 "control",
                 text,
@@ -239,5 +259,13 @@ def extract_claude_code(path: Path) -> Extraction:
                 asked_in=live[3] or None,
             )
         else:
-            keep(record, source, text, evidence)
+            self.keep(record, source, text, evidence)
+
+
+@_stops_on_an_unexpected_shape
+def extract_claude_code(path: Path) -> Extraction:
+    result = Extraction()
+    words = ClaudeCodeWords(result)
+    for record in _records(path, result):
+        words.feed(record)
     return result

@@ -9,6 +9,7 @@ failure and the body."""
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import os
 import time
@@ -20,11 +21,14 @@ from pathlib import Path
 from symphron import reading
 
 from ..extraction import (
+    Cursor,
+    QuestionLog,
     UnknownFormat,
-    extract_claude_code,
+    claude_code_conversation,
+    claude_code_record_beside,
     extract_codex,
     extract_hermes,
-    read_claude_code_questions,
+    read_claude_code,
     store_questions,
 )
 from ..record import Unfinished, project, store_words
@@ -47,7 +51,8 @@ def _rules() -> dict:
 
 
 def _update_limit() -> float:
-    return _rules()["update_seconds"]
+    rules = _rules()
+    return rules["timeout_seconds"] - rules["allowance_seconds"]
 
 
 def _now() -> str:
@@ -58,27 +63,13 @@ def _status_path(record: dict, session: str) -> Path:
     return record["ledgers"] / "status" / f"{session}.json"
 
 
-def _write_status(path: Path, status: dict) -> None:
-    """Replace a session's status in one step, so that a reader sees the old status or the new
-    one."""
+def _write_json(path: Path, value: dict) -> None:
+    """Replace a file of state beside the ledgers in one step, so that a reader sees the old value
+    or the new one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    scratch.write_text(json.dumps(status) + "\n", encoding="utf-8")
+    scratch.write_text(json.dumps(value) + "\n", encoding="utf-8")
     os.replace(scratch, path)
-
-
-def _claude_code_reader(transcript: Path):
-    """Read the Claude Code transcript once: its words and its question log, checked together."""
-
-    def read():
-        extraction = extract_claude_code(transcript)
-        log = read_claude_code_questions(transcript)
-        unreadable = max(extraction.unreadable_lines, log.unreadable_lines)
-        if unreadable:
-            raise UnknownFormat(f"{unreadable} lines of the session record are not readable JSON")
-        return extraction.messages, log
-
-    return read
 
 
 def _hermes_reader(store: Path, session: str):
@@ -111,25 +102,20 @@ def _codex_reader(transcript: Path):
     return read
 
 
-def _update(record: dict, session: str, now: str, *, read) -> None:
-    """Store what is new in the session's record. The status says `running` first, so an update
-    the agent stops shows as unfinished; questions are stored before words, so a reader never
-    sees an answer without the question it answers; nothing is stored unless the whole reading of
-    the record succeeds."""
-    ledgers, status_path = record["ledgers"], _status_path(record, session)
+def _update(record: dict, session: str, now: str, work) -> None:
+    """Run one update of the ledgers and keep its outcome in the session's status. The status says
+    `running` first, so an update the agent stops shows as unfinished. `work` is given the
+    update's deadline (a `time.monotonic()` value), stores what it reads, and returns what the
+    status adds to `done`; a failure is kept in the status in its place."""
+    status_path = _status_path(record, session)
     try:
-        _write_status(status_path, {"state": "running", "started_at": now})
+        _write_json(status_path, {"state": "running", "started_at": now})
     except OSError:
         # nothing can be written beside the ledgers; the next projection fails on the same folder
         # and says so
         return
-    started = time.monotonic()
     try:
-        messages, questions = read()
-        if questions is not None:
-            store_questions(ledgers / "questions.jsonl", questions)
-        store_words(ledgers / "words.jsonl", messages, deadline=started + _update_limit())
-        status = {"state": "done", "updated_at": now}
+        status = {"state": "done", "updated_at": now} | work(time.monotonic() + _update_limit())
     except Unfinished as stop:
         status = {
             "state": "failed",
@@ -148,9 +134,95 @@ def _update(record: dict, session: str, now: str, *, read) -> None:
             "error": f"{type(error).__name__}: {error}"[:300],
         }
     try:
-        _write_status(status_path, status)
+        _write_json(status_path, status)
     except OSError:
         pass  # the status still says `running`, which the next projection reports as unfinished
+
+
+def _whole(record: dict, read):
+    """An update that reads a session's record whole. Questions are stored before words, so a
+    reader never sees an answer without the question it answers, and nothing is stored unless the
+    whole reading succeeds."""
+
+    def work(deadline: float) -> dict:
+        messages, questions = read()
+        if questions is not None:
+            store_questions(record["ledgers"] / "questions.jsonl", questions)
+        store_words(record["ledgers"] / "words.jsonl", messages, deadline=deadline)
+        return {}
+
+    return work
+
+
+def _cursor_path(ledgers: Path, file: Path) -> Path:
+    """Where the cursor of one session record is kept, named by a hash of the record's path."""
+    name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
+    return ledgers / "cursors" / f"{name}.json"
+
+
+def _cursors(ledgers: Path) -> dict[Path, Cursor]:
+    """The cursors kept beside the ledgers, by the session record each belongs to. Each is written
+    in one step, so one that cannot be read was changed by something else; the update stops on it
+    and names it, rather than guess which record it belonged to."""
+    folder, kept = ledgers / "cursors", {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
+        try:
+            found = reading.loads(path.read_text(encoding="utf-8"))
+            kept[Path(found["path"])] = Cursor.from_dict(found)
+        except (ValueError, KeyError, TypeError) as error:
+            raise ValueError(f"the cursor {path} cannot be read ({error})") from None
+    return kept
+
+
+def _claude_code_work(record: dict, transcript: Path):
+    """An update over the Claude Code session records the record serves: this turn's own first,
+    then the others it has read before whose files have grown, then the sessions it names and has
+    not read yet, found beside this one. Each is read from where the last update stopped, for at
+    most half the time left, and its cursor moves only once what was read is stored. The status
+    counts in `behind` the bytes not yet stored, and lists in `missing` the named sessions whose
+    record is not there."""
+    ledgers = record["ledgers"]
+
+    def work(deadline: float) -> dict:
+        cursors = _cursors(ledgers)
+        named = {claude_code_record_beside(transcript, s): s for s in record["sessions"]}
+        behind, missing = 0, []
+        for file in dict.fromkeys([transcript, *cursors, *named]):
+            cursor = cursors.get(file)
+            try:
+                size = file.stat().st_size
+            except FileNotFoundError:
+                if file in named:
+                    missing.append(named[file])
+                continue
+            if cursor is not None and cursor.offset == size:
+                continue  # unchanged since it was read: one stat
+            left = deadline - time.monotonic()
+            if left <= 0:
+                behind += size - (cursor.offset if cursor and cursor.offset < size else 0)
+                continue
+            found = read_claude_code(file, cursor, deadline=time.monotonic() + left / 2)
+            if found.unreadable_lines:
+                raise UnknownFormat(
+                    f"{found.unreadable_lines} lines of {file} are not readable JSON"
+                )
+            try:
+                if found.questions:
+                    store_questions(
+                        ledgers / "questions.jsonl",
+                        QuestionLog(questions=found.questions),
+                        deadline=deadline,
+                    )
+                if found.messages:
+                    store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+            except Unfinished:
+                behind += size - found.began  # the cursor stays; the next update reads it again
+                continue
+            _write_json(_cursor_path(ledgers, file), {"path": str(file)} | found.cursor.as_dict())
+            behind += found.remaining
+        return {"behind": behind, "missing": missing}
+
+    return work
 
 
 def _status_line(record: dict, session: str) -> str:
@@ -162,11 +234,23 @@ def _status_line(record: dict, session: str) -> str:
             "Ledgers not updated yet for this session: quotes are checked against the words "
             "stored so far."
         )
-    except (OSError, ValueError):
+    except OSError, ValueError:
         status = None
     state = status.get("state") if isinstance(status, dict) else None
     if state == "done":
-        return f"Ledgers updated {status.get('updated_at')}."
+        line = f"Ledgers updated {status.get('updated_at')}."
+        if status.get("behind"):
+            line += (
+                f" {status['behind']} bytes of the session records this record reads are still to "
+                "be read, so a quote not yet verified may be among them; the next turns' ends "
+                "continue."
+            )
+        if status.get("missing"):
+            line += (
+                f" No record of the sessions {', '.join(status['missing'])}, which this record "
+                "names, was found beside this session's record."
+            )
+        return line
     if state == "failed":
         return (
             f"Ledger update failed at {status.get('failed_at')}: {status.get('error')}. "
@@ -252,13 +336,15 @@ def _deliver(
     return output
 
 
-def _served(home: Path, session: str, cwd, day: date) -> tuple[list[dict], dict | None, str | None]:
+def _served(
+    home: Path, session: str, cwd, day: date, conversation: str | None = None
+) -> tuple[list[dict], dict | None, str | None]:
     """The records in force, the one that serves this session, and the fault that stops either
     from being known: the file cannot be read, a record is declared badly, or two records serve
     this one session. The hook never raises for any of them, and it never guesses."""
     try:
         declared = records(home, day)
-        return declared, serving(declared, session, cwd, day), None
+        return declared, serving(declared, session, cwd, day, conversation), None
     except ConfigFault as fault:
         return [], None, str(fault)
 
@@ -277,7 +363,9 @@ def handle(
         event == "SessionStart" and source in PROJECTED_STARTS
     )
     day = date.fromisoformat(today) if today else date.today()
-    declared, record, fault = _served(home, session, payload.get("cwd"), day)
+    conversation = claude_code_conversation()
+    conversation = conversation if conversation and NAME.fullmatch(conversation) else None
+    declared, record, fault = _served(home, session, payload.get("cwd"), day, conversation)
     if fault is not None:
         return (
             {
@@ -296,7 +384,7 @@ def handle(
     if event == "Stop":
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
-            _update(record, session, now, read=_claude_code_reader(Path(transcript)))
+            _update(record, session, now, _claude_code_work(record, Path(transcript)))
         return None
     if projects:
         return _deliver(record, "claude-code", event, source, session, now)
@@ -353,10 +441,7 @@ def handle_hermes(
     now = now or _now()
     if event == HERMES_UPDATES:
         _update(
-            record,
-            session,
-            now,
-            read=_hermes_reader(store or _hermes_store(), session),
+            record, session, now, _whole(record, _hermes_reader(store or _hermes_store(), session))
         )
         return None
     context, _ = _context(record, "hermes", event, None, session, now)
@@ -401,7 +486,7 @@ def handle_codex(
     if event == CODEX_UPDATES:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
-            _update(record, session, now, read=_codex_reader(Path(transcript)))
+            _update(record, session, now, _whole(record, _codex_reader(Path(transcript))))
         return None
     if projects:
         return _deliver(record, "codex", event, source, session, now)

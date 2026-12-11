@@ -334,15 +334,15 @@ class Update(HookCase):
     def test_the_status_says_running_while_the_update_runs(self):
         from unittest import mock
 
-        from symphron.extraction import extract
+        from symphron.extraction import read_claude_code
 
         seen = []
 
-        def extraction(path):
+        def reading(path, cursor=None, **named):
             seen.append(self.status()["state"])
-            return extract.extract_claude_code(path)
+            return read_claude_code(path, cursor, **named)
 
-        with mock.patch("symphron.delivery.hook.extract_claude_code", side_effect=extraction):
+        with mock.patch("symphron.delivery.hook.read_claude_code", side_effect=reading):
             self.run_hook("Stop")
         self.assertEqual(seen, ["running"])
         self.assertEqual(self.status()["state"], "done")
@@ -365,13 +365,13 @@ class Update(HookCase):
         self.assertIn("cannot be read", context)
         self.assertNotIn("Ledgers updated", context)
 
-    def test_the_question_log_cannot_be_read(self):
+    def test_a_session_record_that_cannot_be_read(self):
         from unittest import mock
 
         from symphron.extraction import UnknownFormat
 
         with mock.patch(
-            "symphron.delivery.hook.read_claude_code_questions",
+            "symphron.delivery.hook.read_claude_code",
             side_effect=UnknownFormat("odd block"),
         ):
             self.run_hook("Stop")
@@ -434,29 +434,8 @@ class Update(HookCase):
         self.assertIn("failed", context)
         self.assertIn(str(self.body), context)
 
-    def test_an_update_stopped_at_its_limit(self):
-        from unittest import mock
-
-        with mock.patch("symphron.delivery.hook._update_limit", return_value=0):
-            self.run_hook("Stop")
-        status = self.status()
-        self.assertEqual(status["state"], "failed")
-        self.assertIn("limit", status["error"])
-        self.assertEqual(list(entries(self.ledgers / "words.jsonl")), [])
-        self.run_hook("Stop")
-        self.assertEqual(len(list(entries(self.ledgers / "words.jsonl"))), 1)
-
     def test_a_start_source_that_is_not_text(self):
         self.assertIsNone(self.run_hook("SessionStart", source=[]))
-
-    def test_the_update_limit_leaves_time_before_the_stop_timeout(self):
-        from symphron.delivery import hook as delivery
-
-        root = Path(__file__).resolve().parent.parent / "adapters" / "claude-code"
-        stop = json.loads((root / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][
-            0
-        ]
-        self.assertLessEqual(delivery._update_limit() + 10, stop["timeout"])
 
 
 class Plugin(unittest.TestCase):

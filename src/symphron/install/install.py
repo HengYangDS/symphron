@@ -9,6 +9,8 @@ from __future__ import annotations
 import copy
 import json
 import shutil
+import tomllib
+from importlib import resources
 from pathlib import Path
 
 from .. import reading
@@ -19,7 +21,10 @@ from .install_run import Run
 
 BEGIN = "<!-- symphron:reply-form:begin -->"
 END = "<!-- symphron:reply-form:end -->"
-TIMEOUT = 15
+# Each hook entry's timeout, as the conventions declare it for the hook's update to fit inside.
+TIMEOUT = tomllib.loads(
+    (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
+)["hook"]["timeout_seconds"]
 
 # The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
 # Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
