@@ -96,9 +96,9 @@ markers into each carrier that holds text blocks, and SHALL carry no copy of tha
 
 `--check` SHALL report, per agent, whether the entries and the block are present, whether the
 `symphron` command is on `PATH`, and any run whose manifest was not released. It SHALL report every
-record through the same state `symphron record status` reports, including a machine that holds hook
-entries and no record. It SHALL name, per lifecycle event, the entries at that event that are not
-Symphron's. It SHALL change nothing.
+record through the state `symphron record status` reports, printing a record's item count, expiry
+and body hash unless it holds a fault, which it prints instead. It SHALL name, per event, the
+entries there that are not Symphron's. It SHALL change nothing.
 
 #### Scenario: A check after an installation
 
@@ -115,6 +115,17 @@ Symphron's. It SHALL change nothing.
 - **WHEN** the check runs on a machine whose agents hold Symphron's entries and whose configuration
   declares no record
 - **THEN** it reports that no record is in force and names `symphron record init`
+
+#### Scenario: A record in force
+
+- **WHEN** the check runs on a machine whose configuration declares a record whose body it can read
+- **THEN** that record's line holds its item count, its expiry and the body's current hash, and no
+  empty value in place of them
+
+#### Scenario: A record whose body cannot be read
+
+- **WHEN** a declared record's body has gone or cannot be parsed
+- **THEN** that record's line names the fault, and no item count is printed for it
 
 #### Scenario: Another tool holds entries at the same event
 
