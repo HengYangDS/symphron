@@ -129,7 +129,7 @@ def _pump(stream, lines: queue.Queue) -> None:
     try:
         for line in stream:
             lines.put(line)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         pass
     lines.put(None)
 
@@ -192,7 +192,7 @@ def _stop(process: subprocess.Popen, reader: threading.Thread) -> None:
 def _signal(group: int, number: int) -> None:
     try:
         os.killpg(group, number)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError, PermissionError:
         pass
 
 
@@ -226,7 +226,7 @@ def _approvals(path: Path) -> tuple[set[tuple[str, str]], bool]:
         raw = reading.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return set(), True
-    except (ValueError, OSError, UnicodeDecodeError):
+    except ValueError, OSError, UnicodeDecodeError:
         return set(), False
     if not isinstance(raw, dict) or not isinstance(raw.get("approvals"), list):
         return set(), False

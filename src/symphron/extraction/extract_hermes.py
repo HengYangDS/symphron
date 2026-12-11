@@ -69,7 +69,7 @@ def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
         return content, 0
     try:
         parts = reading.loads(content[len(prefix) :])
-    except (json.JSONDecodeError, RecursionError):
+    except json.JSONDecodeError, RecursionError:
         parts = None
     if not isinstance(parts, list):
         msg = f"message {message_id!r} holds structured content that is not a list of parts"
@@ -223,7 +223,7 @@ def extract_hermes(path: Path) -> Extraction:
             continue
         try:
             payload = reading.loads(row["content"] or "")
-        except (json.JSONDecodeError, RecursionError):
+        except json.JSONDecodeError, RecursionError:
             payload = None
         if not isinstance(payload, dict):
             msg = f"question control row {message_id!r} holds content that is not an object"
