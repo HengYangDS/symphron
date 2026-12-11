@@ -58,5 +58,5 @@
 - [x] 6.1 Record the change under `Unreleased` in `CHANGELOG.md` and update the guide's `record init`
       usage in English and Chinese; done when both name `--session`, `--conversation` and
       `--budget`.
-- [ ] 6.2 The suite, static analysis, `openspec validate --all --strict` and the lane's format check
+- [x] 6.2 The suite, static analysis, `openspec validate --all --strict` and the lane's format check
       pass on the commit; done when each reports pass.
