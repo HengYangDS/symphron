@@ -3,6 +3,14 @@
 agent = "claude-code"
 checked_versions = ["2.1.325", "2.1.326"]
 
+# The environment variable the desktop app sets, for the client and the processes it starts, to the id
+# of the conversation; it stays the same across the session ids one conversation takes. A session
+# without it is named by its session id alone.
+conversation_variable = "CLAUDE_CODE_HOST_SESSION_ID"
+
+# The file that keeps a session's record, beside the records of the project's other sessions.
+session_record = "{session}.jsonl"
+
 # Values of `turnOrigin` that mark a generated turn when a record has no `origin`.
 generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "task_notification", "peer"]
 

@@ -1,0 +1,139 @@
+"""A Claude Code session record read once, from where a previous read stopped.
+
+The words reader and the question log are walkers fed one record at a time; this read feeds both
+from the same lines, so an update's work grows with what is new rather than with the record. The
+place it stopped and the walkers' state are a cursor the caller keeps beside the ledgers."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .. import reading
+from .extract import ClaudeCodeWords
+from .extraction import Extraction, Message, _criteria, _stops_on_an_unexpected_shape
+from .questions import ClaudeCodeQuestions, QuestionLog, Shown
+
+
+@dataclass
+class Cursor:
+    """Where a read stopped in one session record: the byte after the last whole line, that line's
+    length and hash, so that a rewritten record is noticed, and what the walkers carry across."""
+
+    offset: int = 0
+    last_length: int = 0
+    last_sha256: str = ""
+    words: dict = field(default_factory=dict)
+    questions: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {
+            "offset": self.offset,
+            "last_length": self.last_length,
+            "last_sha256": self.last_sha256,
+            "words": self.words,
+            "questions": self.questions,
+        }
+
+    @classmethod
+    def from_dict(cls, kept: dict) -> Cursor:
+        return cls(
+            int(kept["offset"]),
+            int(kept["last_length"]),
+            str(kept["last_sha256"]),
+            dict(kept.get("words") or {}),
+            dict(kept.get("questions") or {}),
+        )
+
+
+@dataclass
+class SessionRead:
+    """What one read found: the messages and questions of the lines it read, the byte it began at,
+    the cursor after them, whether it reached the record's end, and how many bytes it left."""
+
+    messages: list[Message]
+    questions: list[Shown]
+    unreadable_lines: int
+    began: int
+    cursor: Cursor
+    reached_end: bool
+    remaining: int
+
+
+def claude_code_conversation(environ=os.environ) -> str | None:
+    """The conversation id the client states for this process, or None when it states none."""
+    value = environ.get(_criteria("claude-code")["conversation_variable"])
+    return value if isinstance(value, str) and value else None
+
+
+def claude_code_record_beside(transcript: Path, session: str) -> Path:
+    """Where the client keeps a session's record, beside the record of another of its sessions."""
+    return transcript.parent / _criteria("claude-code")["session_record"].format(session=session)
+
+
+def _still_there(path: Path, cursor: Cursor, size: int) -> bool:
+    """Whether the record still holds, where the cursor stopped, the line it read last."""
+    if not cursor.offset:
+        return True
+    if size < cursor.offset:
+        return False
+    with open(path, "rb") as record:
+        record.seek(cursor.offset - cursor.last_length)
+        line = record.read(cursor.last_length)
+    return hashlib.sha256(line).hexdigest() == cursor.last_sha256
+
+
+@_stops_on_an_unexpected_shape
+def read_claude_code(
+    path: Path, cursor: Cursor | None = None, *, deadline: float | None = None
+) -> SessionRead:
+    """Read a Claude Code session record from where `cursor` stopped, or from its start when the
+    record was rewritten or replaced since, until its end or `deadline` (a `time.monotonic()`
+    value), at least one line when one is there. A line without its line feed is still being
+    written and is left. An assistant record whose control calls have no result yet is carried in
+    the returned cursor, not logged. A shape the criteria do not know stops the read."""
+    size = path.stat().st_size
+    start = cursor if cursor is not None and _still_there(path, cursor, size) else Cursor()
+    after = Cursor(start.offset, start.last_length, start.last_sha256)
+    extraction, log = Extraction(), QuestionLog()
+    words = ClaudeCodeWords(extraction, start.words)
+    questions = ClaudeCodeQuestions(log, start.questions)
+    unreadable, reached_end = 0, True
+    with open(path, "rb") as record:
+        record.seek(start.offset)
+        while True:
+            if (
+                deadline is not None
+                and after.offset > start.offset
+                and time.monotonic() >= deadline
+            ):
+                reached_end = False
+                break
+            line = record.readline()
+            if not line.endswith(b"\n"):
+                break  # the end, or a line still being written
+            if line.strip():
+                try:
+                    found = reading.loads(line.decode("utf-8"))
+                except ValueError, RecursionError:
+                    found = None
+                if isinstance(found, dict):
+                    words.feed(found)
+                    questions.feed(found)
+                else:
+                    unreadable += 1
+            after.offset += len(line)
+            after.last_length, after.last_sha256 = len(line), hashlib.sha256(line).hexdigest()
+    after.words, after.questions = words.state(), questions.state()
+    return SessionRead(
+        extraction.messages,
+        log.questions,
+        unreadable,
+        start.offset,
+        after,
+        reached_end,
+        max(0, size - after.offset),
+    )

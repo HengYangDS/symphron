@@ -41,7 +41,7 @@ def _items(data: bytes) -> dict[str, int]:
     reported instead of raised."""
     try:
         items = parse_body(data.decode("utf-8"))
-    except (UnicodeDecodeError, BodyFault):
+    except UnicodeDecodeError, BodyFault:
         return {}
     return dict(sorted(Counter(item.state for item in items).items()))
 
@@ -74,6 +74,7 @@ def _report(record: dict, today: dt.date) -> dict:
         "body": str(record["body"]),
         "scope": [str(root) for root in record["scope"]],
         "sessions": record["sessions"],
+        "conversations": record["conversations"],
         "until": record["until"].isoformat(),
         "expiry": "expired" if record["until"] < today else "in force",
         "declared": declared or "unknown",
@@ -96,7 +97,7 @@ def _carriers(record: dict) -> str:
     path = record["ledgers"] / "deliveries.jsonl"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return ""
     agents = set()
     for line in lines:
@@ -115,7 +116,7 @@ def _delivery(record: dict) -> dict:
     path = record["ledgers"] / "deliveries.jsonl"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return {"at": None, "chars": None}
     for line in reversed(lines):
         try:
@@ -148,7 +149,16 @@ def _update_state(record: dict) -> str:
             continue
         stamp = status.get("updated_at") or status.get("failed_at") or status.get("started_at")
         if isinstance(stamp, str) and stamp > latest and isinstance(status.get("state"), str):
-            latest, state = stamp, f"{stamp} {status['state']}"
+            behind = status.get("behind")
+            latest, state = (
+                stamp,
+                f"{stamp} {status['state']}"
+                + (
+                    f", {behind} bytes still to be read"
+                    if isinstance(behind, int) and behind
+                    else ""
+                ),
+            )
     return state
 
 
@@ -184,9 +194,20 @@ def _quoted(value: str) -> str:
     return '"' + "".join(out) + '"'
 
 
-def declare(home: Path, *, body: str | None, scope: list[str], name: str | None, until: str | None):
-    """Declare a record: check the body, the scope and the name, write the declaration, create the
-    ledgers folder, and return the record as `status` reports it. The body is read, never
+def declare(
+    home: Path,
+    *,
+    body: str | None,
+    scope: list[str],
+    name: str | None,
+    until: str | None,
+    sessions: list[str] = (),
+    conversations: list[str] = (),
+    budget: str | None = None,
+):
+    """Declare a record: check the body, the scope or the sessions it serves, the name and the
+    budget, write the declaration, create the ledgers folder, and return the record as `status`
+    reports it. The body is read, never
     written. Nothing is written until every check has passed, and the declaration is written to a
     scratch file and moved into place in one step, so a refusal or a failed write leaves the
     configuration as it was."""
@@ -204,8 +225,19 @@ def declare(home: Path, *, body: str | None, scope: list[str], name: str | None,
         raise RecordFault(f"the body {path} is not UTF-8 ({error})") from None
     except BodyFault as error:
         raise RecordFault(f"the body {path} cannot be read ({error})") from None
-    if not scope:
-        raise RecordFault("`record init` needs `--scope`, the directory the record is in force in")
+    if not scope and not sessions and not conversations:
+        raise RecordFault(
+            "`record init` needs `--scope`, a directory the record is in force in, or "
+            "`--session` or `--conversation`, an id of a session it serves"
+        )
+    for given in (*sessions, *conversations):
+        if not NAME.fullmatch(given):
+            raise RecordFault(
+                f"a session or conversation id must be letters, digits, '.', '_' or '-' "
+                f"(found {given!r})"
+            )
+    if budget is not None and not (budget.isascii() and budget.isdigit() and int(budget) > 0):
+        raise RecordFault(f"`--budget` must be a positive number of characters (found {budget!r})")
     roots = [real(root) for root in scope]
     for root in roots:
         if not root.is_dir():
@@ -220,6 +252,15 @@ def declare(home: Path, *, body: str | None, scope: list[str], name: str | None,
         raise RecordFault("`record init` needs `--until`, the date the record stops being in force")
     end = _day(until, chosen)
     overlap(declared, roots)
+    for record in declared:
+        held = set(record["sessions"]) & set(sessions) or set(record["conversations"]) & set(
+            conversations
+        )
+        if held and record["until"] >= dt.date.today():
+            raise RecordFault(
+                f"record {record['name']!r} already serves {', '.join(sorted(held))}, and one "
+                "session is served by one record"
+            )
     config = path_of(home)
     ledgers = home.absolute() / "records" / chosen
     if ledgers.exists() and not ledgers.is_dir():
@@ -229,7 +270,14 @@ def declare(home: Path, *, body: str | None, scope: list[str], name: str | None,
         "[[record]]",
         f"name = {_quoted(chosen)}",
         f"body = {_quoted(str(path))}",
-        "scope = [" + ", ".join(_quoted(str(root)) for root in roots) + "]",
+        *(["scope = [" + ", ".join(_quoted(str(root)) for root in roots) + "]"] if roots else []),
+        *([f"sessions = [{', '.join(_quoted(s) for s in sessions)}]"] if sessions else []),
+        *(
+            [f"conversations = [{', '.join(_quoted(c) for c in conversations)}]"]
+            if conversations
+            else []
+        ),
+        *([f"budget = {int(budget)}"] if budget is not None else []),
         f"until = {_quoted(end.isoformat())}",
         "",
     ]

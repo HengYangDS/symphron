@@ -18,13 +18,15 @@ session id, which it does after a compaction stop.
   the next turn's. A record that was rewritten or replaced is read again from its start.
 - The update also reads the records of the other sessions the record serves: the sessions it names
   and those it has served before, each from its own place, after the current session's.
-- A session is named by a record when its session id is listed or when the conversation id its
-  client states is listed. For Claude Code the desktop app states the conversation id in the
-  hook's environment, and it stays the same when the conversation continues under a new session id.
+- A session is named by a record when the record's `sessions` list its id, or when the record's
+  new `conversations` list the conversation id its client states. For Claude Code the desktop app
+  states the conversation id in the hook's environment, and it stays the same when the conversation
+  continues under a new session id.
 - The time limits come from one declared value: the installer, the plugin and the update read the
   hook timeout from the conventions, and the update keeps a declared allowance inside it.
-- `symphron record init` takes `--session` (repeatable) and `--budget`, and requires a scope or a
-  session rather than a scope, so a record narrowed to one conversation is declared by the product.
+- `symphron record init` takes `--session` and `--conversation` (each repeatable) and `--budget`,
+  and requires a scope, a session or a conversation rather than a scope, so a record narrowed to one
+  conversation is declared by the product.
 - The projection's status line says how much of the sessions' records is still to be read.
 - `CHANGELOG.md` records the change under `Unreleased`.
 
@@ -39,7 +41,8 @@ None.
 - `delivery`: the Claude Code update reads what is new and reaches every session the record
   serves; a session is named by its session id or its conversation id; the update's limit sits
   inside the hook's timeout.
-- `record`: `record init` declares session ids and a budget, and needs a scope or a session.
+- `record`: `record init` declares session ids, conversation ids and a budget, and needs a scope, a
+  session or a conversation.
 
 ## Impact
 

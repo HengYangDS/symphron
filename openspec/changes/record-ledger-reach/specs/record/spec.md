@@ -3,8 +3,8 @@
 ### Requirement: A record is created by the product
 
 `symphron record init` SHALL write a record's declaration, create its ledgers folder, and print the
-record's name, its body's path, its scope and its session ids, without copying the body and without
-changing its bytes. It SHALL require a scope, a session id, or both.
+record's name, its body's path, its scope, its session ids and its conversation ids, without copying
+the body and without changing its bytes. It SHALL require a scope, a session id or a conversation id.
 
 #### Scenario: A new record over an existing body
 
@@ -17,10 +17,21 @@ changing its bytes. It SHALL require a scope, a session id, or both.
 - **WHEN** `record init --body PATH --session ID` runs with no `--scope`
 - **THEN** the declaration names the body and the session, and the record serves exactly that session
 
+#### Scenario: A new record narrowed to a conversation
+
+- **WHEN** `record init --body PATH --conversation ID` runs with no `--scope`
+- **THEN** the declaration lists the id under `conversations`, and the record serves each session
+  whose client states that conversation id
+
 #### Scenario: Neither scope nor session
 
-- **WHEN** `record init --body PATH` runs with no `--scope` and no `--session`
+- **WHEN** `record init --body PATH` runs with no `--scope`, no `--session` and no `--conversation`
 - **THEN** the command stops with an error and writes nothing
+
+#### Scenario: A session another record serves
+
+- **WHEN** a session or conversation id given to `record init` is listed by a record in force
+- **THEN** the command refuses, naming that record, and writes nothing
 
 #### Scenario: A declared budget
 

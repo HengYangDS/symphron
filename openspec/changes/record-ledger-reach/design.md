@@ -36,7 +36,11 @@ are fed and which sessions a record names.
    no result yet. Such a record's questions are numbered and stored once every one of its calls has a
    result, skipping a call refused before it was shown, so the positions are the ones a full read
    gives. The checks that refuse a record seen twice hold within a pass; across passes the ledgers'
-   keys do that work, and a repeat that differs stops the store as before.
+   keys do that work, and a repeat that differs stops the store as before. The readers become
+   walkers that take one record at a time, and a whole read is the walker fed every record, so the
+   two paths cannot drift. A survey of the installed Skills, the Skills library and market, the
+   agent-native CLI catalogue and the installed tools found no incremental reader for a
+   client's private record format; the product stays on the standard library.
 3. **A pass stops at a share of the limit, and the place moves only with what is stored.** Reading
    stops at a record boundary when half the update's limit is spent; the rest stores the words and
    questions read. The cursor is written only when everything read in the pass is stored. A store
@@ -53,8 +57,12 @@ are fed and which sessions a record names.
    environment variable that holds the conversation id. Claude Code's desktop app sets
    `CLAUDE_CODE_HOST_SESSION_ID` for the conversation; it was the same across the session ids two
    conversations took on this host, and it is inherited by the processes the client starts, hooks
-   among them. A record's `sessions` may list either id; the configuration's grammar is unchanged. A
-   name the person gives a conversation was considered and refused: titles change (one
+   among them. A record lists conversation ids in its own `conversations`, beside `sessions`: a
+   conversation id names no session record, so listing it among the sessions would make the update
+   look for a file that never exists and report it missing on every turn. `conversations` decides
+   which sessions are served; `sessions` also names the records the update reads. One conversation
+   listed by two records in force is a fault, as one session is. A name the person gives a
+   conversation was considered and refused: titles change (one
    conversation's title changed between its two session ids) and repeat (scheduled runs share one).
    A compaction record's link to the earlier session was refused too: on this host it pointed into
    the earlier record in one continuation and into no record at all in the other.
@@ -62,10 +70,13 @@ are fed and which sessions a record names.
    starting and answering; the update's limit is their difference. The installer writes the timeout
    from the conventions. The plugin's `hooks.json` is a static file its client reads, so it carries
    the same number and a test holds it to the conventions; generating it would add a build step for
-   one file.
-7. **`record init` declares what the record needs.** `--session` (repeatable) narrows the record, and
-   a record needs a scope or a session, as the configuration already accepts. `--budget` sets the
-   projection's budget. Hand-writing the configuration stays possible; the product no longer
+   one file. The Codex plugin's `hooks.json` is the earlier delivery check, which reads no session
+   record; it keeps its own timeout, and the entries the installer writes for Codex carry the
+   declared one.
+7. **`record init` declares what the record needs.** `--session` and `--conversation` (each
+   repeatable) narrow the record, and a record needs a scope, a session or a conversation, as the
+   configuration accepts. A session or conversation that a record in force already serves is refused
+   before anything is written. `--budget` sets the projection's budget. Hand-writing the configuration stays possible; the product no longer
    requires it.
 
 ## Risks / Trade-offs

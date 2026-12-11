@@ -4,8 +4,8 @@
 
 The Claude Code hook SHALL act only for a session whose working directory lies inside the scope of a
 record in the person's configuration, or that a record names while it also declares a scope, and
-only until that record's end date. A record names a session when it lists the session's id or the
-conversation id the client states for the session.
+only until that record's end date. A record names a session when its `sessions` list the session's
+id or its `conversations` list the conversation id the client states for the session.
 
 #### Scenario: A session not listed
 
@@ -32,8 +32,8 @@ conversation id the client states for the session.
 
 #### Scenario: A conversation continued under a new session id
 
-- **WHEN** a record lists a conversation id, and the client states that id for a session whose own
-  id the record does not list
+- **WHEN** a record's `conversations` list an id, and the client states that id for a session whose
+  own id the record does not list
 - **THEN** the hook serves the session
 
 #### Scenario: A session whose client states no conversation id
@@ -50,7 +50,7 @@ conversation id the client states for the session.
 
 - **WHEN** the configuration cannot be read or parsed, or a record lacks an absolute body path or an
   end date written as a date, or two records share a name or ledgers, or two records' scopes overlap,
-  or one session is listed by two records in force
+  or one session or one conversation is listed by two records in force
 - **THEN** on a prompt or a session start the hook tells the person, naming the configuration and the
   fault, and serves no session; at the end of a turn it prints nothing; nothing is written
 
@@ -87,7 +87,7 @@ time and outcome of the update, and what remains to be read, beside the ledgers.
 
 #### Scenario: The other sessions of the record
 
-- **WHEN** a turn ends and the record names, or has served, other sessions whose records hold lines not yet read
+- **WHEN** a turn ends and the record's `sessions` name, or the record has read before, other session records that hold lines not yet read
 - **THEN** after the turn's own session those records are read from where they stopped, or from their start, and their words and questions are stored under their own sessions
 
 #### Scenario: A named session whose record is not found
@@ -97,8 +97,8 @@ time and outcome of the update, and what remains to be read, beside the ledgers.
 
 #### Scenario: The record cannot be read
 
-- **WHEN** the session's record has a shape the extraction or the question log does not know, or a line that is not readable JSON
-- **THEN** nothing is stored, the failure is recorded beside the ledgers, and the next projection says that the update failed and why
+- **WHEN** a session record the update reads has a shape the extraction or the question log does not know, or a line that is not readable JSON
+- **THEN** nothing the update read from that record is stored, its place does not move, the failure is recorded beside the ledgers naming the record, and the next projection says that the update failed and why
 
 #### Scenario: An update stopped before it finished
 

@@ -78,6 +78,8 @@ A record is in force in the directories its `scope` names, and a session is serv
 
 Session ids narrow a record rather than scope it. `record status` and `install --check` print each record's scope and the sessions it narrows to; a record that names sessions and no scope serves exactly those sessions, as a file written before scopes existed does. To find a session's id: for Claude Code it is the name of the transcript file under `~/.claude/projects/<project folder>/`, without `.jsonl`; for Codex it is the id at the end of `rollout-<time>-<id>.jsonl` under `~/.codex/sessions/<year>/<month>/<day>/`; `hermes sessions list` shows Hermes's.
 
+`record init` declares sessions too: `--session ID` and `--conversation ID`, each repeatable, name what the record serves, and a record needs a scope, a session or a conversation. Claude Code's desktop app continues a conversation under a new session id after some stops, and it states the conversation's own id to the hooks in `CLAUDE_CODE_HOST_SESSION_ID`; a record that lists that id under `--conversation` keeps serving the conversation across its session ids. An agent in the conversation can print it with `echo $CLAUDE_CODE_HOST_SESSION_ID`. List the session ids the conversation has run under with `--session` as well, so that their words reach the ledgers. `record init` refuses a session or conversation that another record in force already serves. `--budget CHARS` sets how many characters the projection keeps within.
+
 `symphron record status` reports each record: its body and the body's hash now against the hash it was adopted with, its items by state, its last ledger update, its last delivery, and whether it is still in force or has expired. A body edited outside the product shows two different hashes. `install --check` reports the same state, and names, at each lifecycle event, the entries that are some other tool's, so a second projector is visible without being changed.
 
 Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
@@ -86,7 +88,7 @@ The ledgers (your stored words, the questions agents showed you, the versions of
 
 ## Daily use
 
-On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. At the end of each turn Symphron stores your new words and the questions the agent showed you.
+On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. At the end of each turn Symphron stores your new words and the questions the agent showed you. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
 
 Give your agents this convention, in your reply form or instruction file:
 

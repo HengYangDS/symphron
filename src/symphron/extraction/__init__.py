@@ -4,6 +4,13 @@ from .extract import extract_claude_code
 from .extract_codex import extract_codex
 from .extract_hermes import extract_hermes
 from .extraction import Extraction, Message, UnknownFormat
+from .incremental import (
+    Cursor,
+    SessionRead,
+    claude_code_conversation,
+    claude_code_record_beside,
+    read_claude_code,
+)
 from .questions import (
     Place,
     QuestionLog,
@@ -15,17 +22,22 @@ from .questions import (
 )
 
 __all__ = [
+    "Cursor",
     "Extraction",
     "Message",
     "Place",
     "QuestionLog",
+    "SessionRead",
     "Shown",
     "UnknownFormat",
+    "claude_code_conversation",
+    "claude_code_record_beside",
     "conventions",
     "extract_claude_code",
     "extract_codex",
     "extract_hermes",
     "question_key",
+    "read_claude_code",
     "read_claude_code_questions",
     "store_questions",
 ]

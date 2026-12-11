@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     which = argv[1]
     try:
         payload = reading.load(sys.stdin)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return 0
     try:
         from symphron.delivery import hook
@@ -81,8 +81,9 @@ def _record(argv: list[str]) -> int:
     from symphron.record import BodyFault, RecordFault, declare, extend, states
 
     usage = (
-        "usage: symphron record init --body PATH --scope DIR [--scope DIR] [--name NAME] "
-        "[--until YYYY-MM-DD]\n       symphron record extend --name NAME --until YYYY-MM-DD\n"
+        "usage: symphron record init --body PATH (--scope DIR | --session ID | --conversation ID)"
+        "... [--name NAME] [--budget CHARS] --until YYYY-MM-DD\n"
+        "       symphron record extend --name NAME --until YYYY-MM-DD\n"
         "       symphron record status"
     )
     if not argv or argv[0] not in ("init", "extend", "status"):
@@ -99,16 +100,17 @@ def _record(argv: list[str]) -> int:
             return 1
         _write(_status_lines(found))
         return 0
-    fields, index = {"scope": []}, 1
+    repeated = {"--scope": "scope", "--session": "sessions", "--conversation": "conversations"}
+    fields, index = {field: [] for field in repeated.values()}, 1
     while index < len(argv):
         item = argv[index]
-        if item in ("--body", "--scope", "--name", "--until"):
+        if item in ("--body", "--name", "--until", "--budget", *repeated):
             if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
                 print(usage, file=sys.stderr)
                 return 2
             index += 1
-            if item == "--scope":
-                fields["scope"].append(argv[index])
+            if item in repeated:
+                fields[repeated[item]].append(argv[index])
             else:
                 fields[item[2:]] = argv[index]
         else:
@@ -116,7 +118,7 @@ def _record(argv: list[str]) -> int:
             return 2
         index += 1
     if argv[0] == "extend":
-        if "scope" in fields and fields["scope"]:
+        if any(fields[field] for field in repeated.values()) or "budget" in fields:
             print(usage, file=sys.stderr)
             return 2
         try:
@@ -133,6 +135,9 @@ def _record(argv: list[str]) -> int:
             scope=fields["scope"],
             name=fields.get("name"),
             until=fields.get("until"),
+            sessions=fields["sessions"],
+            conversations=fields["conversations"],
+            budget=fields.get("budget"),
         )
     except (RecordFault, BodyFault) as fault:
         print(f"symphron record: {fault}", file=sys.stderr)
@@ -149,7 +154,8 @@ def _status_lines(found: list[dict]) -> str:
     lines = []
     for record in found:
         scope = ", ".join(str(root) for root in record["scope"]) or "no scope"
-        sessions = ", ".join(record["sessions"]) or "any session inside the scope"
+        named = [*record["sessions"], *(f"conversation {c}" for c in record["conversations"])]
+        sessions = ", ".join(named) or "any session inside the scope"
         lines.append(f"{record['name']}: {record['body']}")
         lines.append(
             f"  scope: {scope}; sessions: {sessions}; until: {record['until']} ({record['expiry']})"

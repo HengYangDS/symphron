@@ -19,10 +19,12 @@ mark = "[已遮:{rule}]"
 [ledger]
 lock_wait_seconds = 5
 
-# The Claude Code hook. An end-of-turn update stops storing words after this many seconds and the next
-# turn's end continues, so that it finishes well inside the agent's own timeout for the hook.
+# The delivery hooks. Every entry the installer writes, and every entry of the Claude Code plugin, has
+# `timeout_seconds`; inside it `allowance_seconds` are kept for starting and answering, and an
+# end-of-turn update stops at the rest, `timeout_seconds - allowance_seconds`.
 [hook]
-update_seconds = 40
+timeout_seconds = 15
+allowance_seconds = 5
 
 # The agreement state (record format 3.1). Answers are matched on their whole text, trimmed.
 [agreement]

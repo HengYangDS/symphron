@@ -30,9 +30,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   of agent. The README links them in place of its own install steps.
 - `record status` names the last delivery's size and the sessions whose ledgers carry the record,
   and an expired record names the one command that extends it.
+- A record's `conversations` list conversation ids. A Claude Code session is served when the desktop
+  app states, in `CLAUDE_CODE_HOST_SESSION_ID`, a conversation id the record lists, so a
+  conversation the app continues under a new session id keeps its record.
+- `record init` takes `--session` and `--conversation`, each repeatable, and `--budget`; a record
+  needs a scope, a session or a conversation, and a session or conversation another record in force
+  serves is refused before anything is written.
 
 ### Changed
 
+- The Claude Code end-of-turn update reads each session record once, from where the previous update
+  stopped, and takes the words and the question log from the same pass; it keeps its place per
+  record under the ledgers' `cursors/`. It then reads the other session records the record names,
+  and those it has read before that have grown. A pass stops reading at half its limit and moves its
+  place only past what is stored; the status and the projection's first line say how many bytes are
+  still to be read and which named sessions have no record. Before, each turn read the whole record
+  three times, which took 28 to 53 seconds on records of 570 and 704 MB.
+- The hook timeout is declared once, in `conventions.toml`: 15 seconds, of which 5 are kept for
+  starting and answering, so the update's limit is 10. The installer writes it into every entry and
+  the Claude Code plugin carries it; before, the plugin gave 10 seconds to a prompt and 60 to the end
+  of a turn, the installer 15, and the update stopped at 40.
 - One module, `record/config.py`, reads `config.toml` and answers which record serves a session and
   whether a directory lies in one's scope; the three hooks, `record status` and `install --check`
   all call it. A directory reached through a symbolic link is the directory it points at, and a
