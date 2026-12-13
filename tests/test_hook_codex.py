@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import codex_records
+from local_zone import OFFSET, local_zone
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
@@ -66,6 +67,15 @@ class CodexHook(unittest.TestCase):
 
     def context(self, output):
         return output["hookSpecificOutput"]["additionalContext"]
+
+    def test_a_prompt_says_when_its_message_arrived(self):
+        with local_zone():
+            output = handle_codex(self.payload(), self.home, now="2031-01-01T18:15:00Z")
+        self.assertIn(
+            f"The person's message of this turn arrived at 2031-01-02 00:00:00{OFFSET}, "
+            "this host's local time.",
+            self.context(output),
+        )
 
     def test_a_prompt_receives_the_projection_and_is_logged(self):
         output = handle_codex(self.payload(), self.home)

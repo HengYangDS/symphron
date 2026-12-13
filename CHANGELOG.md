@@ -65,6 +65,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - `README.md` names the public repository only: the sentence giving the organization's GitLab
   location is gone, since a public reader cannot open it and the publication declaration already
   names that peer.
+- The projection says when it was made, in the host's local time with its UTC offset, and on a
+  prompt that the turn's message arrived then; the ledger status line states its time in the same
+  form. The ledgers, the status files and the delivery log keep their times in UTC.
 
 ### Fixed
 

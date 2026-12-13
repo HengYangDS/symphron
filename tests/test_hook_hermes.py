@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from hermes_store import SESSION, session, store
+from local_zone import OFFSET, local_zone
 
 from symphron.cli import main
 from symphron.delivery import handle_hermes
@@ -51,6 +52,17 @@ class HermesHook(unittest.TestCase):
 
     def payload(self, event="pre_llm_call", session=SESSION):
         return {"hook_event_name": event, "session_id": session}
+
+    def test_a_turn_says_when_its_message_arrived(self):
+        with local_zone():
+            output = handle_hermes(
+                self.payload(), self.home, store=self.store, now="2031-01-01T18:15:00Z"
+            )
+        self.assertIn(
+            f"The person's message of this turn arrived at 2031-01-02 00:00:00{OFFSET}, "
+            "this host's local time.",
+            output["context"],
+        )
 
     def test_a_listed_session_receives_the_projection_at_each_turn(self):
         output = handle_hermes(self.payload(), self.home, store=self.store)
