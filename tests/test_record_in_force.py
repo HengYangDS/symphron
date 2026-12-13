@@ -10,6 +10,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from local_zone import OFFSET, local_zone
+
 from symphron.cli import main
 from symphron.delivery import handle
 
@@ -291,6 +293,32 @@ class ReportingTheRecord(Case):
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
         self.assertEqual(out.count("sha256:"), 2)
+
+    def write_ledgers(self, updated_at, delivered_at):
+        ledgers = self.home / "records" / "invented"
+        (ledgers / "status").mkdir(parents=True)
+        status = {"state": "done", "updated_at": updated_at}
+        (ledgers / "status" / "s.json").write_text(json.dumps(status), encoding="utf-8")
+        delivery = {"at": delivered_at, "chars": 120, "agent": "claude-code"}
+        (ledgers / "deliveries.jsonl").write_text(json.dumps(delivery) + "\n", encoding="utf-8")
+
+    def test_status_states_its_times_in_the_hosts_local_time(self):
+        self.write_config(scope=[self.inside])
+        self.write_ledgers("2031-01-01T18:15:00Z", "2031-01-01T18:20:00Z")
+        with local_zone():
+            code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"ledger update: 2031-01-02 00:00:00{OFFSET} done", out)
+        self.assertIn(f"last delivery: 2031-01-02 00:05:00{OFFSET}, 120 characters", out)
+
+    def test_a_stored_time_the_hook_did_not_stamp_is_shown_as_stored(self):
+        self.write_config(scope=[self.inside])
+        self.write_ledgers("yesterday", "2031-01-01 18:20")
+        with local_zone():
+            code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("ledger update: yesterday done", out)
+        self.assertIn("last delivery: 2031-01-01 18:20, 120 characters", out)
 
 
 class DefectsFoundByReview(Case):

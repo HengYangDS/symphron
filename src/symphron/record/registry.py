@@ -19,6 +19,19 @@ from .view import BodyFault, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
 RecordFault = ConfigFault
+# The form, in UTC, of every time the delivery hook keeps, in the status beside the ledgers and in
+# the delivery log; stored so that their readers and their order do not depend on the host's zone.
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def local_time(stamp: object) -> str:
+    """A time the hook stamped, as this host's clock shows it, with its UTC offset; any other value,
+    or a stamp the local clock cannot show, as it is."""
+    try:
+        moment = dt.datetime.strptime(stamp, STAMP).replace(tzinfo=dt.UTC)
+        return moment.astimezone().isoformat(sep=" ")
+    except TypeError, ValueError, OverflowError, OSError:
+        return str(stamp)
 
 
 def _digest(data: bytes) -> str:
@@ -126,7 +139,7 @@ def _delivery(record: dict) -> dict:
         if isinstance(entry, dict) and isinstance(entry.get("at"), str):
             chars = entry.get("chars")
             return {
-                "at": entry["at"],
+                "at": local_time(entry["at"]),
                 "chars": chars if isinstance(chars, int) else None,
             }
     return {"at": None, "chars": None}
@@ -152,7 +165,7 @@ def _update_state(record: dict) -> str:
             behind = status.get("behind")
             latest, state = (
                 stamp,
-                f"{stamp} {status['state']}"
+                f"{local_time(stamp)} {status['state']}"
                 + (
                     f", {behind} bytes still to be read"
                     if isinstance(behind, int) and behind

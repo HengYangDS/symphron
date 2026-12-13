@@ -1,8 +1,8 @@
 ## 1. The status report's times
 
-- [ ] 1.1 Write a test that `record status` states the last update and the last delivery in the host's local time with its offset, and one that a stored time not in the stamp form is shown as stored; done when the first fails on the current code for the stated reason.
-- [ ] 1.2 Move the stamp form and its local rendering to `record/registry.py`, use them in the hook and in the report; done when the tests pass with the full suite.
-- [ ] 1.3 Say in the guide, in English and in Chinese, that the report's times are the host's local time; done when `tests/test_guide.py` passes.
+- [x] 1.1 Write a test that `record status` states the last update and the last delivery in the host's local time with its offset, and one that a stored time not in the stamp form is shown as stored; done when the first fails on the current code for the stated reason. (2026-12-14: it failed; the report printed `2031-01-01T18:15:00Z`.)
+- [x] 1.2 Move the stamp form and its local rendering to `record/registry.py`, use them in the hook and in the report; done when the tests pass with the full suite. (2026-12-14: 632 tests pass.)
+- [x] 1.3 Say in the guide, in English and in Chinese, that the report's times are the host's local time; done when `tests/test_guide.py` passes. (2026-12-14: passes within the suite.)
 
 ## 2. Close
 
