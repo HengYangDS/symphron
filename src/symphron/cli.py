@@ -2,7 +2,8 @@
 `symphron hook hermes` read a hook payload on standard input and print the hook's output; they
 always exit 0, so that they never block a turn. `symphron install` plans, applies, checks or
 uninstalls what Symphron writes into each agent's configuration. `symphron record init` adopts a
-body and declares where it is in force; `symphron record status` reports every record."""
+body and declares where it is in force; `symphron record status` reports every record.
+`symphron --version` names the release that was installed."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import json
 import os
 import shutil
 import sys
+from importlib import metadata
 from pathlib import Path
 
 from symphron import reading
@@ -21,6 +23,8 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--version"]:
+        return _version()
     if argv[:1] == ["install"]:
         return _install(argv[1:])
     if argv[:1] == ["record"]:
@@ -72,6 +76,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0
     if output:
         _write(json.dumps(output, ensure_ascii=False) + "\n")
+    return 0
+
+
+def _version() -> int:
+    """The version the installed package's metadata states, which the build took from
+    `pyproject.toml`; a tree that is not installed has none to state."""
+    try:
+        print(f"symphron {metadata.version('symphron')}")
+    except metadata.PackageNotFoundError:
+        print(
+            "symphron: version unknown: not installed as a package, so no package metadata "
+            "names a version",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
