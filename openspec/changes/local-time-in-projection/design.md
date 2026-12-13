@@ -36,10 +36,14 @@ agent compute UTC without guessing; zone abbreviations are ambiguous and are not
 ### 3. The hook's clock at the prompt is the message's time
 
 The hook reads no time from the payloads of the three clients. It runs when the client hands it the
-prompt (Claude Code and Codex `UserPromptSubmit`) or when the turn starts (Hermes `pre_llm_call`,
-which Hermes runs once per user turn), so its own clock at that moment is the time the turn's
-message arrived, within the seconds the client takes to start the hook. At a session start the line
-says only when the projection was made.
+prompt (Claude Code and Codex `UserPromptSubmit`) or when the turn starts (Hermes `pre_llm_call`),
+so its own clock at that moment is the time the turn's message arrived, within the seconds the
+client takes to start the hook. That Hermes runs `pre_llm_call` once per user turn, not once per
+model call, rests on Hermes Agent's own source as installed on 2026-12-14: its observability relay
+maps the hook to the start of a user turn (`hermes_cli/observability/relay_shared_metrics.py`), and
+its conversation loop calls the hook's context per-turn (`agent/conversation_loop.py`); its public
+documentation was not read. At a session start, which only Claude Code and Codex project at, the
+line says only when the projection was made.
 
 ### 4. One line, made where the context is made
 
@@ -59,5 +63,37 @@ a Python hook" listed no Skill or tool for it; the standard library's `datetime`
   computable; the host's clock is wrong in the same way for everything else on it.
 - **The arrival time is the hook's.** It may trail the person's submission by the seconds the client
   takes to start the hook; the line names it as the arrival, which is what the agent needs.
-- **About seventy more characters per projection.** Outside the projection's budget, like the status
-  line.
+- **About a hundred more characters per projection.** The prompt form is 96 characters with its
+  newline, the session-start form 79. They are outside the projection's budget, like the status
+  line, and the delivery log's `chars` counts them.
+
+## Independent review of this Change (12-14)
+
+A reviewer that had not seen the Change read commit 206da3a against this design and ran the suite on
+its own clone. Each finding and its answer:
+
+1. **A status stamp the local clock cannot show made the whole projection fail.** `astimezone()`
+   raises `OverflowError` for `0001-01-01T00:00:00Z` in a zone west of UTC, and `_status_line` runs
+   inside the projection's `try`. Answered in code: `_local` also catches `OverflowError` and
+   `OSError` and shows the value as stored; a test holds that stamp in `America/New_York` and finds
+   the projection whole. The test failed on 206da3a.
+2. **The failure path had no test.** Answered: a test removes the body and finds the time line
+   first on a prompt, and second after the replacement line on a compacted start, each followed by
+   the failure text.
+3. **Line order was tested only for one Claude Code start.** Answered: the prompt test also finds the
+   status line second, and a Codex `resume` start keeps the replacement line first and the time line
+   second.
+4. **Only a fixed-offset zone was tested.** Answered: a test in `America/New_York` stamps the update
+   in January and the prompt in July and finds `-05:00` and `-04:00`, each from its own date.
+5. **The zone helper depended on the host.** Answered: `local_zone` skips the test, with the reason,
+   when the system cannot set the process's zone or its clock does not take the named zone.
+6. **"About seventy more characters" was wrong.** Answered: measured as 96 and 79, stated under
+   Risks.
+7. **Hermes's once-per-turn claim had no source, and the session-start scenario did not exclude
+   Hermes.** Answered: Decision 3 names the Hermes source it rests on and that its documentation was
+   not read; the spec's session-start scenario names Claude Code and Codex.
+8. **`PROMPTS` listed the same string twice.** Answered: `CLAUDE_PROJECTS` names the Claude Code
+   prompt event, used by `PROMPTS` and by the Claude Code handler.
+9. **A sub-minute offset for very old stamps.** Reachable only with the stamps of finding 1; no
+   change.
+10. **The changelog did not say `record status` still prints UTC.** Answered: it does now.

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import test_extract_claude_code as claude_code
 import test_questions as questions
-from local_zone import OFFSET, local_zone
+from local_zone import OFFSET, SEASONAL, ZONE, local_zone
 
 from symphron.cli import main
 from symphron.delivery import handle
@@ -487,24 +487,54 @@ class Plugin(unittest.TestCase):
 class LocalTime(HookCase):
     """The projection states its times as the person's clock on this host shows them."""
 
-    def context(self, event, at, **more):
+    def context(self, event, at, zone=ZONE, **more):
         payload = {
             "hook_event_name": event,
             "session_id": SESSION,
             "transcript_path": str(self.transcript),
             "cwd": "/tmp",
         } | more
-        with local_zone():
+        with local_zone(zone):
             output = handle(payload, self.home, today="2031-01-02", now=at)
         return output["hookSpecificOutput"]["additionalContext"] if output else None
 
     def test_a_prompt_says_when_its_message_arrived(self):
-        context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z")
+        lines = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z").splitlines()
         self.assertEqual(
-            context.splitlines()[0],
+            lines[0],
             f"The person's message of this turn arrived at 2031-01-02 00:00:00{OFFSET}, "
             "this host's local time.",
         )
+        self.assertTrue(lines[1].startswith("Ledgers not updated yet"), lines[1])
+
+    def test_a_failed_projection_still_says_the_time(self):
+        self.body.unlink()
+        for event, more, first in (
+            ("UserPromptSubmit", {}, "The person's message of this turn arrived at"),
+            ("SessionStart", {"source": "compact"}, "The session was compacted"),
+        ):
+            with self.subTest(event=event):
+                lines = self.context(event, "2031-01-01T18:15:00Z", **more).splitlines()
+                self.assertTrue(lines[0].startswith(first), lines[0])
+                failed = lines[1:] if event == "UserPromptSubmit" else lines[2:]
+                self.assertTrue(failed[0].startswith("symphron: the projection failed"), failed)
+                if event == "SessionStart":
+                    self.assertTrue(lines[1].startswith("This projection was made at"), lines[1])
+
+    def test_each_time_takes_the_offset_of_its_own_date(self):
+        self.context("Stop", "2031-01-15T17:00:00Z", zone=SEASONAL)
+        context = self.context("UserPromptSubmit", "2031-07-01T16:00:00Z", zone=SEASONAL)
+        self.assertIn("arrived at 2031-07-01 12:00:00-04:00,", context)
+        self.assertIn("Ledgers updated 2031-01-15 12:00:00-05:00.", context)
+
+    def test_a_stamp_the_local_clock_cannot_show(self):
+        (self.ledgers / "status").mkdir(parents=True)
+        (self.ledgers / "status" / f"{SESSION}.json").write_text(
+            json.dumps({"state": "done", "updated_at": "0001-01-01T00:00:00Z"}), encoding="utf-8"
+        )
+        context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z", zone=SEASONAL)
+        self.assertIn("Ledgers updated 0001-01-01T00:00:00Z.", context)
+        self.assertNotIn("the projection failed", context)
 
     def test_a_compacted_session_says_when_the_projection_was_made(self):
         lines = self.context("SessionStart", "2031-01-01T18:15:00Z", source="compact").splitlines()

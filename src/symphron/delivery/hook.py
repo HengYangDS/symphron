@@ -38,11 +38,12 @@ from ..record.config import NAME, ConfigFault, outside, records, serving
 # first prompt receives the projection; either kind of start outside every scope gets the one line
 # naming the directory.
 PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted", "fork": "forked"}
+CLAUDE_PROJECTS = "UserPromptSubmit"
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
 # The events that bring the person's message of a turn: the projection they carry says when it
 # arrived. Hermes runs `pre_llm_call` once per user turn.
-PROMPTS = frozenset({"UserPromptSubmit", CODEX_PROJECTS, HERMES_PROJECTS})
+PROMPTS = frozenset({CLAUDE_PROJECTS, CODEX_PROJECTS, HERMES_PROJECTS})
 # The form, in UTC, of every time the hook keeps, in the status beside the ledgers and in the
 # delivery log.
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -58,13 +59,12 @@ def _now() -> str:
 
 
 def _local(stamp: object) -> str:
-    """A time the hook stamped, as this host's clock shows it, with its UTC offset; any other value
-    as it is."""
+    """A time the hook stamped, as this host's clock shows it, with its UTC offset; any other value,
+    or a stamp the local clock cannot show, as it is."""
     try:
-        moment = datetime.strptime(stamp, STAMP).replace(tzinfo=UTC)
-    except TypeError, ValueError:
+        return datetime.strptime(stamp, STAMP).replace(tzinfo=UTC).astimezone().isoformat(sep=" ")
+    except TypeError, ValueError, OverflowError, OSError:
         return str(stamp)
-    return moment.astimezone().isoformat(sep=" ")
 
 
 def _status_path(record: dict, session: str) -> Path:
@@ -410,9 +410,7 @@ def handle(
     if not (isinstance(event, str) and isinstance(session, str) and NAME.fullmatch(session)):
         return None
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
-    projects = event == "UserPromptSubmit" or (
-        event == "SessionStart" and source in PROJECTED_STARTS
-    )
+    projects = event == CLAUDE_PROJECTS or (event == "SessionStart" and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
     conversation = claude_code_conversation()
     conversation = conversation if conversation and NAME.fullmatch(conversation) else None
