@@ -14,7 +14,16 @@ from .record import (
     word_key,
 )
 from .registry import RecordFault, declare, extend, states
-from .state import Reading, State, StateFault, compute, reading_entry, reading_key, store_readings
+from .state import (
+    Reading,
+    State,
+    StateFault,
+    collapse,
+    compute,
+    reading_entry,
+    reading_key,
+    store_readings,
+)
 from .view import BodyFault, Item, Projection, parse_body, project, sync_readings, verify_quotes
 
 __all__ = [
@@ -31,6 +40,7 @@ __all__ = [
     "StateFault",
     "Unfinished",
     "append",
+    "collapse",
     "compute",
     "declare",
     "entries",

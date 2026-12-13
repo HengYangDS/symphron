@@ -8,7 +8,7 @@ import unittest
 
 from test_state import Ledgers, at, reading, said, shown
 
-from symphron.record import Reading, StateFault, store_readings
+from symphron.record import Reading, StateFault, collapse, store_readings
 
 
 class AnswersFromEveryChannel(unittest.TestCase):
@@ -112,6 +112,26 @@ class AnswersFromEveryChannel(unittest.TestCase):
         self.typed("同意，但第三句要改", 3, "rec-t1")
         self.assertEqual(self.state().state, "awaiting answer")
 
+    def test_answers_in_another_session_bind_nothing(self):
+        self.restated(2)
+        self.shown_question(2)
+        elsewhere = {"session": "sess-other"}
+        self.ledgers.add(
+            words=[
+                said("同意", 3, "rec-t1") | elsewhere,
+                said(
+                    "认可",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=self.question,
+                )
+                | elsewhere,
+            ]
+        )
+        self.assertEqual(self.state().state, "awaiting answer")
+
     def test_a_control_answer_with_a_trailing_comma_confirms(self):
         self.shown_question()
         self.answered("对，", 3, "rec-a1")
@@ -192,6 +212,12 @@ class WhatStops(unittest.TestCase):
         )
         with self.assertRaises(StateFault):
             self.ledgers.state()
+
+    def test_buttons_offered_without_an_ask_bind_nothing(self):
+        self.ledgers.add(
+            words=[said("认可", 3, "rec-a1", source="control", control="a_choice", question="")]
+        )
+        self.assertEqual(self.ledgers.state()[("D-1", 1)].state, "not restated")
 
     def test_a_control_reply_without_its_control(self):
         entry = said("认可", 3, "rec-a1", source="control", control="AskUserQuestion")
@@ -316,3 +342,14 @@ class ManyVersions(unittest.TestCase):
             took = time.perf_counter() - started
         self.assertEqual(len(states), 16000)
         self.assertLess(took, 2.0)
+
+
+class WrapsBetweenScripts(unittest.TestCase):
+    """Which wraps are joined with nothing: only between characters written without spaces."""
+
+    def test_which_wraps_are_joined(self):
+        self.assertEqual(collapse("记得\n做完"), "记得做完")
+        self.assertEqual(collapse("\U00020000\n\U00020001"), "\U00020000\U00020001")
+        self.assertEqual(collapse("ＡＢ\nＣＤ"), "ＡＢ ＣＤ")
+        self.assertEqual(collapse("\u3131\n\u3134"), "\u3131 \u3134")
+        self.assertEqual(collapse("keep  it\n going"), "keep it going")

@@ -44,16 +44,25 @@ class State:
     to_verify: list[str] = field(default_factory=list)
 
 
-# CJK characters and CJK punctuation; Hangul is left out, because Korean writes spaces.
-_CJK = "\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef"
+# Han characters, kana, bopomofo and CJK punctuation: scripts written without spaces between
+# words. Hangul is left out, because Korean writes spaces; so are fullwidth Latin letters and
+# digits.
+_CJK = (
+    "\u2e80-\u312f"  # radicals, CJK symbols and punctuation, kana, bopomofo
+    "\u3190-\u4dbf"  # kanbun to Han extension A
+    "\u4e00-\u9fff\uf900-\ufaff"  # Han, Han compatibility
+    "\ufe10-\ufe1f\ufe30-\ufe4f"  # vertical and compatibility forms
+    "\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65"  # fullwidth punctuation
+    "\U00020000-\U0003134f"  # Han extensions B onwards
+)
 _WRAP_BETWEEN_CJK = re.compile(rf"(?<=[{_CJK}])\s+(?=[{_CJK}])")
 _SENTENCE_END = re.compile(r"[\s。.！!，,；;：:]+$")
 
 
 def collapse(text: str) -> str:
     """The text with a whitespace run between two CJK characters removed and every other run as one
-    space, so a wrapped line holds what it held unwrapped. The body, the quote check and the
-    restatement match all read text through it."""
+    space, so a wrapped line holds what it held unwrapped. The quote check and the restatement match
+    compare both sides through it; stored texts are kept as written."""
     return re.sub(r"\s+", " ", _WRAP_BETWEEN_CJK.sub("", text)).strip()
 
 
@@ -287,11 +296,15 @@ def compute(
     for answer in words:
         if answer["source"] != "control":
             continue
-        for name in ("control", "question"):
-            if not (isinstance(answer.get(name), str) and answer[name]):
-                raise StateFault(
-                    f"words entry {answer['message_id']!r} is a control reply without its {name}"
-                )
+        if not (isinstance(answer.get("control"), str) and answer["control"]):
+            raise StateFault(
+                f"words entry {answer['message_id']!r} is a control reply without its control"
+            )
+        if not isinstance(answer.get("question"), str):
+            # an empty question is a known shape (buttons offered without an ask); it binds nothing
+            raise StateFault(
+                f"words entry {answer['message_id']!r} is a control reply without its question"
+            )
         found = [
             s
             for s in asked.get(
