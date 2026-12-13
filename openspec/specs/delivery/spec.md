@@ -35,7 +35,8 @@ The Codex delivery hook SHALL exit successfully without output when it cannot re
 The Claude Code hook SHALL act only for a session whose working directory lies inside the scope of a
 record in the person's configuration, or that a record names while it also declares a scope, and
 only until that record's end date. A record names a session when its `sessions` list the session's
-id or its `conversations` list the conversation id the client states for the session.
+id or its `conversations` list the conversation id the client states for the session, in a client
+the host started rather than one another client started.
 
 #### Scenario: A session not listed
 
@@ -62,8 +63,21 @@ id or its `conversations` list the conversation id the client states for the ses
 
 #### Scenario: A conversation continued under a new session id
 
-- **WHEN** a record's `conversations` list an id, and the client states that id for a session whose
-  own id the record does not list
+- **WHEN** a record's `conversations` list an id, and a client the host started states that id for a
+  session whose own id the record does not list
+- **THEN** the hook serves the session
+
+#### Scenario: A client started by a client of the conversation
+
+- **WHEN** a record's `conversations` list an id the client states for a session whose own id the
+  record does not list, and the client process running the hook holds, in its own environment, the
+  variable the client sets only in the processes it starts
+- **THEN** the hook does not serve the session, logs no delivery and reads nothing
+
+#### Scenario: A client process whose environment cannot be read
+
+- **WHEN** a record's `conversations` list an id the client states for a session, and the client
+  process's environment cannot be read or its process id is not a number
 - **THEN** the hook serves the session
 
 #### Scenario: A session whose client states no conversation id
