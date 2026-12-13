@@ -4,8 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
+- `symphron --version` prints the version of the installed release, as its package metadata
+  states, and the guide's install step ends with it; run from a tree that is not installed, it says
+  the version is unknown and exits 1.
 - `symphron record init`: declares a record from a Markdown body the person keeps, names the
   directories it is in force in (`--scope`, repeatable) and its end date, writes the configuration,
   keeps the body's hash beside the ledgers, and never moves, copies or edits the body.

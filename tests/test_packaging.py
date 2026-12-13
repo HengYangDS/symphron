@@ -1,9 +1,15 @@
 """The package ships every file it reads at run time, so that an installed copy has them."""
 
+import io
 import tomllib
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from fnmatch import fnmatch
+from importlib import metadata
 from pathlib import Path
+from unittest import mock
+
+from symphron.cli import main
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "src" / "symphron"
@@ -46,6 +52,30 @@ class Packaging(unittest.TestCase):
 
     def test_the_command_is_declared(self):
         self.assertEqual(_project()["project"]["scripts"], {"symphron": "symphron.cli:main"})
+
+
+class Version(unittest.TestCase):
+    """`symphron --version` states the release it was installed from, as its metadata says."""
+
+    def run_version(self) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(["--version"])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_installed_command_names_its_release(self):
+        with mock.patch("importlib.metadata.version", return_value="9.8.7") as version:
+            code, out, err = self.run_version()
+        version.assert_called_once_with("symphron")
+        self.assertEqual((code, out, err), (0, "symphron 9.8.7\n", ""))
+
+    def test_a_command_not_installed_says_its_version_is_unknown(self):
+        missing = metadata.PackageNotFoundError("symphron")
+        with mock.patch("importlib.metadata.version", side_effect=missing):
+            code, out, err = self.run_version()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("version unknown", err)
+        self.assertIn("not installed as a package", err)
 
 
 if __name__ == "__main__":

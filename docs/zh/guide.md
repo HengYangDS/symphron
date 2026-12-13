@@ -39,7 +39,7 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
    uv tool install "git+https://github.com/HengYangDS/symphron@<标签>"
    ```
 
-   uv 会按项目的 `requires-python` 选合适的 Python。
+   uv 会按项目的 `requires-python` 选合适的 Python。装好后运行 `symphron --version`，它打印的版本号就是你装的那个标签去掉开头的 `v`。
 
 2. 先看会写什么，再写。
    ```bash
