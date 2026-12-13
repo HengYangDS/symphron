@@ -6,10 +6,9 @@ place it stopped and the walkers' state are a cursor the caller keeps beside the
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import os
-import re
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -78,35 +77,53 @@ def claude_code_started_by_client(environ=os.environ) -> bool:
     environment cannot be read: the conversation id then names the session, as before."""
     criteria = _criteria("claude-code")
     pid = environ.get(criteria["client_process_variable"], "")
-    if not pid.isdigit():
+    if not (pid.isascii() and pid.isdigit()):
         return False
     names = _environment_names(int(pid))
     return names is not None and criteria["started_by_client_variable"] in names
 
 
-_NAMED = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=")
+# `CTL_KERN` and `KERN_PROCARGS2` from macOS's <sys/sysctl.h>.
+_PROCESS_ARGUMENTS = (1, 49)
 
 
 def _environment_names(pid: int) -> frozenset[str] | None:
-    """The variable names in a process's own environment, or None when they cannot be read. On
-    macOS `ps -E` prints the command line, then the environment, separated by spaces; elsewhere the
-    environment reads as unknown."""
+    """The variable names in a process's own environment, or None when they cannot be read. Only
+    macOS is read: its kernel gives a process's arguments and environment as one block."""
     if sys.platform != "darwin":
         return None
     try:
-        shown = subprocess.run(
-            ["ps", "-E", "-ww", "-o", "command=", "-p", str(pid)],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=2,
-            check=False,
-        )
-    except OSError, subprocess.SubprocessError:
+        sysctl = ctypes.CDLL(None, use_errno=True).sysctl
+        name = (ctypes.c_int * 3)(*_PROCESS_ARGUMENTS, pid)
+        size = ctypes.c_size_t(0)
+        if sysctl(name, 3, None, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+            return None
+        block = ctypes.create_string_buffer(size.value)
+        if sysctl(name, 3, block, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+            return None
+    except OSError, AttributeError:
         return None
-    if shown.returncode != 0 or not shown.stdout.strip():
+    return _names_in(block.raw[: size.value])
+
+
+def _names_in(block: bytes) -> frozenset[str] | None:
+    """The variable names in a `KERN_PROCARGS2` block: the argument count as a native integer, the
+    executable's path, padding, the arguments, then the environment, each ending in a NUL byte, the
+    environment ending at an empty string. None when the block shows no environment, as the kernel
+    gives for a process whose environment it does not show."""
+    if len(block) < 4:
         return None
-    return frozenset(_NAMED.findall(shown.stdout))
+    count = int.from_bytes(block[:4], sys.byteorder)
+    _path, _, rest = block[4:].partition(b"\0")
+    words = rest.lstrip(b"\0").split(b"\0")
+    names = set()
+    for word in words[count:]:
+        if not word:
+            break
+        variable, equals, _value = word.partition(b"=")
+        if equals:
+            names.add(variable.decode("utf-8", "replace"))
+    return frozenset(names) or None
 
 
 def claude_code_record_beside(transcript: Path, session: str) -> Path:

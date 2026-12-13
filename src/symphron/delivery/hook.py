@@ -364,7 +364,12 @@ def _served(
         declared = records(home, day)
         if (
             conversation is not None
-            and any(conversation in record["conversations"] for record in declared)
+            and any(
+                conversation in record["conversations"]
+                and session not in record["sessions"]
+                and record["until"] >= day
+                for record in declared
+            )
             and claude_code_started_by_client()
         ):
             conversation = None

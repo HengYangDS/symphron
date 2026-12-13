@@ -3,7 +3,9 @@ client of the conversation inherits the id and is not served through it; on inve
 only."""
 
 import os
+import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -40,6 +42,17 @@ class ClientProcess(Reach):
         self.assertEqual(self.deliveries(), [])
         reader.assert_called_once_with(4242)
 
+    def test_a_child_client_s_end_of_turn_stores_nothing(self):
+        self.prompt(frozenset({MARKER}))
+        with (
+            mock.patch.dict(
+                os.environ, {"CLAUDE_CODE_HOST_SESSION_ID": CONVERSATION, "CLAUDE_PID": "4242"}
+            ),
+            mock.patch(READER, return_value=frozenset({MARKER})),
+        ):
+            self.assertIsNone(self.run_hook("Stop", session=SECOND))
+        self.assertEqual(self.words(), [])
+
     def test_the_client_the_host_started_is_served(self):
         output, _ = self.prompt(frozenset({"PATH"}))
         self.assertIn("additionalContext", output["hookSpecificOutput"])
@@ -54,9 +67,15 @@ class ClientProcess(Reach):
         self.assertIn("additionalContext", output["hookSpecificOutput"])
         reader.assert_not_called()
 
-    def test_a_session_the_record_names_by_its_own_id_is_served(self):
-        output, _ = self.prompt(frozenset({MARKER}), record_sessions=(SECOND,))
+    def test_a_session_the_record_names_by_its_own_id_is_served_without_a_read(self):
+        output, reader = self.prompt(frozenset({MARKER}), record_sessions=(SECOND,))
         self.assertIn("additionalContext", output["hookSpecificOutput"])
+        reader.assert_not_called()
+
+    def test_a_process_id_in_other_digits_is_not_a_process_id(self):
+        output, reader = self.prompt(frozenset({MARKER}), pid="\u00b2")
+        self.assertIn("additionalContext", output["hookSpecificOutput"])
+        reader.assert_not_called()
 
     def test_no_environment_is_read_when_no_record_lists_the_conversation(self):
         self.configure(sessions=(SECOND,))
@@ -68,11 +87,69 @@ class ClientProcess(Reach):
             self.run_hook("UserPromptSubmit", session=SECOND)
         reader.assert_not_called()
 
+    def test_no_environment_is_read_for_a_record_past_its_end(self):
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'conversations = ["{CONVERSATION}"]\nuntil = "2030-12-31"\n',
+            encoding="utf-8",
+        )
+        with (
+            mock.patch.dict(
+                os.environ, {"CLAUDE_CODE_HOST_SESSION_ID": CONVERSATION, "CLAUDE_PID": "4242"}
+            ),
+            mock.patch(READER) as reader,
+        ):
+            self.assertIsNone(self.run_hook("UserPromptSubmit", session=SECOND))
+        reader.assert_not_called()
+
+
+def block(arguments, environment, path=b"/invented/client"):
+    """A `KERN_PROCARGS2` block as the kernel lays it out."""
+    count = len(arguments).to_bytes(4, sys.byteorder)
+    words = b"".join(word + b"\0" for word in arguments + environment)
+    return count + path + b"\0\0\0" + words + b"\0"
+
+
+class TheBlock(unittest.TestCase):
+    def test_names_come_from_the_environment_only(self):
+        names = incremental._names_in(
+            block([b"client", b"CLAUDE_CODE_CHILD_SESSION=1"], [b"PATH=/usr/bin", b"HOME=/h"])
+        )
+        self.assertEqual(names, frozenset({"PATH", "HOME"}))
+
+    def test_a_value_holding_spaces_and_a_marker_is_one_variable(self):
+        names = incremental._names_in(
+            block([b"client"], [b"GREETING=hello CLAUDE_CODE_CHILD_SESSION=1"])
+        )
+        self.assertEqual(names, frozenset({"GREETING"}))
+
+    def test_a_block_with_no_environment_reads_as_unknown(self):
+        self.assertIsNone(incremental._names_in(block([b"sleep", b"20"], [])))
+
+    def test_a_short_block_reads_as_unknown(self):
+        self.assertIsNone(incremental._names_in(b"\0\0"))
+
 
 @unittest.skipUnless(sys.platform == "darwin", "the reader is written for macOS only")
 class EnvironmentNames(unittest.TestCase):
-    def test_this_process_s_environment_is_read_by_its_id(self):
-        self.assertIn("PATH", incremental._environment_names(os.getpid()))
+    def test_a_started_process_s_environment_is_read_by_its_id(self):
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)", f"{MARKER}=1"],
+            env={"PATH": os.environ.get("PATH", "/usr/bin"), "INVENTED_PROBE": "1"},
+            stdin=subprocess.DEVNULL,
+        )
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        names = None
+        for _ in range(50):
+            names = incremental._environment_names(child.pid)
+            if names and "INVENTED_PROBE" in names:
+                break
+            time.sleep(0.02)
+        if names is None:
+            self.skipTest("this system does not show the interpreter's environment")
+        self.assertIn("INVENTED_PROBE", names)
+        self.assertNotIn(MARKER, names)
 
     def test_a_process_that_does_not_exist_reads_as_unknown(self):
         self.assertIsNone(incremental._environment_names(2**22 + 1))
