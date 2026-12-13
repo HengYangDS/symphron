@@ -77,6 +77,13 @@ class Version(unittest.TestCase):
         self.assertIn("version unknown", err)
         self.assertIn("not installed as a package", err)
 
+    def test_the_usage_names_the_flag(self):
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = main(["-V"])
+        self.assertEqual(code, 2)
+        self.assertIn("symphron --version", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

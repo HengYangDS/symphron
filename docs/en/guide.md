@@ -39,7 +39,7 @@ You need [uv](https://docs.astral.sh/uv/), [gitleaks](https://github.com/gitleak
    uv tool install "git+https://github.com/HengYangDS/symphron@<tag>"
    ```
 
-   uv chooses a Python that satisfies the project's `requires-python`. Then `symphron --version` prints the version of the release you installed, which is the tag without its leading `v`.
+   uv chooses a Python that satisfies the project's `requires-python`. Once it is installed, `symphron --version` prints the version of the release you installed: the tag without its leading `v`.
 
 2. See what would be written, then write it.
    ```bash

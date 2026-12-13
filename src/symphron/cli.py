@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
-            "input)",
+            "input)\n       symphron --version",
             file=sys.stderr,
         )
         return 2
