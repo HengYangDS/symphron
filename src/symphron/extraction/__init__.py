@@ -9,6 +9,7 @@ from .incremental import (
     SessionRead,
     claude_code_conversation,
     claude_code_record_beside,
+    claude_code_started_by_client,
     read_claude_code,
 )
 from .questions import (
@@ -31,6 +32,7 @@ __all__ = [
     "Shown",
     "UnknownFormat",
     "claude_code_conversation",
+    "claude_code_started_by_client",
     "claude_code_record_beside",
     "conventions",
     "extract_claude_code",

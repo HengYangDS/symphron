@@ -23,6 +23,7 @@ from ..extraction import (
     UnknownFormat,
     claude_code_conversation,
     claude_code_record_beside,
+    claude_code_started_by_client,
     conventions,
     extract_codex,
     extract_hermes,
@@ -361,6 +362,12 @@ def _served(
     this one session. The hook never raises for any of them, and it never guesses."""
     try:
         declared = records(home, day)
+        if (
+            conversation is not None
+            and any(conversation in record["conversations"] for record in declared)
+            and claude_code_started_by_client()
+        ):
+            conversation = None
         return declared, serving(declared, session, cwd, day, conversation), None
     except ConfigFault as fault:
         return [], None, str(fault)
