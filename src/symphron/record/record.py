@@ -23,7 +23,7 @@ from pathlib import Path
 
 from symphron import reading
 
-from ..extraction import Message
+from ..extraction import Message, conventions
 
 GENESIS = ""
 
@@ -57,13 +57,6 @@ class Unfinished(Exception):
             f"stopped at the deadline with {left} messages not yet stored ({stored} stored)"
         )
         self.stored, self.left = stored, left
-
-
-@functools.cache
-def _conventions() -> dict:
-    return tomllib.loads(
-        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-    )
 
 
 def _line(prev: str, entry: dict) -> bytes:
@@ -205,7 +198,7 @@ def entries(path: Path) -> Iterator[dict]:
 
 
 def _lock(descriptor: int, path: Path, wait: float | None) -> None:
-    wait = _conventions()["ledger"]["lock_wait_seconds"] if wait is None else wait
+    wait = conventions()["ledger"]["lock_wait_seconds"] if wait is None else wait
     deadline = time.monotonic() + wait
     while True:
         try:
@@ -290,7 +283,7 @@ def append(
 
 
 @functools.cache
-def _form_controls() -> tuple[frozenset, frozenset]:
+def form_controls() -> tuple[frozenset, frozenset]:
     """The (agent, tool) pairs whose one record answers several questions, and the agents every
     control reply of which answers one question of such a record, from the criteria files."""
     pairs, agents = set(), set()
@@ -310,7 +303,7 @@ def _form_controls() -> tuple[frozenset, frozenset]:
 def word_key(entry: dict) -> tuple:
     """What identifies a message: its agent, session, record id and time; for an answer of a form,
     which answers several questions in one record, its question as well."""
-    pairs, agents = _form_controls()
+    pairs, agents = form_controls()
     question = (
         entry.get("question")
         if (entry["agent"], entry.get("control")) in pairs or entry["agent"] in agents
@@ -327,9 +320,7 @@ def word_key(entry: dict) -> tuple:
 
 
 def _redaction() -> dict:
-    return tomllib.loads(
-        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-    )["redaction"]
+    return conventions()["redaction"]
 
 
 def _scanner() -> str | None:

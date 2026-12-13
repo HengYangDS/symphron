@@ -5,6 +5,7 @@ the agent."""
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import re
 import tomllib
@@ -55,7 +56,10 @@ class QuestionLog:
     unreadable_lines: int = 0
 
 
+@functools.cache
 def conventions() -> dict:
+    """The packaged conventions, read once per process: they change only with an install, which
+    starts new processes. Every module of the package reads them here."""
     return tomllib.loads(
         (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
     )

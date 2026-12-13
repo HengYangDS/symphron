@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import re
-import tomllib
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from importlib import resources
 from pathlib import Path
 
-from .record import append, entries
+from .record import append, conventions, entries, form_controls
 
 
 class StateFault(Exception):
@@ -44,46 +44,27 @@ class State:
     to_verify: list[str] = field(default_factory=list)
 
 
-FINAL = ("confirmed", "corrected", "void")
+# CJK characters and CJK punctuation; Hangul is left out, because Korean writes spaces.
+_CJK = "\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef"
+_WRAP_BETWEEN_CJK = re.compile(rf"(?<=[{_CJK}])\s+(?=[{_CJK}])")
+_SENTENCE_END = re.compile(r"[\s。.！!，,；;：:]+$")
 
 
-def _conventions() -> dict:
-    return tomllib.loads(
-        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-    )
+def collapse(text: str) -> str:
+    """The text with a whitespace run between two CJK characters removed and every other run as one
+    space, so a wrapped line holds what it held unwrapped. The body, the quote check and the
+    restatement match all read text through it."""
+    return re.sub(r"\s+", " ", _WRAP_BETWEEN_CJK.sub("", text)).strip()
+
+
+def _answer(text: str) -> str:
+    """An answer as it is matched against the lists: collapsed, without trailing sentence
+    punctuation."""
+    return _SENTENCE_END.sub("", collapse(text))
 
 
 def reading_key(entry: dict) -> tuple:
     return ("reading", entry["entry"], entry["version"])
-
-
-def reading_entry(reading: Reading) -> dict:
-    """The ledger entry of one version of a reading."""
-    if not (isinstance(reading.version, int) and reading.version > 0 and reading.text.strip()):
-        raise ValueError(
-            f"reading {reading.entry} v{reading.version} needs a positive version and a text"
-        )
-    return {
-        "kind": "reading",
-        "entry": reading.entry,
-        "version": reading.version,
-        "text": reading.text,
-        "sha256": hashlib.sha256(reading.text.encode("utf-8")).hexdigest(),
-        "written_at": reading.written_at,
-        "quotes": list(reading.quotes),
-        **({"action": reading.action} if reading.action else {}),
-    }
-
-
-def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
-    """Store each version of a reading once; a stored version never changes."""
-    return append(path, [reading_entry(reading) for reading in readings], key=reading_key)
-
-
-def _collapse(text: str) -> str:
-    """The text with every run of whitespace as one space, so a wrapped restatement still holds
-    it."""
-    return re.sub(r"\s+", " ", text).strip()
 
 
 def _moment(value, where: str) -> datetime:
@@ -98,48 +79,94 @@ def _moment(value, where: str) -> datetime:
     return moment
 
 
+def _positive(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _checked_reading(row: dict, where: str) -> datetime:
+    """The time of one stored version of a reading, after the checks the store and the computation
+    share: an identifier as a heading holds it, a positive version, a text with its hash, a time
+    with a zone, a list of quoted records, and an action only as a text."""
+    entry = row.get("entry")
+    if not (isinstance(entry, str) and re.fullmatch(r"\S+", entry)):
+        raise StateFault(f"{where} has an entry that is not an identifier: {entry!r}")
+    if not _positive(row.get("version")):
+        raise StateFault(f"{where} has a version that is not a positive number")
+    text = row.get("text")
+    if not (isinstance(text, str) and text.strip()):
+        raise StateFault(f"{where} has no text")
+    if row.get("sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
+        raise StateFault(f"{where} carries a hash that is not the hash of its text")
+    quotes = row.get("quotes", [])
+    if not (isinstance(quotes, list) and all(isinstance(q, str) and q for q in quotes)):
+        raise StateFault(f"{where} has quotes that are not a list of records")
+    if "action" in row and not (isinstance(row["action"], str) and row["action"]):
+        raise StateFault(f"{where} has an action that is not a text")
+    return _moment(row.get("written_at"), where)
+
+
+def reading_entry(reading: Reading) -> dict:
+    """The ledger entry of one version of a reading; refused when the computation would refuse
+    it."""
+    text = reading.text if isinstance(reading.text, str) else None
+    entry = {
+        "kind": "reading",
+        "entry": reading.entry,
+        "version": reading.version,
+        "text": reading.text,
+        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if text is not None else None,
+        "written_at": reading.written_at,
+        "quotes": list(reading.quotes),
+        **({"action": reading.action} if reading.action is not None else {}),
+    }
+    _checked_reading(entry, f"reading {reading.entry!r} v{reading.version!r}")
+    return entry
+
+
+def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
+    """Store each version of a reading once; a stored version never changes. Every version is
+    checked before any is written."""
+    return append(path, [reading_entry(reading) for reading in readings], key=reading_key)
+
+
 def _checked(rows: list[dict], kind: str, required: dict[str, type]) -> list[dict]:
     """Rows with their required fields of the right type and their hash matching their text;
     times parsed."""
     out = []
     for number, row in enumerate(rows, start=1):
-        where = f"{kind} entry {number} ({row.get('message_id') or row.get('entry')!r})"
+        where = f"{kind} entry {number} ({row.get('message_id')!r})"
         for name, expected in required.items():
             if not isinstance(row.get(name), expected) or (expected is str and not row[name]):
                 raise StateFault(f"{where} lacks a valid {name}")
-        for name in ("entry",):
-            if name in row and not (isinstance(row[name], str) and row[name]):
-                raise StateFault(f"{where} has an entry that is not an identifier")
-        if "version" in row and not (
-            isinstance(row["version"], int)
-            and not isinstance(row["version"], bool)
-            and row["version"] > 0
-        ):
+        if "entry" in row and not (isinstance(row["entry"], str) and row["entry"]):
+            raise StateFault(f"{where} has an entry that is not an identifier")
+        if "version" in row and not _positive(row["version"]):
             raise StateFault(f"{where} has a version that is not a positive number")
         if hashlib.sha256(row["text"].encode("utf-8")).hexdigest() != row["sha256"]:
             raise StateFault(f"{where} carries a hash that is not the hash of its text")
-        out.append(row | {"_at": _moment(row.get("timestamp", row.get("written_at")), where)})
+        out.append(row | {"_at": _moment(row["timestamp"], where)})
     return out
 
 
-def _collapse(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _starts_with(text: str, phrases: list[str]) -> bool:
-    """The text begins with a phrase that ends at a boundary: end, space or punctuation."""
-    return any(
-        re.match(rf"{re.escape(phrase)}(?=$|[\s，,。.!！:：;；])", text.strip())
-        for phrase in phrases
-    )
+def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, list[datetime]]]:
+    """Rows, already in time order, grouped by (agent, session), with their times beside them."""
+    grouped: dict[tuple, list[dict]] = defaultdict(list)
+    for row in rows:
+        grouped[(row["agent"], row["session"])].append(row)
+    return grouped, {place: [row["_at"] for row in group] for place, group in grouped.items()}
 
 
 def compute(
     words_path: Path, questions_path: Path, readings_path: Path
 ) -> dict[tuple[str, int], State]:
-    rules = _conventions()
+    rules = conventions()
     agreement = rules["agreement"]
     marker, approval_marker = re.compile(rules["marker"]), re.compile(rules["approval_marker"])
+    confirm, reject, no_change, approve = (
+        {_answer(text) for text in agreement[name]}
+        for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
+    )
+    form_pairs, form_agents = form_controls()
     words = sorted(
         _checked(
             list(entries(words_path)),
@@ -173,30 +200,30 @@ def compute(
         ),
         key=lambda s: (s["_at"], s["position"]),
     )
-    readings = _checked(
-        list(entries(readings_path)),
-        "readings",
-        {"entry": str, "version": int, "text": str, "sha256": str, "written_at": str},
-    )
-    for number, row in enumerate(readings, start=1):
-        if (row["entry"], row["version"]) in {
-            (r["entry"], r["version"]) for r in readings[: number - 1]
-        }:
-            raise StateFault(
-                f"readings entry {number} stores {row['entry']} v{row['version']} a second time; "
-                "a stored version never changes"
-            )
-    for item in shown:
-        named = {
-            (m["entry"], int(m["version"]))
-            for m in marker.finditer(approval_marker.sub("", item["text"]))
+    readings = []
+    stored: set[tuple[str, int]] = set()
+    for number, row in enumerate(entries(readings_path), start=1):
+        where = f"readings entry {number} ({row.get('entry')!r} v{row.get('version')!r})"
+        at = _checked_reading(row, where)
+        if (row["entry"], row["version"]) in stored:
+            raise StateFault(f"{where} is stored a second time; a stored version never changes")
+        stored.add((row["entry"], row["version"]))
+        readings.append(row | {"_at": at})
+
+    def named(text: str) -> set[tuple[str, int]]:
+        """The versions of readings a text names, apart from approval markers."""
+        return {
+            (m["entry"], int(m["version"])) for m in marker.finditer(approval_marker.sub("", text))
         }
-        if "entry" in item and named and (item["entry"], item.get("version")) not in named:
+
+    for item in shown:
+        found = named(item["text"])
+        if "entry" in item and found and (item["entry"], item.get("version")) not in found:
             raise StateFault(
-                f"question-log entry {item['message_id']!r} names {sorted(named)} in its text "
+                f"question-log entry {item['message_id']!r} names {sorted(found)} in its text "
                 f"but {item['entry']} v{item.get('version')} in its fields"
             )
-    texts = {(r["entry"], r["version"]): r["text"] for r in readings}
+    texts = {(r["entry"], r["version"]): collapse(r["text"]) for r in readings}
     states = {
         (r["entry"], r["version"]): State(
             r["entry"],
@@ -207,6 +234,16 @@ def compute(
         for r in readings
     }
     written = {(r["entry"], r["version"]): r["_at"] for r in readings}
+    words_in, word_times = _by_place(words)
+    shown_in, shown_times = _by_place(shown)
+    own_times = {
+        place: [w["_at"] for w in group if w["source"] == "own" and "control" not in w]
+        for place, group in words_in.items()
+    }
+    asked: dict[tuple, list[dict]] = defaultdict(list)
+    for item in shown:
+        if item["kind"] == "question":
+            asked[(item["agent"], item["session"], item.get("control"), item["text"])].append(item)
 
     def bound(item: dict) -> tuple[str, int] | None:
         """The version a shown item names, if it exists and was written strictly before it was
@@ -216,31 +253,19 @@ def compute(
         key = (item["entry"], item["version"])
         if key not in states or written[key] >= item["_at"]:
             return None
-        if item.get("kind") == "restatement" and _collapse(texts[key]) not in _collapse(
-            item["text"]
-        ):
+        if item.get("kind") == "restatement" and texts[key] not in collapse(item["text"]):
             return None
         return key
 
     def turn_of(answer: dict) -> list[dict]:
         """What the agent showed in the answer's session after the person's previous message and
         before this answer."""
-        before = [
-            w["_at"]
-            for w in words
-            if w["session"] == answer["session"]
-            and w["agent"] == answer["agent"]
-            and w["_at"] < answer["_at"]
-        ]
-        start = max(before) if before else None
-        return [
-            s
-            for s in shown
-            if s["session"] == answer["session"]
-            and s["agent"] == answer["agent"]
-            and s["_at"] < answer["_at"]
-            and (start is None or s["_at"] > start)
-        ]
+        place = (answer["agent"], answer["session"])
+        times, at = word_times[place], answer["_at"]
+        before = bisect_left(times, at)
+        since = shown_times.get(place, [])
+        start = bisect_right(since, times[before - 1]) if before else 0
+        return shown_in[place][start : bisect_left(since, at)] if since else []
 
     latest: dict[tuple[str, int], dict] = {}
     for item in shown:
@@ -249,84 +274,85 @@ def compute(
             latest[key] = item
     for key, item in latest.items():
         states[key].state = "awaiting answer"
-        states[key].evidence = {
-            "shown": item["message_id"],
-            "shown_at": item["timestamp"],
-            "_at": item["_at"],
-            "_agent": item["agent"],
-            "_session": item["session"],
-        }
+        states[key].evidence = {"shown": item["message_id"], "shown_at": item["timestamp"]}
+
+    # Every answer that binds a version is a candidate; the latest decides (see below).
+    candidates: dict[tuple[str, int], list[tuple[datetime, str, dict, str]]] = defaultdict(list)
+
+    def report(keys: Iterable[tuple[str, int] | None], answer: dict) -> None:
+        for key in sorted({key for key in keys if key is not None}):
+            states[key].to_verify.append(answer["message_id"])
 
     # Control answers, bound through the question they name.
     for answer in words:
-        if "control" not in answer or "question" not in answer or answer["source"] != "control":
+        if answer["source"] != "control":
             continue
-        candidates = [
+        for name in ("control", "question"):
+            if not (isinstance(answer.get(name), str) and answer[name]):
+                raise StateFault(
+                    f"words entry {answer['message_id']!r} is a control reply without its {name}"
+                )
+        found = [
             s
-            for s in shown
-            if s["kind"] == "question"
-            and s.get("control") == answer["control"]
-            and s["text"] == answer["question"]
-            and s["agent"] == answer["agent"]
-            and s["session"] == answer["session"]
-            and s["_at"] < answer["_at"]
+            for s in asked.get(
+                (answer["agent"], answer["session"], answer["control"], answer["question"]), []
+            )
+            if s["_at"] < answer["_at"]
         ]
         if answer.get("asked_in"):
-            candidates = [s for s in candidates if s.get("call_id") == answer["asked_in"]]
-        if len(candidates) != 1:
-            for key in {bound(s) for s in candidates if bound(s)}:
-                states[key].to_verify.append(answer["message_id"])
+            found = [s for s in found if s.get("call_id") == answer["asked_in"]]
+        if len(found) != 1:
+            report(map(bound, found), answer)
             continue
-        asked = candidates[0]
-        if asked["control"] != "AskUserQuestion" and any(
-            s["kind"] == "question" and "control" not in s for s in turn_of(answer)
-        ):
-            for key in {bound(s) for s in turn_of(answer) if bound(s)}:
-                states[key].to_verify.append(answer["message_id"])
+        question = found[0]
+        # One label of a choice control is doubtful beside a question asked in prose in the same
+        # reply; a form records the question each answer belongs to, so it needs no such guard.
+        choice = (answer["agent"], answer["control"]) not in form_pairs and (
+            answer["agent"] not in form_agents
+        )
+        if choice and any(s["kind"] == "question" and "control" not in s for s in turn_of(answer)):
+            report(map(bound, turn_of(answer)), answer)
             continue
         approvals = {
-            (m["entry"], int(m["version"])) for m in approval_marker.finditer(asked["text"])
-        }
-        readings_named = {
-            (m["entry"], int(m["version"]))
-            for m in marker.finditer(approval_marker.sub("", asked["text"]))
+            (m["entry"], int(m["version"])) for m in approval_marker.finditer(question["text"])
         }
         if approvals:
-            if len(approvals) == 1 and not readings_named - approvals:
-                key = next(iter(approvals))
-                if (
-                    key in states
-                    and states[key].approval
-                    and written[key] < asked["_at"]
-                    and answer["text"].strip() in agreement["approve_answers"]
-                ):
-                    states[key].approval = "granted"
-                    states[key].approval_evidence = {
-                        "answer": (answer["message_id"], answer["sha256"]),
-                        "question": asked["message_id"],
-                    }
+            key = next(iter(approvals))
+            if (
+                len(approvals) == 1
+                and not named(question["text"]) - approvals
+                and key in states
+                and states[key].approval
+                and written[key] < question["_at"]
+                and _answer(answer["text"]) in approve
+            ):
+                states[key].approval = "granted"
+                states[key].approval_evidence = {
+                    "answer": (answer["message_id"], answer["sha256"]),
+                    "question": question["message_id"],
+                }
             continue
-        key = bound(asked)
-        if (
-            key is None
-            or states[key].state in FINAL
-            or answer["text"].strip() in agreement["no_change_answers"]
-        ):
+        versions = named(question["text"])
+        if len(versions) > 1:
+            # A question about two versions asks about neither alone.
+            report((key for key in versions if key in states), answer)
             continue
-        text = answer["text"].strip()
-        states[key].state = (
-            "confirmed"
-            if text in agreement["confirm_answers"]
-            else "void"
-            if text in agreement["reject_answers"]
-            else "corrected"
+        key, text = bound(question), _answer(answer["text"])
+        if key is None or text in no_change:
+            continue
+        candidates[key].append(
+            (
+                answer["_at"],
+                "confirmed" if text in confirm else "void" if text in reject else "corrected",
+                {
+                    "answer": (answer["message_id"], answer["sha256"]),
+                    "question": question["message_id"],
+                    "reading": states[key].sha256,
+                    "how": "control",
+                },
+                f"{answer['message_id']} ({answer['question']!r})",
+            )
         )
-        states[key].evidence = {
-            "answer": (answer["message_id"], answer["sha256"]),
-            "question": asked["message_id"],
-            "reading": states[key].sha256,
-            "how": "control",
-        }
 
     # Typed confirmation: the person's own words; what the agent showed since the person's previous
     # message restated exactly one version, every restatement in it named a stored version, and
@@ -335,56 +361,57 @@ def compute(
         if (
             answer["source"] != "own"
             or "control" in answer
-            or not _starts_with(answer["text"], agreement["typed_confirm_phrases"])
+            or _answer(answer["text"]) not in confirm
         ):
             continue
+        place, at = (answer["agent"], answer["session"]), answer["_at"]
+        times = word_times[place]
         if any(
-            w is not answer
-            and w["source"] == "own"
-            and w["session"] == answer["session"]
-            and w["agent"] == answer["agent"]
-            and w["_at"] == answer["_at"]
-            for w in words
+            w is not answer and w["source"] == "own"
+            for w in words_in[place][bisect_left(times, at) : bisect_right(times, at)]
         ):
             continue  # another message at the same moment: which came first cannot be shown
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
-        named = {(s.get("entry"), s.get("version")) for s in restated}
         if (
             not restated
-            or len(named) != 1
+            or len({(s.get("entry"), s.get("version")) for s in restated}) != 1
             or any(bound(s) is None for s in restated)
             or any(s["kind"] == "question" for s in turn)
         ):
             continue
         key = bound(restated[0])
-        if states[key].state in FINAL:
-            continue
-        states[key].state = "confirmed"
-        states[key].evidence = {
-            "answer": (answer["message_id"], answer["sha256"]),
-            "question": restated[-1]["message_id"],
-            "reading": states[key].sha256,
-            "how": "typed",
-        }
+        candidates[key].append(
+            (
+                at,
+                "confirmed",
+                {
+                    "answer": (answer["message_id"], answer["sha256"]),
+                    "question": restated[-1]["message_id"],
+                    "reading": states[key].sha256,
+                    "how": "typed",
+                },
+                answer["message_id"],
+            )
+        )
+
+    # The latest answer to a version decides, through whichever channel it came; answers at the
+    # same latest moment that disagree cannot be ordered, so the computation stops.
+    for key, found in candidates.items():
+        last = max(at for at, *_ in found)
+        final = [c for c in found if c[0] == last]
+        if len({state for _, state, _, _ in final}) > 1:
+            raise StateFault(
+                f"{key[0]} v{key[1]} has answers at one moment that disagree: "
+                + ", ".join(sorted(record for *_, record in final))
+            )
+        states[key].state, states[key].evidence = final[-1][1], final[-1][2]
 
     # Restated long ago and never answered: not contradicted.
-    for state in states.values():
+    for key, state in states.items():
         if state.state == "awaiting answer":
-            shown_at = state.evidence["_at"]
-            since = [
-                w
-                for w in words
-                if w["_at"] > shown_at
-                and "control" not in w
-                and w["source"] == "own"
-                and w["agent"] == state.evidence.get("_agent")
-                and w["session"] == state.evidence.get("_session")
-            ]
-            if len(since) >= agreement["not_contradicted_after"]:
+            item = latest[key]
+            times = own_times.get((item["agent"], item["session"]), [])
+            if len(times) - bisect_right(times, item["_at"]) >= agreement["not_contradicted_after"]:
                 state.state = "not contradicted"
-    for state in states.values():
-        state.evidence.pop("_at", None)
-        state.evidence.pop("_agent", None)
-        state.evidence.pop("_session", None)
     return states

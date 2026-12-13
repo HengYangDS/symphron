@@ -276,11 +276,11 @@ class AgreementState(unittest.TestCase):
                     version=1,
                 )
             ],
-            words=[said("认可，按这个做", 3, "rec-t1")],
+            words=[said("认可", 3, "rec-t1")],
         )
         result = self.state()
         self.assertEqual((result.state, result.evidence["how"]), ("confirmed", "typed"))
-        self.assertEqual(result.evidence["answer"], ("rec-t1", sha("认可，按这个做")))
+        self.assertEqual(result.evidence["answer"], ("rec-t1", sha("认可")))
 
     def test_a_typed_confirmation_after_two_restatements(self):
         self.ledgers.add(
