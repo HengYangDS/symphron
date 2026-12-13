@@ -32,6 +32,7 @@ from ..extraction import (
 )
 from ..record import Unfinished, project, store_words
 from ..record.config import NAME, ConfigFault, outside, records, serving
+from ..record.registry import STAMP, local_time
 
 # The session-start sources that follow words already in the conversation, so the projection is
 # sent with a line saying earlier projections are replaced. A `startup` session holds none, and its
@@ -44,9 +45,6 @@ CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit",
 # The events that bring the person's message of a turn: the projection they carry says when it
 # arrived. Hermes runs `pre_llm_call` once per user turn.
 PROMPTS = frozenset({CLAUDE_PROJECTS, CODEX_PROJECTS, HERMES_PROJECTS})
-# The form, in UTC, of every time the hook keeps, in the status beside the ledgers and in the
-# delivery log.
-STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def _update_limit() -> float:
@@ -56,15 +54,6 @@ def _update_limit() -> float:
 
 def _now() -> str:
     return datetime.now(UTC).strftime(STAMP)
-
-
-def _local(stamp: object) -> str:
-    """A time the hook stamped, as this host's clock shows it, with its UTC offset; any other value,
-    or a stamp the local clock cannot show, as it is."""
-    try:
-        return datetime.strptime(stamp, STAMP).replace(tzinfo=UTC).astimezone().isoformat(sep=" ")
-    except TypeError, ValueError, OverflowError, OSError:
-        return str(stamp)
 
 
 def _status_path(record: dict, session: str) -> Path:
@@ -284,16 +273,18 @@ def _status_line(record: dict, session: str) -> str:
         status = None
     state = status.get("state") if isinstance(status, dict) else None
     if state == "done":
-        return f"Ledgers updated {_local(status.get('updated_at'))}.{_reach(status)}"
+        return f"Ledgers updated {local_time(status.get('updated_at'))}.{_reach(status)}"
     if state == "failed":
         return (
-            f"Ledger update failed at {_local(status.get('failed_at'))}: {status.get('error')}. "
-            f"Quotes are checked against the words stored so far.{_reach(status)}"
+            f"Ledger update failed at {local_time(status.get('failed_at'))}: "
+            f"{status.get('error')}. Quotes are checked against the words stored so far."
+            f"{_reach(status)}"
         )
     if state == "running":
         return (
-            f"A ledger update started at {_local(status.get('started_at'))} and has not finished "
-            "(it may have been stopped); quotes are checked against the words stored before it."
+            f"A ledger update started at {local_time(status.get('started_at'))} and has not "
+            "finished (it may have been stopped); quotes are checked against the words stored "
+            "before it."
         )
     return (
         f"The ledger status at {path} cannot be read; quotes are checked against the words "
@@ -329,7 +320,7 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
         if event in PROMPTS
         else "This projection was made"
     )
-    context = f"{made} at {_local(now)}, this host's local time.\n{context}"
+    context = f"{made} at {local_time(now)}, this host's local time.\n{context}"
     if source in PROJECTED_STARTS:
         context = (
             f"The session was {PROJECTED_STARTS[source]}; earlier projections in the conversation "
