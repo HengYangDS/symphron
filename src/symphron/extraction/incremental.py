@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +70,43 @@ def claude_code_conversation(environ=os.environ) -> str | None:
     """The conversation id the client states for this process, or None when it states none."""
     value = environ.get(_criteria("claude-code")["conversation_variable"])
     return value if isinstance(value, str) and value else None
+
+
+def claude_code_started_by_client(environ=os.environ) -> bool:
+    """Whether the client process that runs this hook was itself started by a client process, which
+    passed it the conversation id of its own. False when the client states no process id or its
+    environment cannot be read: the conversation id then names the session, as before."""
+    criteria = _criteria("claude-code")
+    pid = environ.get(criteria["client_process_variable"], "")
+    if not pid.isdigit():
+        return False
+    names = _environment_names(int(pid))
+    return names is not None and criteria["started_by_client_variable"] in names
+
+
+_NAMED = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=")
+
+
+def _environment_names(pid: int) -> frozenset[str] | None:
+    """The variable names in a process's own environment, or None when they cannot be read. On
+    macOS `ps -E` prints the command line, then the environment, separated by spaces; elsewhere the
+    environment reads as unknown."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        shown = subprocess.run(
+            ["ps", "-E", "-ww", "-o", "command=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    if shown.returncode != 0 or not shown.stdout.strip():
+        return None
+    return frozenset(_NAMED.findall(shown.stdout))
 
 
 def claude_code_record_beside(transcript: Path, session: str) -> Path:

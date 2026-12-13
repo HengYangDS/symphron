@@ -8,6 +8,14 @@ checked_versions = ["2.1.325", "2.1.326"]
 # without it is named by its session id alone.
 conversation_variable = "CLAUDE_CODE_HOST_SESSION_ID"
 
+# A client started by a process of another client inherits that conversation id. The client gives the
+# processes it starts its own process id in `client_process_variable`, and sets
+# `started_by_client_variable` only in the processes it starts; a client process whose own
+# environment holds the latter was started by a client, and the conversation id is not its own.
+# Both were read in the hooks of client 2.1.345 and 2.1.346.
+client_process_variable = "CLAUDE_PID"
+started_by_client_variable = "CLAUDE_CODE_CHILD_SESSION"
+
 # The file that keeps a session's record, beside the records of the project's other sessions.
 session_record = "{session}.jsonl"
 

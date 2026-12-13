@@ -79,6 +79,15 @@ class OtherSessions(Reach):
 
 
 class Conversation(Reach):
+    def setUp(self):
+        super().setUp()
+        # The client process running these tests may itself have been started by a client.
+        started = mock.patch(
+            "symphron.extraction.incremental._environment_names", return_value=frozenset()
+        )
+        started.start()
+        self.addCleanup(started.stop)
+
     def test_a_session_is_served_by_the_conversation_id_its_client_states(self):
         self.configure(conversations=(CONVERSATION,))
         self.write(SECOND, [said("Keep the public API unchanged.", "u-1", session=SECOND)])
