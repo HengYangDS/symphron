@@ -12,4 +12,4 @@
 ## 3. Close
 
 - [x] 3.1 Answer the independent review of the whole change; done when every finding is answered in code or in this design. (2026-12-14: four minor findings, answered in `design.md`.)
-- [ ] 3.2 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
+- [x] 3.2 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`. (2026-12-14: `f1dfc0f` proven, admitted 06:47:41, released 06:48:46.)
