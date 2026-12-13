@@ -32,7 +32,7 @@ The declaration SHALL protect the tag namespace that releases use.
 
 ### Requirement: The release carries one version
 
-`VERSION`, `pyproject.toml`, `uv.lock` and `CHANGELOG.md` SHALL name the same released version, every release SHALL record its own dated section, and a release whose supported Python range is narrower than the previous release's SHALL name the old and the new range in that section.
+`VERSION`, `pyproject.toml`, `uv.lock` and `CHANGELOG.md` SHALL name the same released version, every release SHALL record its own dated section, and a release whose supported Python range is narrower than the previous release's SHALL name the old and the new range in that section. The installed command SHALL state the version of its release when asked, and SHALL say so when no installed package names one.
 
 #### Scenario: The first release
 
@@ -53,6 +53,16 @@ The declaration SHALL protect the tag namespace that releases use.
 
 - **WHEN** `pyproject.toml`'s `requires-python` admits fewer versions than it did at the previous release
 - **THEN** the release's `CHANGELOG.md` section names the previous range and the new one, so a person on a version no longer admitted learns it before upgrading
+
+#### Scenario: The installed command names its release
+
+- **WHEN** a person runs `symphron --version` after installing a release
+- **THEN** it prints `symphron` and the version that release's `VERSION` names, and exits 0
+
+#### Scenario: The command runs from a tree that is not installed
+
+- **WHEN** `symphron --version` runs where no installed package metadata names its version
+- **THEN** it prints that the version is unknown and why, and exits 1
 
 ### Requirement: The public entry links the grant
 
