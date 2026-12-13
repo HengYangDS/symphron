@@ -359,5 +359,35 @@ class SecondReview(unittest.TestCase):
             self.run_projection("### D-1 · decision · active\n\n- Reading: Old.\n")
 
 
+class TheBoldFieldForm(unittest.TestCase):
+    """The bold field form of the pilot list is read like the colon form (review 9)."""
+
+    def test_a_reading_in_the_bold_form(self):
+        item = parse_body(
+            "### D-1 · decision · active\n\n"
+            "- **Reading（inference, likely）** — Keep the old name.\n"
+        )[0]
+        self.assertEqual(item.reading, "Keep the old name.")
+
+    def test_words_in_the_bold_form(self):
+        item = parse_body(
+            "### D-1 · decision · active\n\n- **Words** — 「先不换」 and 「先留着」.\n"
+        )[0]
+        self.assertEqual(item.quotes, ["先不换", "先留着"])
+
+    def test_a_bold_field_given_twice_stops_the_read(self):
+        with self.assertRaises(BodyFault):
+            parse_body("### D-1 · decision · active\n\n- Reading: One.\n- **Reading** — Two.\n")
+
+    def test_a_reading_no_marker_can_name_is_said_to_be_unconfirmable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers, body = Ledgers(folder), Path(folder) / "record.md"
+            body.write_text("### D-79b · decision · active\n\n- Reading: Keep it.\n")
+            text = project(body, ledgers.words, ledgers.questions, ledgers.readings, now=at(1)).text
+        self.assertIn(
+            "- D-79b reading (cannot be confirmed: no marker names D-79b): Keep it.", text
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

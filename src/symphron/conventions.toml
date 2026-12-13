@@ -26,16 +26,16 @@ lock_wait_seconds = 5
 timeout_seconds = 15
 allowance_seconds = 5
 
-# The agreement state (record format 3.1). Answers are matched on their whole text, trimmed.
+# The agreement state (record format 3.1). An answer is matched on its whole text, trimmed, with whitespace
+# runs collapsed and trailing sentence punctuation dropped, so "同意。" matches and "同意，但……" does not.
 [agreement]
 # A version restated this many of the person's messages ago, without an answer, shows as not contradicted.
 not_contradicted_after = 5
-# A control answer that confirms the version it was asked about.
-confirm_answers = ["认可这一版", "认可", "同意", "是", "对", "Yes", "Confirm", "Agree"]
+# An answer that confirms the version: a control answer to the question about it, or a typed message right
+# after the one restatement of it.
+confirm_answers = ["认可这一版", "认可", "同意", "是", "是的", "对", "Yes", "Confirm", "Agree", "Agreed"]
 # A control answer that rejects the version without saying what instead.
 reject_answers = ["不认可", "不同意", "否", "No", "Reject"]
-# A typed message that confirms the single version restated just before it, matched on its start.
-typed_confirm_phrases = ["认可", "同意", "对，", "是的", "Yes", "Agreed"]
 # A control answer that leaves the version as it was (the person declined to answer now).
 no_change_answers = ["取消", "跳过", "先不答", "Cancel", "Skip"]
 # An answer to an approval question that grants the action.

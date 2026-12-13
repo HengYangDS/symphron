@@ -8,14 +8,11 @@ failure and the body."""
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import os
 import time
-import tomllib
 from datetime import UTC, date, datetime
-from importlib import resources
 from pathlib import Path
 
 from symphron import reading
@@ -26,6 +23,7 @@ from ..extraction import (
     UnknownFormat,
     claude_code_conversation,
     claude_code_record_beside,
+    conventions,
     extract_codex,
     extract_hermes,
     read_claude_code,
@@ -43,15 +41,8 @@ HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
 
 
-@functools.cache
-def _rules() -> dict:
-    return tomllib.loads(
-        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-    )["hook"]
-
-
 def _update_limit() -> float:
-    rules = _rules()
+    rules = conventions()["hook"]
     return rules["timeout_seconds"] - rules["allowance_seconds"]
 
 

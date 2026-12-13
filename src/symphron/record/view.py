@@ -8,16 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import re
-import tomllib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from importlib import resources
 from pathlib import Path
 
-from .record import append, entries
+from .record import append, conventions, entries
 from .state import (
     Reading,
     StateFault,
+    collapse,
     compute,
     reading_entry,
     reading_key,
@@ -50,23 +49,20 @@ class Projection:
     exceeded: bool
 
 
-def _conventions() -> dict:
-    return tomllib.loads(
-        (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-    )
-
-
 def parse_body(text: str) -> list[Item]:
-    rules = _conventions()["body"]
+    rules = conventions()["body"]
     heading, quote, gloss = (
         re.compile(rules["heading"]),
         re.compile(rules["quote"]),
         re.compile(rules["gloss"]),
     )
     grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
+    names = "|".join(map(re.escape, grammar))
+    # A grammar field: `- Label: value`, or in bold, `- **Label** — value`, where the bold label
+    # may carry a qualifier in parentheses and the value may follow a colon instead of the dash.
     labelled = re.compile(
-        rf"^- ({'|'.join(map(re.escape, grammar))}):\s*(.*)$"
-    )  # the bare label, value with or without a space
+        rf"^- (?:({names}):|\*\*({names})(?:\s*[（(][^）)]*[）)])?\*\*\s*[—:：])\s*(.*)$"
+    )
     item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(\s|$)")
     items: list[Item] = []
     ids: set[str] = set()
@@ -102,7 +98,7 @@ def parse_body(text: str) -> list[Item]:
         elif current is not None and indent < 4 and line.startswith("- "):
             found = labelled.match(line)
             if found:
-                label, value = found.group(1), found.group(2)
+                label, value = found.group(1) or found.group(2), found.group(3)
             elif ": " in line:
                 label, value = line[2:].split(": ", 1)
                 label = label.split(" (")[0].split(" of ")[0]
@@ -117,7 +113,7 @@ def parse_body(text: str) -> list[Item]:
             opened = label if label in grammar else None
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
-            current.fields[opened] = f"{current.fields[opened]} {stripped}".strip()
+            current.fields[opened] = collapse(f"{current.fields[opened]}\n{stripped}")
         else:
             opened = None
     for item in items:
@@ -187,10 +183,6 @@ def sync_readings(items: list[Item], readings_path: Path, *, now: str | None = N
     return added
 
 
-def _collapse(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def verify_quotes(
     items: list[Item], words_path: Path
 ) -> dict[tuple[str, str], tuple[str, str | None] | None]:
@@ -206,11 +198,11 @@ def verify_quotes(
             raise StateFault(
                 f"a words entry of the person's own words lacks its text or record: {sorted(w)}"
             )
-        said.append((_collapse(w["text"]), (w["message_id"], w.get("question"))))
+        said.append((collapse(w["text"]), (w["message_id"], w.get("question"))))
     result = {}
     for item in items:
         for quote in item.quotes:
-            wanted = _collapse(quote)
+            wanted = collapse(quote)
             result[(item.id, quote)] = next(
                 (record for text, record in said if wanted and wanted in text), None
             )
@@ -238,8 +230,8 @@ def project(
     budget: int | None = None,
     now: str | None = None,
 ) -> Projection:
-    conventions = _conventions()
-    rules = conventions["projection"]
+    rules = conventions()["projection"]
+    nameable = re.compile(conventions()["body"]["item_id"])
     budget = budget if budget is not None else rules["budget"]
     try:
         text = body_path.read_bytes().decode("utf-8")
@@ -254,7 +246,7 @@ def project(
         if key[0] not in latest or key[1] > latest[key[0]].version:
             latest[key[0]] = state
 
-    shown = [i for i in items if i.state in conventions["body"]["projected_states"]]
+    shown = [i for i in items if i.state in conventions()["body"]["projected_states"]]
     keep_rank = {level: rank for rank, level in enumerate(rules["keep_order"])}
     show_rank = {level: rank for rank, level in enumerate(rules["show_order"])}
     by_keep = sorted(shown, key=lambda i: (keep_rank.get(i.level, len(keep_rank)), i.line))
@@ -289,9 +281,14 @@ def project(
                 f"{_sentence(item.reading, rules['reading_limit'])}"
             )
         elif reading_shown and state.state not in ("corrected", "void"):
+            # an identifier outside the marker's form can never be restated, so never confirmed
+            status = (
+                state.state
+                if nameable.fullmatch(item.id)
+                else f"cannot be confirmed: no marker names {item.id}"
+            )
             to_confirm.append(
-                f"- {item.id} reading ({state.state}): "
-                f"{_sentence(item.reading, rules['reading_limit'])}"
+                f"- {item.id} reading ({status}): {_sentence(item.reading, rules['reading_limit'])}"
             )
         if not item.quotes and not (reading_shown and state.state not in ("corrected", "void")):
             # nothing else would show this item, so say that its words are missing
