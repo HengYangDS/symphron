@@ -11,6 +11,7 @@ from pathlib import Path
 
 import test_extract_claude_code as claude_code
 import test_questions as questions
+from local_zone import OFFSET, local_zone
 
 from symphron.cli import main
 from symphron.delivery import handle
@@ -480,6 +481,70 @@ class Plugin(unittest.TestCase):
         self.assertEqual(
             json.loads((self.root / ".claude-plugin" / "plugin.json").read_text())["name"],
             "symphron",
+        )
+
+
+class LocalTime(HookCase):
+    """The projection states its times as the person's clock on this host shows them."""
+
+    def context(self, event, at, **more):
+        payload = {
+            "hook_event_name": event,
+            "session_id": SESSION,
+            "transcript_path": str(self.transcript),
+            "cwd": "/tmp",
+        } | more
+        with local_zone():
+            output = handle(payload, self.home, today="2031-01-02", now=at)
+        return output["hookSpecificOutput"]["additionalContext"] if output else None
+
+    def test_a_prompt_says_when_its_message_arrived(self):
+        context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z")
+        self.assertEqual(
+            context.splitlines()[0],
+            f"The person's message of this turn arrived at 2031-01-02 00:00:00{OFFSET}, "
+            "this host's local time.",
+        )
+
+    def test_a_compacted_session_says_when_the_projection_was_made(self):
+        lines = self.context("SessionStart", "2031-01-01T18:15:00Z", source="compact").splitlines()
+        self.assertIn("replaced", lines[0])
+        self.assertEqual(
+            lines[1],
+            f"This projection was made at 2031-01-02 00:00:00{OFFSET}, this host's local time.",
+        )
+
+    def test_the_ledger_update_in_local_time(self):
+        self.context("Stop", "2031-01-01T18:00:00Z")
+        self.assertEqual(self.status()["updated_at"], "2031-01-01T18:00:00Z")
+        context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z")
+        self.assertIn(f"Ledgers updated 2031-01-01 23:45:00{OFFSET}.", context)
+
+    def test_a_failed_and_an_unfinished_update_in_local_time(self):
+        (self.ledgers / "status").mkdir(parents=True)
+        path = self.ledgers / "status" / f"{SESSION}.json"
+        for status, said in (
+            (
+                {"state": "failed", "failed_at": "2031-01-01T18:00:00Z", "error": "invented"},
+                f"Ledger update failed at 2031-01-01 23:45:00{OFFSET}: invented.",
+            ),
+            (
+                {"state": "running", "started_at": "2031-01-01T18:00:00Z"},
+                f"A ledger update started at 2031-01-01 23:45:00{OFFSET} and has not finished",
+            ),
+        ):
+            with self.subTest(state=status["state"]):
+                path.write_text(json.dumps(status), encoding="utf-8")
+                self.assertIn(said, self.context("UserPromptSubmit", "2031-01-01T18:15:00Z"))
+
+    def test_a_status_time_the_hook_did_not_stamp(self):
+        (self.ledgers / "status").mkdir(parents=True)
+        (self.ledgers / "status" / f"{SESSION}.json").write_text(
+            json.dumps({"state": "done", "updated_at": "yesterday evening"}), encoding="utf-8"
+        )
+        self.assertIn(
+            "Ledgers updated yesterday evening.",
+            self.context("UserPromptSubmit", "2031-01-01T18:15:00Z"),
         )
 
 
