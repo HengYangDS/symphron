@@ -7,4 +7,4 @@
 ## 2. Close
 
 - [x] 2.1 Answer the independent review of the whole change; done when every finding is answered in code or in this design. (2026-12-14: nothing blocking; six findings answered in `design.md`; 633 tests pass.)
-- [ ] 2.2 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
+- [x] 2.2 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`. (2026-12-14: `78c69d8` proven, admitted 07:43:18, released 07:44:19.)
