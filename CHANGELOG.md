@@ -32,7 +32,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   and an expired record names the one command that extends it.
 - A record's `conversations` list conversation ids. A Claude Code session is served when the desktop
   app states, in `CLAUDE_CODE_HOST_SESSION_ID`, a conversation id the record lists, so a
-  conversation the app continues under a new session id keeps its record.
+  conversation the app continues under a new session id keeps its record. A Claude Code client that
+  another client's process started, such as a hook's `claude --print`, inherits that id and is not
+  served through it; the hook reads the client process's environment, on macOS, to tell.
 - `record init` takes `--session` and `--conversation`, each repeatable, and `--budget`; a record
   needs a scope, a session or a conversation, and a session or conversation another record in force
   serves is refused before anything is written.

@@ -56,8 +56,9 @@ Rejected:
 
 ### 2. Read only when the conversation would decide
 
-Reading another process's environment costs a subprocess on macOS. The hook reads it only when a
-record in force lists the conversation id the client states; every other hook call is unchanged.
+The hook reads the client process's environment only when a record in force lists the conversation
+id the client states and does not list the session's own id, so that the conversation alone would
+decide; every other hook call is unchanged.
 
 ### 3. Unreadable means unchanged
 
@@ -66,19 +67,22 @@ gone, the operating system refuses, `ps` is missing), the conversation id names 
 before. A wrong delivery costs tokens in a child; a missing delivery in the person's own
 conversation loses their words, which the product exists to prevent.
 
-### 4. One reader, on macOS
+### 4. One reader, on macOS, from the kernel
 
-The desktop app that sets the conversation variable was read only on macOS, where the environment of
-another process of the same user is the output of `ps -E -ww -o command= -p <pid>`: the command
-line, then the environment, separated by spaces. The reader returns the names of the words that look
-like `NAME=value`; a value that itself contains a space followed by the marker's name would read as
-the marker, and the conversation would then not name the session. On any other system the
-environment reads as unknown, which by decision 3 changes nothing; a reader for another system joins
-in the same function. This is operating-system glue the standard library does not cover.
+The desktop app that sets the conversation variable was read only on macOS. There the kernel gives a
+process of the same user its arguments and environment as one block (`sysctl` with `KERN_PROCARGS2`):
+the argument count, the executable's path, padding, the arguments, then the environment, each word
+ending in a NUL byte and the environment ending at an empty word. The reader takes names from the
+environment words only, so an argument shaped like `NAME=value`, or a value that holds spaces, is not
+read as a variable. A block with no environment words reads as unknown: the kernel shows none for
+some processes (on this host, `/bin/sleep`, read 2026-12-14), and "none shown" is not "the marker is
+absent". The block is parsed by a pure function and read through `ctypes`, which the standard
+library provides. On any other system the environment reads as unknown, which by decision 3 changes
+nothing; a reader for another system joins in the same function.
 
-`CLAUDE_PID` was read in the hooks of both clients on this host and matched the client process
-(the `ps` command of that id is the client); the client's documentation, read 2026-12-13, does not
-list it. If a later client drops it, the environment reads as unknown.
+`CLAUDE_PID` was read in the hooks of both clients on this host and matched the client process (the
+block of that id is the client's); the client's documentation, read 2026-12-13, does not list it. If
+a later client drops it, the environment reads as unknown.
 
 ### 5. What was surveyed
 
@@ -88,13 +92,38 @@ processes a client starts, which this Change reads one level up, in the client's
 
 ## Risks / Trade-offs
 
-- **A wrong reading drops the person's own projection.** A value in the client's environment that
-  contains a space followed by `CLAUDE_CODE_CHILD_SESSION=` would read as the marker. Nothing on this
-  host holds such a value; if one appears, the conversation stops being served until the record also
-  lists the session's own id.
+- **A client the host started with the marker in its environment** would no longer be served through
+  the conversation. The documentation says only Claude Code's own subprocesses carry it; a host that
+  set it would need the record to list the session's own id.
 - **A client started deliberately inside a conversation is no longer served through it.** A person
   who runs `claude` from a tool of a desktop session and wants the record there lists that session's
   id, or narrows the record by scope.
-- **One `ps` per hook call of a conversation-matched session.** A median of 4.3 ms over ten reads of
-  this host's desktop client (2026-12-13), and only when a record lists the conversation.
+- **One kernel read per hook call that only the conversation would decide.** One `sysctl` call pair,
+  in place of the `ps` the first version ran (a median of 4.3 ms over ten reads, 2026-12-13).
 - **Undocumented `CLAUDE_PID`.** By decision 3, a client that drops it is served as before.
+
+## Independent review of this Change (12-14)
+
+A session that had not seen the Change reviewed `bb536b9`, ran the suite in a copy and probed the
+reader. Each finding and its answer:
+
+1. **The delta added a requirement that contradicted the unchanged one.** The delta now modifies the
+   requirement itself: the conversation id names a session in a client the host started, and the
+   scenario of a conversation continued under a new session id says so.
+2. **A process id in other digits (`²`) passed `isdigit()` and made `int()` raise out of the hook.**
+   The id must be ASCII digits; a test holds it.
+3. **`ps -E` shows no environment for some processes, and the reader then read the command line as
+   if it were the environment.** The reader now reads the kernel's block (decision 4) and treats an
+   empty environment as unknown.
+4. **Words inside values and in the command line read as variable names.** The block separates words
+   by NUL and arguments from environment by count; tests hold both cases.
+5. **The live reader test depended on the interpreter running the suite.** It now starts its own
+   child with a known environment and argument, and skips where the system shows no environment;
+   the parsing is tested on built blocks.
+6. **"Only delivery is wrong" was asserted, not shown.** The proposal now says what was read on this
+   host and that by the code a child's end of turn could also read its record; a test shows it stores
+   nothing now.
+7. **No changelog entry.** The unreleased entry for `conversations` now says a client another client
+   started is not served through it.
+8. **The read ran also for an expired record or a session listed by its own id.** The guard now
+   requires a record in force that lists the conversation and not the session; tests hold both.
