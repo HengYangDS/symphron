@@ -22,4 +22,4 @@ changes.
 
 - [x] 3.1 Run the repository's gates and an independent review of the whole Change. Done when each
       review finding is answered in code or in this design.
-- [ ] 3.2 Run the full proof on the head that answers the review. Done when the proof passes.
+- [x] 3.2 Run the full proof on the head that answers the review. Done when the proof passes.
