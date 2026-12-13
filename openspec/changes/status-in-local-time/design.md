@@ -24,11 +24,15 @@ The hook stamps each time it keeps with `%Y-%m-%dT%H:%M:%SZ`, in UTC: the status
 
 `_update_state` keeps choosing the latest status by comparing the stored UTC stamps, which order correctly as strings, and converts only the stamp it reports. `_delivery` converts the stamp it returns. `cli.py` prints the report as before.
 
-### 3. `install --check` shows the same form
+### 3. `record extend` and `install --check --json` show the same form
 
-Its JSON records are the same report, so their `update` and `delivery` fields now carry the local form. The form is ISO 8601 with an offset, so the instant stays exact for a program that reads it. No test or caller reads those two fields' old form.
+`record extend` prints the record it extended with the same lines as `record status`, so its two times change with them. `install --check --json` puts the same report in its records, so their `update` and `delivery` fields now carry the local form; its human form prints neither time. The form is ISO 8601 with an offset, so the instant stays exact for a program that reads it. No test or caller reads those two fields' old form.
 
-### 4. A stored time the hook did not stamp is shown as stored
+### 4. The status tests get their own module
+
+`tests/test_record_in_force.py` stood at 499 of the 500 effective lines ETHOS admits per file, so the new tests would have pushed it over. `ReportingTheRecord` moves, unchanged, to `tests/test_record_status.py` with the new tests, and takes the shared `Case` and `BODY` from the old module, as `test_view.py` takes its fixtures from `test_state.py`. The old module keeps the tests that serve records and the review's defect cases. `tool-survey` found nothing that splits a test module; the move is a cut and an import.
+
+### 5. A stored time the hook did not stamp is shown as stored
 
 `local_time` keeps the projection's rule: a value that is not in the stamp form, or that the local clock cannot show, is returned as it is, so the report still says what the file holds.
 
@@ -36,3 +40,14 @@ Its JSON records are the same report, so their `update` and `delivery` fields no
 
 - A JSON reader that parsed the trailing `Z` must now accept an offset. None exists in the repository; the form is still standard.
 - Two status lines written at different offsets (the host's zone changed between them) are still ordered by their UTC stamps, and each shows the offset it is rendered with now.
+
+## Independent review of this Change (12-14)
+
+A reviewer that had not seen the change read it on a copy, ran the suite (632 tests) and the linter, and found nothing blocking. Its findings and their answers:
+
+- `record extend` prints the same report and was missing from Decision 3: added there and to the proposal.
+- The proposal said `install --check` takes its record lines from the report; only its JSON carries the two times: the proposal now says so.
+- `_delivery`'s docstring still said the time is as the hook logs it: it now says the time is shown in local form.
+- The failed and running states, and the bytes still to be read, were not exercised through `record status`: a test of a failed update with bytes behind now checks that line in the local form.
+- The hook imports `STAMP` and `local_time` from `record.registry` rather than through the record package: kept, because the package's surface serves the record's readers and these two serve the files beside the ledgers; Decision 1 gives the reason.
+- Other zones, including one with daylight saving time, were not tried by the reviewer: the conversion is the projection's, whose tests already cover a seasonal zone (`tests/local_zone.py`, `SEASONAL`).

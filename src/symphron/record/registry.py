@@ -125,7 +125,8 @@ def _carriers(record: dict) -> str:
 
 
 def _delivery(record: dict) -> dict:
-    """The last delivery's time and size, as the hook logs them."""
+    """The last delivery's time, shown in this host's local time, and its size, as the hook logs
+    them."""
     path = record["ledgers"] / "deliveries.jsonl"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
