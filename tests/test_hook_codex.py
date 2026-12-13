@@ -77,6 +77,20 @@ class CodexHook(unittest.TestCase):
             self.context(output),
         )
 
+    def test_a_resumed_session_says_when_the_projection_was_made(self):
+        with local_zone():
+            output = handle_codex(
+                self.payload("SessionStart", source="resume"),
+                self.home,
+                now="2031-01-01T18:15:00Z",
+            )
+        lines = self.context(output).splitlines()
+        self.assertIn("replaced", lines[0])
+        self.assertEqual(
+            lines[1],
+            f"This projection was made at 2031-01-02 00:00:00{OFFSET}, this host's local time.",
+        )
+
     def test_a_prompt_receives_the_projection_and_is_logged(self):
         output = handle_codex(self.payload(), self.home)
         self.assertIn("Keep the public API unchanged.", self.context(output))

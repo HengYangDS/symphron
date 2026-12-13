@@ -16,7 +16,7 @@ log keep their times in UTC.
 
 #### Scenario: A resumed or compacted session
 
-- **WHEN** a projection is sent at a session start
+- **WHEN** Claude Code or Codex receives a projection at a session start
 - **THEN** the line saying earlier projections are replaced stays first, and the next line says when
   the projection was made, in the same form
 
@@ -28,5 +28,6 @@ log keep their times in UTC.
 
 #### Scenario: A status time the hook did not stamp
 
-- **WHEN** the status holds a time that is not in the hook's stamp form
-- **THEN** the status line shows it as stored
+- **WHEN** the status holds a time that is not in the hook's stamp form, or one the local clock
+  cannot show
+- **THEN** the status line shows it as stored, and the projection is still made

@@ -67,7 +67,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   names that peer.
 - The projection says when it was made, in the host's local time with its UTC offset, and on a
   prompt that the turn's message arrived then; the ledger status line states its time in the same
-  form. The ledgers, the status files and the delivery log keep their times in UTC.
+  form. The ledgers, the status files and the delivery log keep their times in UTC, and
+  `symphron record status` still prints the last update in UTC.
 
 ### Fixed
 

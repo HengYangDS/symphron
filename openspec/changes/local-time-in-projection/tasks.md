@@ -21,6 +21,6 @@ changes.
 
 ## 3. Close
 
-- [ ] 3.1 Run the repository's gates and an independent review of the whole Change. Done when each
+- [x] 3.1 Run the repository's gates and an independent review of the whole Change. Done when each
       review finding is answered in code or in the design.
 - [ ] 3.2 Run the full proof on the head that answers the review. Done when the proof passes.
