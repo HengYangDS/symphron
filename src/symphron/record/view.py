@@ -63,6 +63,7 @@ def parse_body(text: str) -> list[Item]:
     labelled = re.compile(
         rf"^- (?:({names}):|\*\*({names})(?:\s*[（(][^）)]*[）)])?\*\*\s*[—:：])\s*(.*)$"
     )
+    bold_grammar = re.compile(rf"^- \*\*({names})\b")  # a bold grammar label, in any form
     item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(\s|$)")
     items: list[Item] = []
     ids: set[str] = set()
@@ -99,6 +100,10 @@ def parse_body(text: str) -> list[Item]:
             found = labelled.match(line)
             if found:
                 label, value = found.group(1) or found.group(2), found.group(3)
+            elif bold_grammar.match(line):
+                raise BodyFault(
+                    f"line {number} writes a field the body grammar does not know: {line!r}"
+                )
             elif ": " in line:
                 label, value = line[2:].split(": ", 1)
                 label = label.split(" (")[0].split(" of ")[0]
@@ -113,7 +118,8 @@ def parse_body(text: str) -> list[Item]:
             opened = label if label in grammar else None
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
-            current.fields[opened] = collapse(f"{current.fields[opened]}\n{stripped}")
+            # (kept as written, so a stored reading keeps its hash; comparisons collapse both sides)
+            current.fields[opened] = f"{current.fields[opened]} {stripped}".strip()
         else:
             opened = None
     for item in items:

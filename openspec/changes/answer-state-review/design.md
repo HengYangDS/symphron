@@ -64,7 +64,8 @@ and gives a Hermes `clarify` answer the binding its criteria state.
 
 `state.py:262` skips such a reply silently: an answer of the person's that the computation does not
 understand disappears. Unknown structure stops the run in this repository, so it raises `StateFault`
-naming the record.
+naming the record. An empty question is a known shape — buttons offered without an ask — and binds
+nothing; only a missing or non-text field stops.
 
 ### 5. A question naming more than one version binds none (review 7)
 
@@ -84,7 +85,9 @@ holds, a run without whitespace, and not the marker's narrower form: see 7.
 
 The live pilot list writes `- **Reading（推断，很可能；未确认）** — …`, and the reader only knew
 `- Reading: …`, so those readings were invisible and never stored (twelve in one list on 12-13). The
-label may carry a qualifier in parentheses, and the value follows an em dash or a colon.
+label may carry a qualifier in parentheses, and the value follows an em dash or a colon. A line that
+opens with a bold grammar label in any other form stops the read, rather than leaving the field
+unseen.
 
 The review asked that a heading identifier be held to `item_id`, the only form a marker can name.
 The first draft of this Change refused such a heading. The second pilot list has two (281 items,
@@ -107,8 +110,10 @@ person's own writing, which is the record's authority.
 
 `collapse` turns every whitespace run into one space, so a restatement wrapped after "记得" and
 continued with "做完" held "记得 做完" and matched no stored reading. The collapse joins with nothing
-when both sides are CJK characters or CJK punctuation, and with one space otherwise. One function
-serves the body, the quote check and the restatement match, instead of three copies.
+when both sides are Han, kana, bopomofo or CJK punctuation, and with one space otherwise (Hangul and
+fullwidth Latin keep the space). One function serves the quote check and the restatement match,
+instead of copies in each module. The body keeps a wrapped field as written, joined with one space,
+so a stored reading keeps its hash; both sides of every comparison go through `collapse`.
 
 ### 10. One conventions read (review 10)
 
@@ -125,6 +130,21 @@ at 4000 versions); the same-moment check scanned every message for each typed me
 window scanned both ledgers for each answer. A running set and per-(agent, session) index lists
 replace them. Done when 16000 versions compute in under two seconds on this host (the old code took
 11.35 s) and the pilot ledgers compute the same states as before.
+
+## Independent review of this Change (12-13)
+
+A reviewer that had not seen the Change read the whole commit and ran the suite on a copy. It found
+no defect in `compute` and traced the new index windows against the old comparisons. Its findings
+and their answers:
+
+- A wrapped reading was collapsed before it was stored, so a reading wrapped between two CJK
+  characters would get a new version after the upgrade. Answered in 9: the body keeps the text.
+- The CJK range took in Hangul compatibility jamo and fullwidth Latin, and missed Han extension B.
+  Answered in 9: the range is narrowed and tested.
+- A bold grammar label in another form (`- **Words:** …`) fell through and was ignored. Answered in
+  7: such a line stops the read.
+- A control reply with an empty question would stop the record. Answered in 4: it binds nothing.
+- No test kept answers of two sessions apart. A test now does.
 
 ## Risks / Trade-offs
 

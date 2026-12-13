@@ -69,5 +69,5 @@ changes.
 - [x] 8.2 The projection of each pilot list runs from the worktree on copies of its ledgers and shows
       its bold readings and, for identifiers no marker can name, that they cannot be confirmed. Done
       when the output names them and the run exits 0.
-- [ ] 8.3 One independent review of the whole change by a reviewer that has not seen it; its findings
+- [x] 8.3 One independent review of the whole change by a reviewer that has not seen it; its findings
       answered in code or in this design. Done when every finding has an answer.

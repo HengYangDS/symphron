@@ -9,6 +9,7 @@ from test_state import Ledgers, at, said, shown
 
 from symphron.record import (
     BodyFault,
+    Reading,
     StateFault,
     append,
     entries,
@@ -378,6 +379,18 @@ class TheBoldFieldForm(unittest.TestCase):
     def test_a_bold_field_given_twice_stops_the_read(self):
         with self.assertRaises(BodyFault):
             parse_body("### D-1 · decision · active\n\n- Reading: One.\n- **Reading** — Two.\n")
+
+    def test_a_bold_field_the_grammar_does_not_know_stops_the_read(self):
+        with self.assertRaises(BodyFault):
+            parse_body("### D-1 · decision · active\n\n- **Words:** 「先不换」\n")
+
+    def test_a_wrapped_reading_keeps_its_stored_version(self):
+        body = "### D-1 · decision · active\n\n- Reading: 把旧名字留着，记得\n  做完再报告。\n"
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(folder)
+            ledgers.add(readings=[Reading("D-1", 1, "把旧名字留着，记得 做完再报告。", at(1))])
+            added = sync_readings(parse_body(body), ledgers.readings, now=at(2))
+        self.assertEqual(added, 0)
 
     def test_a_reading_no_marker_can_name_is_said_to_be_unconfirmable(self):
         with tempfile.TemporaryDirectory() as folder:
