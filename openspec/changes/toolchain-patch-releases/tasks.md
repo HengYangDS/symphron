@@ -11,4 +11,5 @@
 
 ## 2. Close
 
-- [ ] 2.1 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
+- [x] 2.1 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
+      (2026-12-14: `cbb9f46` proven, admitted 10:12:50, released 10:13:56.)
