@@ -32,12 +32,12 @@ The declaration SHALL protect the tag namespace that releases use.
 
 ### Requirement: The release carries one version
 
-`VERSION`, `pyproject.toml`, `uv.lock` and `CHANGELOG.md` SHALL name the same released version, every release SHALL record its own dated section, and a release whose supported Python range is narrower than the previous release's SHALL name the old and the new range in that section. The installed command SHALL state the version of its release when asked, and SHALL say so when no installed package names one.
+`VERSION` and `CHANGELOG.md` SHALL name the same released version, every release SHALL record its own dated section, and a release whose supported Python range is narrower than the previous release's SHALL name the old and the new range in that section. The installed command SHALL state the version of its release when asked, and SHALL say so when no installed package names one.
 
 #### Scenario: The first release
 
 - **WHEN** the first release is prepared
-- **THEN** `VERSION` and `pyproject.toml` read `0.1.0`, `uv.lock` records `0.1.0` for the project, and `CHANGELOG.md` has a `[0.1.0]` section dated the release day
+- **THEN** `VERSION` reads `0.1.0` and `CHANGELOG.md` has a `[0.1.0]` section dated the release day
 
 #### Scenario: The locked environment syncs
 
@@ -47,7 +47,7 @@ The declaration SHALL protect the tag namespace that releases use.
 #### Scenario: A release after new behaviour landed
 
 - **WHEN** a release follows Changes that added behaviour
-- **THEN** `VERSION`, `pyproject.toml` and `uv.lock` read the new version, `CHANGELOG.md` has a section for it dated the release day naming what those Changes added, and the tag `v<version>` is created on the released head
+- **THEN** `VERSION` reads the new version, `CHANGELOG.md` has a section for it dated the release day naming what those Changes added, and the tag `v<version>` is created on the released head
 
 #### Scenario: A release that narrows the supported Python
 
@@ -131,3 +131,12 @@ same Change.
 
 - **WHEN** a Change alters a line of the projection and leaves a case as it was
 - **THEN** the suite fails, naming the language, the step and the line the case no longer shows
+
+### Requirement: The version is written in one place
+
+`pyproject.toml` SHALL declare the version dynamic and take it from `VERSION`, and `uv.lock` SHALL record no version for the project, so that a release changes the version in `VERSION` alone.
+
+#### Scenario: The version has one source
+
+- **WHEN** `VERSION` names a new version
+- **THEN** the built package's metadata names that version, and `uv lock --check` passes without a new lock
