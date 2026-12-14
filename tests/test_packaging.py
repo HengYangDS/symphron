@@ -1,6 +1,7 @@
 """The package ships every file it reads at run time, so that an installed copy has them."""
 
 import io
+import re
 import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -52,6 +53,23 @@ class Packaging(unittest.TestCase):
 
     def test_the_command_is_declared(self):
         self.assertEqual(_project()["project"]["scripts"], {"symphron": "symphron.cli:main"})
+
+    def test_the_version_is_written_only_in_the_version_file(self):
+        project = _project()
+        self.assertNotIn("version", project["project"])
+        self.assertIn("version", project["project"].get("dynamic", []))
+        source = project.get("tool", {}).get("hatch", {}).get("version", {})
+        self.assertEqual(source.get("path"), "VERSION")
+        text = (ROOT / "VERSION").read_text(encoding="utf-8")
+        # hatchling's regex source searches the file with re.MULTILINE.
+        found = re.search(source.get("pattern", "(?!)"), text, flags=re.MULTILINE)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.group("version"), text.strip())
+
+    def test_the_lockfile_names_no_version_for_the_project(self):
+        lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+        entry = next(p for p in lock["package"] if p["name"] == "symphron")
+        self.assertNotIn("version", entry)
 
 
 class Version(unittest.TestCase):

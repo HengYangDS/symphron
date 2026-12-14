@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- `symphron record status` states the time of the last ledger update and of the last delivery in
+  the host's local time with its UTC offset, as the projection does; `record extend` and
+  `install --check --json` show the same form, and the status files and the delivery log keep UTC.
+- The version is written once, in `VERSION`: `pyproject.toml` declares it dynamic and takes it from
+  there, and `uv.lock` no longer records it, so a release changes `VERSION` and this file only.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

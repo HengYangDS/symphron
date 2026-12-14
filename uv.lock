@@ -134,7 +134,6 @@ wheels = [
 
 [[package]]
 name = "symphron"
-version = "0.4.0"
 source = { editable = "." }
 
 [package.dev-dependencies]
