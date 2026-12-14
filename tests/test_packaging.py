@@ -64,7 +64,8 @@ class Packaging(unittest.TestCase):
         # hatchling's regex source searches the file with re.MULTILINE.
         found = re.search(source.get("pattern", "(?!)"), text, flags=re.MULTILINE)
         self.assertIsNotNone(found)
-        self.assertEqual(found.group("version"), text.strip())
+        # The release tooling reads VERSION as the version and one newline, nothing else.
+        self.assertEqual(text, found.group("version") + "\n")
 
     def test_the_lockfile_names_no_version_for_the_project(self):
         lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
