@@ -36,3 +36,13 @@ That Change landed on `dev` without a line under `[Unreleased]`. This Change add
 
 - An editable environment synced before a version change keeps the old metadata until it is synced again, as it did with a static version.
 - A tool that reads `project.version` from `pyproject.toml` directly finds none. Nothing in the repository or in ETHOS does; ETHOS reads `VERSION`.
+- The pattern accepts a `VERSION` that is not in its canonical form: without the final newline, or with a second line, hatchling still builds. ETHOS reads the file as exactly the version and one newline and refuses a release otherwise, and the test now holds the file to that form, so a damaged file fails the suite before it reaches a release.
+
+## Independent review of this Change (12-14)
+
+A reviewer that had not seen the change built wheels from a copy, installed one into a fresh environment (`symphron --version` printed `symphron 0.4.0`), set `VERSION` to `9.9.9` and got a `9.9.9` wheel with `uv lock --check` still passing under the pinned uv, and read ETHOS's version reading; it found nothing blocking. Its findings and their answers:
+
+- The pattern does not refuse a `VERSION` with a missing newline or a second line: answered in the risk above; the guard is ETHOS's canonical form, which the test now asserts.
+- The test compared the matched version with the stripped file, so the suite would pass on a file ETHOS refuses: it now requires the file to be the version and one newline.
+- No test builds a wheel: kept, for the reason in Decision 3; the reviewer's build is this Change's evidence that the metadata follows `VERSION`.
+- The main spec still names `pyproject.toml` and `uv.lock` until the Change is archived: the archive replaces it, after the proof (task 2.2).
