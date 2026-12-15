@@ -26,7 +26,7 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
                 continue
             try:
                 record = json.loads(line.decode("utf-8"))
-            except ValueError, RecursionError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(record, dict):
                 continue

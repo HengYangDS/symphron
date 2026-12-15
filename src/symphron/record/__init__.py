@@ -17,9 +17,9 @@ from .record import (
 from .registry import RecordFault, declare, extend, states
 from .state import (
     Reading,
-    answer_text,
     State,
     StateFault,
+    answer_text,
     collapse,
     compute,
     reading_entry,
