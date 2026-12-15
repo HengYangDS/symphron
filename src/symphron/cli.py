@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
             "input)\n       symphron proposals [--record NAME] [--limit N]\n"
+            "       symphron proposals review [--record NAME]\n"
             "       symphron --version",
             file=sys.stderr,
         )
@@ -207,12 +208,19 @@ def _status_lines(found: list[dict]) -> str:
 def _proposals(argv: list[str]) -> int:
     """`symphron proposals [--record NAME] [--limit N]`: print the proposals the hook stored,
     one card per proposed reading, one line per abstention, and the count of unrelated answers;
-    reads only."""
+    `symphron proposals review [--record NAME]` shows the unreviewed cards one at a time; reads
+    only, except review, which stores the person's verdicts in `reviews.jsonl`."""
     import datetime as dt
 
     from symphron.record import ConfigFault, entries, records
 
-    usage = "usage: symphron proposals [--record NAME] [--limit N]"
+    usage = (
+        "usage: symphron proposals [--record NAME] [--limit N]\n"
+        "       symphron proposals review [--record NAME]"
+    )
+    reviewing = argv[:1] == ["review"]
+    if reviewing:
+        argv = argv[1:]
     name, limit, index = None, None, 0
     while index < len(argv):
         item = argv[index]
@@ -224,6 +232,9 @@ def _proposals(argv: list[str]) -> int:
             if item == "--record":
                 name = argv[index]
             else:
+                if reviewing:
+                    print(usage, file=sys.stderr)
+                    return 2
                 try:
                     limit = int(argv[index])
                 except ValueError:
@@ -247,6 +258,10 @@ def _proposals(argv: list[str]) -> int:
         if not declared:
             print(f"symphron proposals: no record named {name}", file=sys.stderr)
             return 1
+    if reviewing:
+        from symphron.delivery import review
+
+        return review.review(home, declared)
     lines, cards, unrelated, abstentions, stored = [], 0, 0, 0, 0
     for record in declared:
         ledgers = record["ledgers"]

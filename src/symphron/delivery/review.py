@@ -1,0 +1,300 @@
+"""The person reviews the judge's proposals in the terminal. Before the cards are shown, a
+message whose latest answer is an abstention for a reason the conventions list as passing is
+judged again with the review's longer time limit; each answer is appended to `reviews.jsonl`
+beside the ledgers as it is given. Symphron never edits the record body: an accepted card names
+the level and reading the agent is to write."""
+
+from __future__ import annotations
+
+import re
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from symphron import reading
+
+from ..extraction import Message, conventions
+from ..record import append, entries, word_key
+from ..record.registry import STAMP
+from .judge import answer_entry, judge_message, rejudge_key
+
+_DIGITS = re.compile(r"(\d*)(e?)", flags=re.IGNORECASE)
+_HELP = (
+    "Not understood: Enter accepts, a number chooses a level, e rewrites the reading, "
+    "r rejects, s skips, q quits."
+)
+_ACTIONS = {"q": "quit", "s": "skip", "r": "reject"}
+
+
+def message_identity(entry: dict) -> tuple:
+    """What names one message of the person across the proposals and reviews ledgers."""
+    return (
+        entry.get("agent"),
+        entry.get("session"),
+        entry.get("message_id"),
+        entry.get("time"),
+        entry.get("question"),
+    )
+
+
+def review_key(entry: dict) -> tuple:
+    """One verdict per message; the ledger refuses a second, different verdict for it."""
+    return ("review", *message_identity(entry))
+
+
+def latest_answers(path: Path) -> dict[tuple, dict]:
+    """For each message, its latest answer: a review's `rejudge` entry over the hook's proposal,
+    or the proposal when the hook's answer is the only one. In the order messages first appear."""
+    latest: dict[tuple, dict] = {}
+    if path.exists():
+        for entry in entries(path):
+            latest[message_identity(entry)] = entry
+    return latest
+
+
+def reviewed(path: Path) -> dict[tuple, dict]:
+    """The verdicts stored, by message identity."""
+    if not path.exists():
+        return {}
+    return {message_identity(entry): entry for entry in entries(path)}
+
+
+def words_by_identity(path: Path) -> dict[tuple, dict]:
+    """The stored words entries, by message identity."""
+    found: dict[tuple, dict] = {}
+    if path.exists():
+        for word in entries(path):
+            found[word_key(word)[1:]] = word
+    return found
+
+
+def _retryable(answer: dict) -> bool:
+    reason = answer.get("abstain_reason")
+    kind = answer.get("kind")
+    if kind != "ambiguous" or not isinstance(reason, str):
+        return False
+    return any(reason.startswith(prefix) for prefix in conventions()["judge"]["retry_reasons"])
+
+
+def _transcripts(ledgers: Path) -> dict[str, Path]:
+    """Each session's record that a cursor beside the ledgers names, by session id."""
+    folder, found = ledgers / "cursors", {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
+        try:
+            file = Path(reading.loads(path.read_text(encoding="utf-8"))["path"])
+        except OSError, ValueError, KeyError, TypeError:
+            continue
+        found.setdefault(file.stem, file)
+    return found
+
+
+def _message(word: dict) -> Message | None:
+    """The stored word as the judge's message; None when it lacks a field the judge needs."""
+    names = ("source", "text", "sha256", "agent", "session", "message_id", "timestamp", "evidence")
+    if not all(isinstance(word.get(name), str) for name in names):
+        return None
+    return Message(
+        *[word[name] for name in names],
+        sender=word.get("sender"),
+        control=word.get("control"),
+        question=word.get("question"),
+        asked_in=word.get("asked_in"),
+    )
+
+
+def _outcome(answer: dict) -> str:
+    if answer.get("kind") == "ambiguous":
+        return f"abstain: {answer.get('abstain_reason') or 'no reason given'}"
+    reading_text = answer.get("reading")
+    return f"{answer.get('kind')}" + (f" — {reading_text}" if reading_text else "")
+
+
+def rejudge(record: dict, home: Path, now: str) -> int:
+    """Judge again each unreviewed message whose latest answer is an abstention for a retryable
+    reason, with the conventions' review time limit, and append each answer as a `rejudge` entry.
+    Returns how many messages were judged."""
+    ledgers = record["ledgers"]
+    proposals = ledgers / "proposals.jsonl"
+    latest = latest_answers(proposals)
+    if not latest:
+        return 0
+    done = reviewed(ledgers / "reviews.jsonl")
+    todo = [
+        identity
+        for identity, entry in latest.items()
+        if identity not in done and _retryable(entry.get("answer") or {})
+    ]
+    if not todo:
+        return 0
+    limit = float(conventions()["judge"]["review_timeout_seconds"])
+    words, transcripts = words_by_identity(ledgers / "words.jsonl"), _transcripts(ledgers)
+    count = f"{len(todo)} message" + ("" if len(todo) == 1 else "s")
+    print(f"[{record['name']}] judging again {count} (limit {limit:g} s):")
+    judged = 0
+    for identity in todo:
+        entry = latest[identity]
+        word = words.get(identity)
+        message = _message(word) if word is not None else None
+        if message is None:
+            print("  skipped: the stored words cannot name the message")
+            continue
+        transcript = transcripts.get(entry.get("session"))
+        answer = judge_message(home, record, entry.get("session"), message, transcript, limit=limit)
+        if answer is None:
+            continue
+        fresh = answer_entry("rejudge", record, message, now, answer)
+        append(proposals, [fresh], key=rejudge_key)
+        judged += 1
+        print(f"  {_outcome(answer)}")
+    return judged
+
+
+def _parse(answer: str, levels: list[str]) -> tuple[str, tuple[str | None, bool] | None] | None:
+    """A line as (action, payload): accept, quit, skip, reject, or change with the chosen level or
+    None and whether a new reading follows. None when the line is not an answer."""
+    text = answer.strip()
+    if text == "":
+        return "accept", None
+    if text.lower() in _ACTIONS:
+        return _ACTIONS[text.lower()], None
+    match = _DIGITS.fullmatch(text)
+    if match is None or not (match.group(1) or match.group(2)):
+        return None
+    number, edit = match.group(1), match.group(2)
+    level = None
+    if number:
+        index = int(number)
+        if not 1 <= index <= len(levels):
+            return None
+        level = levels[index - 1]
+    return "change", (level, bool(edit))
+
+
+def _read(prompt: str) -> str | None:
+    try:
+        return input(prompt)
+    except EOFError:
+        print()
+        return None
+
+
+def _show(card: dict, levels: list[str]) -> None:
+    answer = card["answer"]
+    reading_text = answer.get("reading")
+    numbered = "  ".join(f"{rank} {level}" for rank, level in enumerate(levels, 1))
+    print(f"[{card['record']}] {card['text']!r}")
+    print(f"  proposed: {card['kind']}" + (f" — {reading_text}" if reading_text else ""))
+    if answer.get("evidence_span"):
+        print(f"  evidence: {answer['evidence_span']}")
+    print(f"  levels: {numbered}")
+    print(
+        "  Enter accepts · a number changes the level · e rewrites the reading · "
+        "r rejects · s skips · q quits"
+    )
+
+
+def _ask(card: dict, levels: list[str]) -> str:
+    """Show one card and store its verdict. Returns the action taken."""
+    kind, proposed = card["kind"], card["answer"].get("reading")
+    started = time.monotonic()
+    _show(card, levels)
+    parsed = None
+    while parsed is None:
+        line = _read("> ")
+        if line is None:
+            return "quit"
+        parsed = _parse(line, levels)
+        if parsed is None:
+            print(f"  {_HELP}")
+    action, payload = parsed
+    if action in ("quit", "skip"):
+        if action == "skip":
+            print("  skipped; the card stays for the next review")
+        return action
+    level, reading_text = kind, proposed
+    if action == "change":
+        chosen, edit = payload
+        if chosen is not None:
+            level = chosen
+        if edit:
+            line = _read("reading> ")
+            if line is None:
+                return "quit"
+            if line.strip():
+                reading_text = line.strip()
+    seconds = round(time.monotonic() - started, 1)
+    rejected = action == "reject"
+    entry = {
+        "kind": "review",
+        "record": card["record"],
+        "agent": card["entry"]["agent"],
+        "session": card["entry"]["session"],
+        "message_id": card["entry"]["message_id"],
+        "time": card["entry"]["time"],
+        **({"question": card["entry"]["question"]} if card["entry"].get("question") else {}),
+        "sha256": card["entry"].get("sha256"),
+        "at": card["at"],
+        "verdict": "rejected" if rejected else "accepted",
+        "level": None if rejected else level,
+        "reading": None if rejected else reading_text,
+        "proposed": {"kind": kind, "reading": proposed},
+        "level_changed": not rejected and level != kind,
+        "reading_changed": not rejected and reading_text != proposed,
+        "seconds": seconds,
+    }
+    append(card["path"], [entry], key=review_key)
+    print(f"  rejected ({seconds} s)" if rejected else f"  accepted: {level} ({seconds} s)")
+    return action
+
+
+def review(home: Path, declared: list[dict], *, now: str | None = None) -> int:
+    """Judge again what the hook could not answer in time, then show each unreviewed card of the
+    declared records, newest first, and store each verdict. Returns 0."""
+    stamp = now or datetime.now(UTC).strftime(STAMP)
+    levels = list(conventions()["body"]["levels"])
+    stored = left = waiting = 0
+    for record in declared:
+        ledgers = record["ledgers"]
+        rejudge(record, home, stamp)
+        latest = latest_answers(ledgers / "proposals.jsonl")
+        done = reviewed(ledgers / "reviews.jsonl")
+        words = words_by_identity(ledgers / "words.jsonl")
+        cards = []
+        for identity, entry in latest.items():
+            if identity in done:
+                continue
+            answer = entry.get("answer") or {}
+            kind = answer.get("kind")
+            if kind == "ambiguous":
+                waiting += 1
+                continue
+            if kind not in levels:
+                continue
+            cards.append(
+                {
+                    "record": record["name"],
+                    "entry": entry,
+                    "text": words.get(identity, {}).get("text", ""),
+                    "answer": answer,
+                    "kind": kind,
+                    "at": stamp,
+                    "path": ledgers / "reviews.jsonl",
+                }
+            )
+        cards.reverse()  # the latest message first
+        for rank, card in enumerate(cards):
+            action = _ask(card, levels)
+            if action == "quit":
+                left += len(cards) - rank
+                break
+            if action == "skip":
+                left += 1
+                continue
+            stored += 1
+    if stored or left:
+        print(f"{stored} verdict(s) stored; {left} card(s) left for the next review.")
+    elif not waiting:
+        print("No card is waiting.")
+    if waiting:
+        print(f"waiting: {waiting} abstention(s) not shown")
+    return 0
