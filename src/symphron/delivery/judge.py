@@ -12,8 +12,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ..extraction import Message, claude_code_previous_message, conventions
-from ..record import LedgerBusy, append, collapse, entries
-from ..record.config import JudgeFault, judge as judge_settings
+from ..record import JudgeFault, LedgerBusy, append, collapse, entries
+from ..record.config import judge as judge_settings
 
 KINDS = {
     "goal",

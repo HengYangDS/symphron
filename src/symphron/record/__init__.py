@@ -1,6 +1,6 @@
 """The record: its append-only ledgers, the agreement state computed from them, the projection."""
 
-from .config import ConfigFault, records
+from .config import ConfigFault, JudgeFault, records
 from .record import (
     LedgerBusy,
     LedgerFault,
@@ -31,6 +31,7 @@ __all__ = [
     "BodyFault",
     "ConfigFault",
     "Item",
+    "JudgeFault",
     "LedgerBusy",
     "LedgerFault",
     "Projection",

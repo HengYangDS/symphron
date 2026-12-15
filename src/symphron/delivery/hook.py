@@ -218,9 +218,10 @@ def _claude_code_work(record: dict, transcript: Path):
                     deadline=deadline,
                 )
             if found.messages:
-                added, _ = store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
-                if added:
-                    fresh.extend(found.messages[:added])
+                # what is stored is everything the read found: a message already in the ledger
+                # costs nothing to store again, and the judge wants the turn's last one
+                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+                fresh.extend(found.messages)
         except Unfinished:
             return size - found.began, held(cursor)  # the cursor stays; the next update rereads
         _write_json(_cursor_path(ledgers, file), {"path": str(file)} | found.cursor.as_dict())
