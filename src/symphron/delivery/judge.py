@@ -11,10 +11,11 @@ from datetime import datetime
 from pathlib import Path
 
 from ..extraction import Message, claude_code_previous_message, conventions
-from ..record import JudgeFault, LedgerBusy, answer_text, append, entries
+from ..record import JudgeFault, answer_text, append, entries
 from ..record.config import judge as judge_settings
 
-KINDS = {
+AGREEMENT = ("confirm", "reject", "no_change")
+_KINDS = {
     "goal",
     "constraint",
     "decision",
@@ -23,9 +24,7 @@ KINDS = {
     "correction",
     "unrelated",
     "ambiguous",
-}
-AGREEMENT = ("confirm", "reject", "no_change")
-_KINDS = KINDS | set(AGREEMENT)
+} | set(AGREEMENT)
 
 
 def proposal_key(entry: dict) -> tuple:
@@ -201,9 +200,9 @@ def _checked(reply: dict, payload: dict) -> dict:
     listed = payload["conventions"]["agreement"][kind]
     if answer_text(payload["message"]["text"]) not in {answer_text(w) for w in listed}:
         return abstain(f"{kind} answer is not on the record's agree list")
-    if reply.get("target") is None:
-        return reply | {"target": {"entry": restated["entry"], "version": restated["version"]}}
-    return reply
+    # the restatement stored here is the only version the message can be answering, so it decides
+    # the target whatever the sidecar named
+    return reply | {"target": {"entry": restated["entry"], "version": restated["version"]}}
 
 
 def propose(
@@ -259,5 +258,7 @@ def propose(
     }
     try:
         append(record["ledgers"] / "proposals.jsonl", [entry], key=proposal_key)
-    except OSError, LedgerBusy:
-        pass  # the ledgers folder is not writable or busy; nothing else can be done in the hook
+    except Exception:
+        # an unwritable or busy ledger, or a key already stored with another answer; the hook's
+        # contract is that it never blocks the turn, and nothing else can be done in it
+        pass
