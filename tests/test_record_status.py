@@ -64,3 +64,63 @@ class ReportingTheRecord(Case):
         out = self.status_in_zone({"state": "done", "updated_at": "yesterday"}, "2031-01-01 18:20")
         self.assertIn("ledger update: yesterday done", out)
         self.assertIn("last delivery: 2031-01-01 18:20, 120 characters", out)
+
+
+class BodyDefects(Case):
+    """An item in force that cannot be acted on, as `record status` reports it."""
+
+    def status(self):
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_an_item_in_force_that_lacks_a_required_field_is_listed(self):
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n\n"
+            "### C-1 · constraint · active\n\n- Words: 「No new dependencies.」\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        out = self.status()
+        self.assertIn("body defects: 3", out)
+        self.assertIn("T-1 (task) lacks Carrier", out)
+        self.assertIn("T-1 (task) lacks Plan", out)
+        self.assertIn("C-1 (constraint) lacks Held by", out)
+
+    def test_a_plan_that_does_not_name_the_item_is_listed(self):
+        (self.root / "notes").mkdir()
+        (self.root / "notes" / "plan.md").write_text("Steps for T-10.\n", encoding="utf-8")
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: notes/plan.md\n"
+            "- Plan: notes/plan.md\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        out = self.status()
+        self.assertIn("body defects: 1", out)
+        self.assertIn("T-1 (task) Plan notes/plan.md does not name it", out)
+
+    def test_a_plan_that_names_the_item_is_not_a_defect(self):
+        (self.root / "notes").mkdir()
+        (self.root / "notes" / "plan.md").write_text("T-1: ship it.\n", encoding="utf-8")
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: notes/plan.md\n"
+            "- Plan: notes/plan.md\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        self.assertIn("body defects: none", self.status())
+
+    def test_none_with_a_reason_counts_as_present(self):
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: the suite\n"
+            "- Plan: none — the suite is the plan\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        self.assertIn("body defects: none", self.status())
+
+    def test_an_item_not_in_force_is_not_checked(self):
+        self.body.write_text("### T-1 · task · done\n\n- Words: 「Shipped.」\n", encoding="utf-8")
+        self.write_config(scope=[self.inside])
+        self.assertIn("body defects: none", self.status())

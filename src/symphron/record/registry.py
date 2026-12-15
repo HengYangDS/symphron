@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .config import NAME, ConfigFault, _day, overlap, path_of, real, records
 from .config import extend as config_extend
-from .view import BodyFault, parse_body
+from .view import BodyFault, body_defects, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
 RecordFault = ConfigFault
@@ -49,16 +49,6 @@ def _declared(record: dict) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _items(data: bytes) -> dict[str, int]:
-    """The body's items by state; a body the grammar refuses has none to count, and its fault is
-    reported instead of raised."""
-    try:
-        items = parse_body(data.decode("utf-8"))
-    except UnicodeDecodeError, BodyFault:
-        return {}
-    return dict(sorted(Counter(item.state for item in items).items()))
-
-
 def _report(record: dict, today: dt.date) -> dict:
     """One record's state. A body that has gone, is not UTF-8, or is one the grammar refuses is
     reported as such: a body the product cannot read is a state of the record, not a failure to
@@ -68,18 +58,19 @@ def _report(record: dict, today: dt.date) -> dict:
         data = record["body"].read_bytes()
     except OSError as error:
         data, fault = None, f"the body cannot be read ({error})"
+    items: dict[str, int] = {}
+    defects: list[str] = []
     if data is not None:
         try:
-            data.decode("utf-8")
+            parsed = parse_body(data.decode("utf-8"))
         except UnicodeDecodeError as error:
             data, fault = None, f"the body cannot be read ({error})"
-    if data is not None:
-        try:
-            parse_body(data.decode("utf-8"))
         except BodyFault as error:
             data, fault = None, f"the body cannot be read ({error})"
+        else:
+            items = dict(sorted(Counter(item.state for item in parsed).items()))
+            defects = body_defects(parsed, record["body"])
     declared = _declared(record)
-    items = _items(data) if data is not None else {}
     current = _digest(data) if data is not None else "unknown"
     delivery = _delivery(record)
     return {
@@ -96,6 +87,7 @@ def _report(record: dict, today: dt.date) -> dict:
         "fault": fault,
         "items": items,
         "total": sum(items.values()),
+        "defects": defects,
         "update": _update_state(record),
         "delivery": delivery["at"] or "none",
         "delivery_chars": delivery["chars"],
