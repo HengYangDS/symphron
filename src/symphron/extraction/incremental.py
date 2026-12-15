@@ -20,9 +20,10 @@ from .extraction import (
     Extraction,
     Message,
     _criteria,
-    _records,
-    _still_there as _still_there_from,
     _stops_on_an_unexpected_shape,
+)
+from .extraction import (
+    _still_there as _still_there_from,
 )
 from .questions import ClaudeCodeQuestions, QuestionLog, Shown
 
