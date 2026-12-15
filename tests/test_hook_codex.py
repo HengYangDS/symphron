@@ -199,9 +199,18 @@ class CodexHook(unittest.TestCase):
         )
 
     def test_a_stop_the_store_stopped_leaves_the_place_unmoved(self):
+        self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        place = next((self.ledgers / "cursors" / "codex").glob("*.json"))
+        before = place.read_bytes()
+        with self.transcript.open("a", encoding="utf-8") as log:
+            for record in (
+                codex_records.turn("user", "t-2"),
+                *codex_records.said("And the CLI.", "e2", "t-2"),
+            ):
+                log.write(json.dumps(record) + "\n")
         with patch("symphron.delivery.hook.store_words", side_effect=Unfinished(0, 1)):
             self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
-        self.assertFalse(list((self.ledgers / "cursors" / "codex").glob("*.json")))
+        self.assertEqual(place.read_bytes(), before)
 
 
 if __name__ == "__main__":

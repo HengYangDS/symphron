@@ -1,6 +1,7 @@
 """Extraction of a Hermes session store's user messages, on invented rows."""
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -505,3 +506,44 @@ class ReadFromAPlace(unittest.TestCase):
             [(m.source, m.text, m.question) for m in second.messages],
             [("control", "Yes.", "Keep it?")],
         )
+
+    def test_a_row_changed_in_place_is_not_read_again(self):
+        path = self.build(
+            [session()], [{"content": "Keep the public API unchanged.", "message_uid": "uid-a"}]
+        )
+        first = read_hermes(path, SESSION)
+        self.assertEqual([m.text for m in first.messages], ["Keep the public API unchanged."])
+
+        db = sqlite3.connect(path)
+        try:
+            db.execute("UPDATE messages SET active = 0, compacted = 1, observed = 1")
+            db.commit()
+        finally:
+            db.close()
+        second = read_hermes(path, SESSION, first.place)
+        self.assertEqual(second.messages, [])
+        self.assertEqual(second.place, first.place)
+
+    def test_a_new_row_without_a_message_uid_stops_the_read(self):
+        path = self.build([session()], [{"content": "First."}])
+        first = read_hermes(path, SESSION)
+
+        append(path, [{"content": "Second.", "message_uid": None}])
+        with self.assertRaises(UnknownFormat) as raised:
+            read_hermes(path, SESSION, first.place)
+        self.assertIn("message uid", str(raised.exception))
+
+    def test_a_read_past_its_deadline_stops_at_a_message_boundary(self):
+        path = self.build(
+            [session()],
+            [{"content": "One."}, {"content": "Two."}, {"content": "Three."}],
+        )
+
+        first = read_hermes(path, SESSION, deadline=0.0)
+        self.assertEqual([m.text for m in first.messages], ["One."])
+        self.assertFalse(first.reached_end)
+        self.assertEqual(first.remaining, 2)
+        self.assertEqual(first.place["through"], 1)
+
+        second = read_hermes(path, SESSION, first.place, deadline=0.0)
+        self.assertEqual([m.text for m in second.messages], ["Two."])

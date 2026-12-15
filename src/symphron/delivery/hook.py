@@ -77,7 +77,10 @@ def _hermes_work(record: dict, session: str, store: Path):
 
     def work(deadline: float) -> dict:
         where = _place_path(record["ledgers"], "hermes", store, session)
-        found = read_hermes(store, session, _place(where))
+        left = deadline - time.monotonic()
+        found = read_hermes(
+            store, session, _place(where), deadline=time.monotonic() + max(left, 0) / 2
+        )
         if found.messages:
             store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
         _write_json(where, {"path": str(store)} | found.place)
@@ -94,7 +97,8 @@ def _codex_work(record: dict, transcript: Path):
 
     def work(deadline: float) -> dict:
         where = _place_path(record["ledgers"], "codex", transcript)
-        found = read_codex(transcript, _place(where), deadline=deadline)
+        left = deadline - time.monotonic()
+        found = read_codex(transcript, _place(where), deadline=time.monotonic() + max(left, 0) / 2)
         if found.unreadable_lines:
             raise UnknownFormat(
                 f"{found.unreadable_lines} lines of the Codex transcript are not readable JSON"

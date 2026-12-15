@@ -74,6 +74,7 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
         db.execute(
             f"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(columns)})"
         )
+        db.execute("CREATE INDEX idx_messages_session_id ON messages(session_id, id)")
         for session in sessions:
             db.execute(
                 "INSERT INTO sessions VALUES (?, ?, ?)",

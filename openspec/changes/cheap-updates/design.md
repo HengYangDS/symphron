@@ -39,7 +39,9 @@ Two properties make this safe. A secret is a literal string, and replacement is 
 per text, so a secret found anywhere in the batch is replaced wherever it stands; a text that holds
 it was already reported for it when scanned alone. A rule that matches across a line feed (a private
 key block is the one shape) can produce a finding that spans two texts; its literal exists in
-neither text, so nothing is replaced and nothing is missed.
+neither text, so nothing is replaced and nothing is missed. Such a finding can still name a secret
+that sits whole inside one text of the batch; that text is then replaced, which over-redacts there
+at worst and loses nothing.
 
 Measured on this host on 2026-12-16 with 500 invented texts and the installed gitleaks: one run per
 text took 501 scanner runs and 10.66 s; batches of 32 took 17 runs (16 batches and the version
@@ -75,7 +77,9 @@ ledger would stay behind for good.
 ### A Hermes row cursor
 
 A read of the store for one session takes the rows with a larger id than the last one it read, in
-id order: `session_id` is indexed with `id`, so the query reads only the session's own rows. What
+id order: the store's `messages` table carries the index `idx_messages_session_id` on
+`(session_id, id)`, recorded in the criteria for Hermes, so the query reads only the session's own
+rows. What
 it then needs from older rows is the copies of a message: a branch session's copy of a message
 said in the session it was forked from, and the copies a retry or an edit leaves behind. So the
 cursor holds one number, the last row read, and the read asks for the rows of the session and its
@@ -98,5 +102,10 @@ the store per update that the cursor removes.
 - **A completed item that arrives late** costs nothing more than the message it belongs to; it
   waits in the cursor instead of stopping the read, as the whole read does, because a stopped
   cursor would fail every later update.
+- **Every update still reads every session row of the store**, to know each session's source and
+  branch parent; the row cursor cannot remove that, because a branch is known only from its session
+  rows. A store with many sessions pays for it per update, and the cost is one pass over a table
+  that grows by one row per session, not by one row per message.
 - **Batching hides a cross-text finding** whose literal spans two texts; nothing is replaced for
-  it and nothing was replaceable per text either.
+  it and nothing was replaceable per text either, and a secret named whole inside one text of the
+  batch is replaced there.
