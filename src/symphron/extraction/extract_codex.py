@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from collections import Counter
+import hashlib
+import time
 from pathlib import Path
 
 from symphron import reading
 
 from .extraction import (
     Extraction,
+    Message,
+    Read,
     UnknownFormat,
     _criteria,
     _joined_text,
     _keep,
     _leave_out,
     _records,
+    _still_there,
     _stops_on_an_unexpected_shape,
 )
+
+_UNDERSTOOD = {"session_meta", "event_msg", "response_item"}  # the record types this reads
 
 
 def _codex_thread_source(source, criteria: dict) -> str:
@@ -70,54 +76,79 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
     return replies
 
 
-@_stops_on_an_unexpected_shape
-def extract_codex(path: Path) -> Extraction:
-    """No record of a Codex log shows who sent a message, so every message is returned as origin
-    pending, in the order the client handed them to the model, with what the log states as clues.
-    A message of the user's text is read from two records that must agree: the one handed to the
-    model and the item reported when it completed; a message with no completed item says so.
-    A record the criteria cannot place stops the run."""
-    criteria = _criteria("codex")
-    agent, flag = criteria["agent"], criteria["copied_record_flag"]
-    paired, unpaired, injected = (
-        set(criteria[name]) for name in ("user_text_kinds", "unpaired_user_kinds", "injected_kinds")
-    )
-    result = Extraction()
-    thread = source = parent = None
-    parent_header_seen = False
-    triggers: dict[str, str | None] = {}  # turn id -> the trigger its client declared
-    said: list[dict] = []  # user messages, in the order they were handed to the model
-    completed: dict[str, list[dict]] = {}  # turn id -> user messages reported as completed items
-    message_ids: set[str] = set()
-    item_ids: set[str] = set()
+class _CodexWalk:
+    """What a log's reading carries from one line to the next: the thread it names, the turns and
+    their triggers, the messages said and the completed items not matched yet, and the ids already
+    seen. A read of the whole log and a read from a place both feed it one line at a time."""
 
-    understood = {"session_meta", "event_msg", "response_item"}  # the record types this reads
-    for record in _records(path, result):
+    def __init__(self, result: Extraction, state: dict | None = None):
+        criteria, kept = _criteria("codex"), state or {}
+        self.result, self.criteria = result, criteria
+        self.agent = criteria["agent"]
+        self.paired = set(criteria["user_text_kinds"])
+        self.unpaired = set(criteria["unpaired_user_kinds"])
+        self.injected = set(criteria["injected_kinds"])
+        self.thread = kept.get("thread")
+        self.source = kept.get("source")
+        self.parent = kept.get("parent")
+        self.parent_header_seen = bool(kept.get("parent_header_seen"))
+        self.triggers = dict(kept.get("triggers") or {})
+        self.message_ids = set(kept.get("message_ids") or ())
+        self.item_ids = set(kept.get("item_ids") or ())
+        self.completed = {
+            turn: [dict(item) for item in items]
+            for turn, items in dict(kept.get("completed") or {}).items()
+        }
+        self.seen = dict(kept.get("seen") or {})
+        self.said: list[dict] = []
+
+    def state(self) -> dict:
+        """What a later read needs to continue this one."""
+        return {
+            "thread": self.thread,
+            "source": self.source,
+            "parent": self.parent,
+            "parent_header_seen": self.parent_header_seen,
+            "triggers": self.triggers,
+            "message_ids": sorted(self.message_ids),
+            "item_ids": sorted(self.item_ids),
+            "completed": self.completed,
+            "seen": self.seen,
+        }
+
+    def feed(self, record: dict) -> None:
+        """Take one record: hold what the later lines need, and collect what it states."""
+        criteria, agent = self.criteria, self.agent
         held = record.get("payload")
-        if record.get("type") in understood and not isinstance(held, dict):
+        if record.get("type") in _UNDERSTOOD and not isinstance(held, dict):
             raise UnknownFormat(
                 f"a record of type {record.get('type')!r} holds a payload that is not an object"
             )
         payload = held if isinstance(held, dict) else {}
-        copied = isinstance(record.get("metadata"), dict) and bool(record["metadata"].get(flag))
+        copied = isinstance(record.get("metadata"), dict) and bool(
+            record["metadata"].get(criteria["copied_record_flag"])
+        )
         if record.get("type") == "session_meta":
-            if thread is None:
-                thread, parent = payload.get("id"), payload.get(criteria["fork_parent_field"])
-                if not isinstance(thread, str) or not thread:
+            if self.thread is None:
+                self.thread, self.parent = (
+                    payload.get("id"),
+                    payload.get(criteria["fork_parent_field"]),
+                )
+                if not isinstance(self.thread, str) or not self.thread:
                     raise UnknownFormat("session header without a thread id")
-                source = _codex_thread_source(payload.get("source"), criteria)
-            elif parent and not parent_header_seen and payload.get("id") == parent:
-                parent_header_seen = True
+                self.source = _codex_thread_source(payload.get("source"), criteria)
+            elif self.parent and not self.parent_header_seen and payload.get("id") == self.parent:
+                self.parent_header_seen = True
             else:
                 raise UnknownFormat(
                     "second session header that is not the thread this one was forked from"
                 )
-            continue
-        if copied and not parent:
+            return
+        if copied and not self.parent:
             raise UnknownFormat("record marked as copied in a log whose header names no parent")
-        if copied and said:
+        if copied and self.said:
             raise UnknownFormat(
-                f"user message {said[-1]['id']} sits before a record copied from the forked "
+                f"user message {self.said[-1]['id']} sits before a record copied from the forked "
                 "thread, so whose it is cannot be told"
             )
         started = payload.get("type") == "task_started"
@@ -139,8 +170,8 @@ def extract_codex(path: Path) -> Extraction:
                 f"{record.get('type')!r}, which the criteria for {agent} do not know"
             )
         if not (started or message or item.get("type") == "UserMessage"):
-            continue
-        if thread is None:
+            return
+        if self.thread is None:
             raise UnknownFormat("record before the session header")
 
         if started:
@@ -148,7 +179,7 @@ def extract_codex(path: Path) -> Extraction:
                 payload.get("turn_id"),
                 (payload.get("turn_attribution") or {}).get("turn_trigger"),
             )
-            if triggers.setdefault(turn, trigger) != trigger:
+            if self.triggers.setdefault(turn, trigger) != trigger:
                 raise UnknownFormat(f"turn {turn} starts twice with different triggers")
         elif message:
             passed = payload.get("internal_chat_message_metadata_passthrough") or {}
@@ -157,18 +188,22 @@ def extract_codex(path: Path) -> Extraction:
                 payload.get("id"),
                 passed.get("turn_id"),
             )
-            if not found or found in message_ids:
+            if not found or found in self.message_ids:
                 raise UnknownFormat(f"user message {found!r} has no id or repeats one")
-            message_ids.add(found)
+            self.message_ids.add(found)
             if copied:
-                _leave_out(result, "copied from the forked thread")
-                continue
-            if payload.get("thread_id", thread) != thread:
+                _leave_out(self.result, "copied from the forked thread")
+                return
+            if payload.get("thread_id", self.thread) != self.thread:
                 raise UnknownFormat(f"user message {found!r} names another thread")
-            if isinstance(kinds, list) and kinds and set(kinds) <= injected:
-                _leave_out(result, "injected content")
-                continue
-            if not (isinstance(kinds, list) and len(kinds) == 1 and kinds[0] in paired | unpaired):
+            if isinstance(kinds, list) and kinds and set(kinds) <= self.injected:
+                _leave_out(self.result, "injected content")
+                return
+            if not (
+                isinstance(kinds, list)
+                and len(kinds) == 1
+                and kinds[0] in self.paired | self.unpaired
+            ):
                 raise UnknownFormat(
                     f"user message {found!r} states content kinds {kinds!r}, "
                     f"which the criteria for {agent} do not know"
@@ -185,7 +220,7 @@ def extract_codex(path: Path) -> Extraction:
                 for part in parts
                 if not isinstance(part, dict) or not isinstance(part.get("text"), str)
             )
-            said.append(
+            self.said.append(
                 {
                     "id": found,
                     "turn": turn,
@@ -200,84 +235,146 @@ def extract_codex(path: Path) -> Extraction:
             problems = {
                 "sits in another envelope": record.get("type") != "event_msg",
                 "is marked as copied": copied,
-                "does not name this thread": payload.get("thread_id") != thread,
-                "has no id or repeats one": not found or found in item_ids,
+                "does not name this thread": payload.get("thread_id") != self.thread,
+                "has no id or repeats one": not found or found in self.item_ids,
                 "holds a content part that is not an object": not isinstance(parts, list)
                 or not all(isinstance(part, dict) for part in parts),
             }
             for problem in (problem for problem, holds in problems.items() if holds):
                 raise UnknownFormat(f"completed user message {found!r} {problem}")
-            item_ids.add(found)
-            completed.setdefault(payload.get("turn_id"), []).append(
+            self.item_ids.add(found)
+            self.completed.setdefault(payload.get("turn_id"), []).append(
                 {"id": found, "text": _joined_text(parts), "timestamp": record.get("timestamp", "")}
             )
 
-    seen, matched = (
-        Counter(),
-        Counter(),
-    )  # per turn: messages of the user's text so far, completed items matched so far
-    for message in said:
-        turn, final = message["turn"], None
-        if message["kind"] in paired:
-            trigger, done = triggers.get(turn), completed.get(turn, [])
-            clues = [
-                f"turn_trigger={trigger} (declared by the client)"
-                if trigger
-                else "no turn trigger stated",
-                f"thread source={source}",
-            ]
-            if seen[turn]:
-                clues.append("not the first message of its turn")
-            seen[turn] += 1
-            if matched[turn] < len(done) and done[matched[turn]]["text"] == message["text"]:
-                final = done[matched[turn]]
-                matched[turn] += 1
+    def finish(self, *, whole: bool) -> list[Message]:
+        """Return the messages of the lines this read took in, pairing each message of the user's
+        text with its completed item. An item that arrives before its message waits in the state
+        for a later read; a whole read stops on one that never matches, because the message it
+        belonged to was already returned and is never rewritten."""
+        agent, parent = self.agent, self.parent
+        for message in self.said:
+            turn, final = message["turn"], None
+            if message["kind"] in self.paired:
+                trigger, done = self.triggers.get(turn), self.completed.get(turn, [])
+                clues = [
+                    f"turn_trigger={trigger} (declared by the client)"
+                    if trigger
+                    else "no turn trigger stated",
+                    f"thread source={self.source}",
+                ]
+                if self.seen.get(turn):
+                    clues.append("not the first message of its turn")
+                self.seen[turn] = self.seen.get(turn, 0) + 1
+                if done and done[0]["text"] == message["text"]:
+                    final = done.pop(0)
+                else:
+                    clues.append("no completed item for this message")
             else:
-                clues.append("no completed item for this message")
-        else:
-            clues = [f"content kind={message['kind']}", f"thread source={source}"]
-        if message["not_text"]:
-            clues.append(f"{message['not_text']} content part(s) that are not text")
-        if parent:
-            clues.append("in the log of a forked thread, not marked as copied from its parent")
-        kept = final or message
-        replies = _question_replies(kept["text"], criteria)
-        if replies is not None:
-            answered = [reply for reply in replies if reply["answer"].strip()]
-            if not answered:
-                _leave_out(result, "no answer")
-            for reply in answered:
-                _keep(
-                    result,
-                    agent,
-                    thread,
-                    kept["id"],
-                    kept["timestamp"],
-                    "control",
-                    reply["answer"],
-                    "; ".join([f"question control={reply['control']}", *clues]),
-                    control=reply["control"],
-                    question=reply["question"],
-                )
-            continue
-        if not kept["text"].strip():
-            _leave_out(result, "no text")
-            continue
-        _keep(
-            result,
-            agent,
-            thread,
-            kept["id"],
-            kept["timestamp"],
-            "pending",
-            kept["text"],
-            "; ".join(clues),
-            unique=kept["id"],
-        )
-    for turn, done in completed.items():
-        if matched[turn] < len(done):
-            raise UnknownFormat(
-                f"turn {turn}: completed user message {done[matched[turn]]['id']} matches no "
-                "message handed to the model as the user's text"
+                clues = [f"content kind={message['kind']}", f"thread source={self.source}"]
+            if message["not_text"]:
+                clues.append(f"{message['not_text']} content part(s) that are not text")
+            if parent:
+                clues.append("in the log of a forked thread, not marked as copied from its parent")
+            kept = final or message
+            replies = _question_replies(kept["text"], self.criteria)
+            if replies is not None:
+                answered = [reply for reply in replies if reply["answer"].strip()]
+                if not answered:
+                    _leave_out(self.result, "no answer")
+                for reply in answered:
+                    _keep(
+                        self.result,
+                        agent,
+                        self.thread,
+                        kept["id"],
+                        kept["timestamp"],
+                        "control",
+                        reply["answer"],
+                        "; ".join([f"question control={reply['control']}", *clues]),
+                        control=reply["control"],
+                        question=reply["question"],
+                    )
+                continue
+            if not kept["text"].strip():
+                _leave_out(self.result, "no text")
+                continue
+            _keep(
+                self.result,
+                agent,
+                self.thread,
+                kept["id"],
+                kept["timestamp"],
+                "pending",
+                kept["text"],
+                "; ".join(clues),
+                unique=kept["id"],
             )
+        self.said = []
+        self.completed = {turn: items for turn, items in self.completed.items() if items}
+        if whole:
+            for turn, done in self.completed.items():
+                raise UnknownFormat(
+                    f"turn {turn}: completed user message {done[0]['id']} matches no "
+                    "message handed to the model as the user's text"
+                )
+        return self.result.messages
+
+
+@_stops_on_an_unexpected_shape
+def extract_codex(path: Path) -> Extraction:
+    """No record of a Codex log shows who sent a message, so every message is returned as origin
+    pending, in the order the client handed them to the model, with what the log states as clues.
+    A message of the user's text is read from two records that must agree: the one handed to the
+    model and the item reported when it completed; a message with no completed item says so.
+    A record the criteria cannot place stops the run."""
+    result = Extraction()
+    walk = _CodexWalk(result)
+    for record in _records(path, result):
+        walk.feed(record)
+    walk.finish(whole=True)
     return result
+
+
+@_stops_on_an_unexpected_shape
+def read_codex(path: Path, place: dict | None = None, *, deadline: float | None = None) -> Read:
+    """Read a Codex log from where `place` stopped, or from its start when the log was rewritten or
+    replaced since, until its end or `deadline` (a `time.monotonic()` value), at least one line
+    when one is there. A line without its line feed is still being written and is left. What the
+    reading carries across lines is kept in the returned place. A shape the criteria do not know
+    stops the read."""
+    size = path.stat().st_size
+    offset = int(place["offset"]) if place is not None else 0
+    last_length = int(place["last_length"]) if place is not None else 0
+    last_sha256 = str(place["last_sha256"]) if place is not None else ""
+    if place is not None and not _still_there(path, offset, last_length, last_sha256, size):
+        # the log was rewritten or replaced: it is read from its start, and what is stored twice is
+        # kept once by the words store
+        offset, last_length, last_sha256, place = 0, 0, "", None
+    if place is not None and offset == size:
+        return Read([], 0, dict(place), True, 0)
+    result, began, reached_end = Extraction(), offset, True
+    walk = _CodexWalk(result, place)
+    with open(path, "rb") as log:
+        log.seek(began)
+        while True:
+            if deadline is not None and offset > began and time.monotonic() >= deadline:
+                reached_end = False
+                break
+            line = log.readline()
+            if not line.endswith(b"\n"):
+                break  # the end, or a line still being written
+            if line.strip():
+                try:
+                    found = reading.loads(line.decode("utf-8"))
+                except ValueError, RecursionError:
+                    found = None
+                if isinstance(found, dict):
+                    walk.feed(found)
+                else:
+                    result.unreadable_lines += 1
+            offset += len(line)
+            last_length, last_sha256 = len(line), hashlib.sha256(line).hexdigest()
+    messages = walk.finish(whole=False)
+    kept = {"offset": offset, "last_length": last_length, "last_sha256": last_sha256} | walk.state()
+    return Read(messages, result.unreadable_lines, kept, reached_end, max(0, size - offset))

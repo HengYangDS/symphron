@@ -9,7 +9,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from hermes_store import SESSION, session, store
+from hermes_store import SESSION, append, session, store
 from local_zone import OFFSET, local_zone
 
 from symphron.cli import main
@@ -115,6 +115,20 @@ class HermesHook(unittest.TestCase):
         self.assertEqual(
             [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
             ["Keep the public API unchanged."],
+        )
+
+    def test_the_next_turn_reads_on_from_the_row_it_stopped_at(self):
+        self.assertIsNone(handle_hermes(self.payload("post_llm_call"), self.home, store=self.store))
+        places = list((self.ledgers / "cursors" / "hermes").glob("*/*.json"))
+        self.assertEqual(len(places), 1)
+        kept = json.loads(places[0].read_text(encoding="utf-8"))
+        self.assertEqual((kept["path"], kept["through"]), (str(self.store), 1))
+
+        append(self.store, [{"content": "And the CLI."}])
+        self.assertIsNone(handle_hermes(self.payload("post_llm_call"), self.home, store=self.store))
+        self.assertEqual(
+            [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged.", "And the CLI."],
         )
 
     def test_a_payload_without_an_event_prints_nothing(self):

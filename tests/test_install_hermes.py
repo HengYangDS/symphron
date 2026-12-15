@@ -100,7 +100,7 @@ class HermesHooks(unittest.TestCase):
 
     def test_the_plan_names_the_entries_and_writes_nothing(self):
         before = self.digest()
-        report = plan(self.home, self.state)
+        report = plan(self.home)
         hermes = self.hermes(report)
         self.assertEqual(set(hermes["entries"].values()), {"missing"})
         self.assertEqual(self.digest(), before)

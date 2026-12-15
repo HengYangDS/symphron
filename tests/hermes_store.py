@@ -37,6 +37,30 @@ def clarify(*responses, outcome="submitted"):
     return json.dumps({"responses": list(responses), "outcome": outcome})
 
 
+def _rows(db, columns, first, messages):
+    """Insert messages from `first` as row number, over the defaults the client writes."""
+    for number, message in enumerate(messages, start=first):
+        row = {
+            "session_id": SESSION,
+            "role": "user",
+            "content": "",
+            "api_content": None,
+            "display_kind": None,
+            "_compressed_summary": 0,
+            "observed": 0,
+            "active": 1,
+            "compacted": 0,
+            "message_uid": f"uid-{number}",
+            "timestamp": 1924992000.0 + number,
+            "tool_name": None,
+        } | message
+        db.execute(
+            f"INSERT INTO messages ({', '.join(columns)}) "
+            f"VALUES ({', '.join('?' for _ in columns)})",
+            [row[c] for c in columns],
+        )
+
+
 def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY KEY"):
     """A session store with the columns the extraction reads; rows are dicts with defaults."""
     path = Path(folder) / "state.db"
@@ -54,27 +78,17 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
                 "INSERT INTO sessions VALUES (?, ?, ?)",
                 (session["id"], session["source"], session.get("model_config")),
             )
-        for number, message in enumerate(messages, start=1):
-            row = {
-                "session_id": SESSION,
-                "role": "user",
-                "content": "",
-                "api_content": None,
-                "display_kind": None,
-                "_compressed_summary": 0,
-                "observed": 0,
-                "active": 1,
-                "compacted": 0,
-                "message_uid": f"uid-{number}",
-                "timestamp": 1924992000.0 + number,
-                "tool_name": None,
-            } | message
-            db.execute(
-                f"INSERT INTO messages ({', '.join(columns)}) "
-                f"VALUES ({', '.join('?' for _ in columns)})",
-                [row[c] for c in columns],
-            )
+        _rows(db, columns, 1, messages)
     db.close()
+    return path
+
+
+def append(path, messages):
+    """Add rows to a store the tests built, numbered after the rows already there."""
+    columns = [c.strip() for c in MESSAGE_COLUMNS.split(",") if c.strip()]
+    with sqlite3.connect(path) as db:
+        first = db.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0] + 1
+        _rows(db, columns, first, messages)
     return path
 
 

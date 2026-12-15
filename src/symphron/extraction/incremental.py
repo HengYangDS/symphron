@@ -16,7 +16,14 @@ from pathlib import Path
 
 from .. import reading
 from .extract import ClaudeCodeWords
-from .extraction import Extraction, Message, _criteria, _stops_on_an_unexpected_shape
+from .extraction import (
+    Extraction,
+    Message,
+    _criteria,
+    _records,
+    _still_there as _still_there_from,
+    _stops_on_an_unexpected_shape,
+)
 from .questions import ClaudeCodeQuestions, QuestionLog, Shown
 
 
@@ -133,14 +140,7 @@ def claude_code_record_beside(transcript: Path, session: str) -> Path:
 
 def _still_there(path: Path, cursor: Cursor, size: int) -> bool:
     """Whether the record still holds, where the cursor stopped, the line it read last."""
-    if not cursor.offset:
-        return True
-    if size < cursor.offset:
-        return False
-    with open(path, "rb") as record:
-        record.seek(cursor.offset - cursor.last_length)
-        line = record.read(cursor.last_length)
-    return hashlib.sha256(line).hexdigest() == cursor.last_sha256
+    return _still_there_from(path, cursor.offset, cursor.last_length, cursor.last_sha256, size)
 
 
 @_stops_on_an_unexpected_shape

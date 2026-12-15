@@ -320,6 +320,45 @@ class Redaction(unittest.TestCase):
             scanned.call_args.args[0], ["one more", f"token {TOKEN}"]
         )  # what is new goes first; a stored redacted one is scanned again, never by its hash
 
+    def test_several_texts_are_scanned_in_one_run(self):
+        from unittest import mock
+
+        from symphron.record import record
+
+        batch = [
+            message(f"token {TOKEN}", record="rec-1"),
+            message("keep the old name", record="rec-2"),
+        ]
+        with mock.patch.object(record.subprocess, "run", wraps=record.subprocess.run) as run:
+            store_words(self.path, batch)
+
+        self.assertEqual([call.args[0][1] for call in run.call_args_list], ["version", "stdin"])
+        stored = {entry["message_id"]: entry for entry in entries(self.path)}
+        self.assertEqual(
+            (stored["rec-2"]["text"], stored["rec-2"]["redacted"]), ("keep the old name", 0)
+        )
+        self.assertNotIn(TOKEN, stored["rec-1"]["text"])
+        self.assertEqual(stored["rec-1"]["redacted"], 1)
+
+    def test_batches_follow_the_declared_size(self):
+        from unittest import mock
+
+        from symphron.record import record
+
+        rules = record._redaction() | {"batch_texts": 2}
+        batch = [message(f"text {number}", record=f"rec-{number}") for number in range(5)]
+        with (
+            mock.patch.object(record, "_redaction", return_value=rules),
+            mock.patch.object(record.subprocess, "run", wraps=record.subprocess.run) as run,
+        ):
+            store_words(self.path, batch)
+
+        self.assertEqual(
+            [call.args[0][1] for call in run.call_args_list],
+            ["version", "stdin", "stdin", "stdin"],
+        )
+        self.assertEqual([entry["text"] for entry in entries(self.path)], [m.text for m in batch])
+
     def test_a_store_stopped_at_its_deadline(self):
         import time
 

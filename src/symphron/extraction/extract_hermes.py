@@ -11,6 +11,7 @@ from symphron import reading
 
 from .extraction import (
     Extraction,
+    Read,
     UnknownFormat,
     _criteria,
     _joined_text,
@@ -45,6 +46,59 @@ def _config(session: sqlite3.Row) -> dict:
         msg = f"session {session['id']!r} has a model_config that is not an object"
         raise UnknownFormat(msg)
     return config
+
+
+def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
+    """Each session's source, whether it is a delegate, and the session it branched from."""
+    found: dict[str, dict] = {}
+    for session in db.execute("SELECT id, source, model_config FROM sessions"):
+        if session["id"] in found:
+            raise UnknownFormat(f"two session rows share the id {session['id']!r}")
+        config = _config(session)
+        parent = config.get(criteria["branch_parent_marker"])
+        if parent is not None and (not isinstance(parent, str) or not parent):
+            raise UnknownFormat(
+                f"session {session['id']!r} names a branch parent that is not a session id"
+            )
+        found[session["id"]] = {
+            "source": session["source"],
+            "delegated": criteria["delegate_marker"] in config,
+            "parent": parent,
+        }
+    for sid, session in found.items():
+        if session["parent"] is not None and session["parent"] not in found:
+            raise UnknownFormat(
+                f"session {sid!r} names {session['parent']!r} as a branch parent, "
+                "but that session is not in the store"
+            )
+    return found
+
+
+def _known_roles(db: sqlite3.Connection, criteria: dict) -> None:
+    """Stop on a role no row is expected to hold, wherever the read starts."""
+    for (role,) in db.execute("SELECT DISTINCT role FROM messages"):
+        if role != criteria["user_role"] and role not in criteria["other_roles"]:
+            raise UnknownFormat(
+                f"message role {role!r} is not in the criteria for {criteria['agent']}"
+            )
+
+
+def _chain(sessions: dict, session: str) -> list[str]:
+    """The session and the branch ancestors it was forked from, its own first."""
+    chain, seen = [session], {session}
+    while (parent := sessions[session]["parent"]) is not None:
+        if parent in seen:
+            raise UnknownFormat(f"session {session!r} is its own branch ancestor")
+        seen.add(parent)
+        chain.append(parent)
+        session = parent
+    return chain
+
+
+def _lineage(sessions: dict, session: str) -> tuple[str, int]:
+    """The session its branch line starts at, and how many branches lie between."""
+    chain = _chain(sessions, session)
+    return chain[-1], len(chain) - 1
 
 
 def _uid(row: sqlite3.Row) -> str:
@@ -90,72 +144,16 @@ def _steered(content: str, message_id: str, opening: str, closing: str) -> str:
     return content[len(head) : -len(tail)]
 
 
-@_stops_on_an_unexpected_shape
-def extract_hermes(path: Path) -> Extraction:
-    """Every message a Hermes session store states, read-only. The store states no author for a
-    message, so a user row is returned as origin pending with the source of its session as a clue,
-    and an answer given through the question control is returned with its question. The store may
-    hold several copies of one message: rows of one session that share a message uid are one
-    message, and a copy the client made for a branch session is returned once, where it was
-    first said.
-    """
-    criteria = _criteria("hermes")
+def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[dict]:
+    """The messages the rows state, one event each, before copies are grouped. A user row is
+    returned as origin pending, with the source of its session as a clue; an answer given through
+    the question control is returned with its question."""
     agent, prefix = criteria["agent"], criteria["content_json_prefix"]
     generated = set(criteria["generated_display_kinds"])
     sources = set(criteria["session_sources"])
     steer_kind = criteria["steer_display_kind"]
     controls = {control["tool"]: control for control in criteria.get("control", [])}
-    result = Extraction()
-
-    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
-    try:
-        db.row_factory = sqlite3.Row
-        _columns(db, "messages", criteria["message_columns"], agent)
-        _columns(db, "sessions", criteria["session_columns"], agent)
-        sessions: dict[str, dict] = {}
-        for session in db.execute("SELECT id, source, model_config FROM sessions"):
-            if session["id"] in sessions:
-                msg = f"two session rows share the id {session['id']!r}"
-                raise UnknownFormat(msg)
-            config = _config(session)
-            parent = config.get(criteria["branch_parent_marker"])
-            if parent is not None and (not isinstance(parent, str) or not parent):
-                msg = f"session {session['id']!r} names a branch parent that is not a session id"
-                raise UnknownFormat(msg)
-            sessions[session["id"]] = {
-                "source": session["source"],
-                "delegated": criteria["delegate_marker"] in config,
-                "parent": parent,
-            }
-        for (role,) in db.execute("SELECT DISTINCT role FROM messages"):
-            if role != criteria["user_role"] and role not in criteria["other_roles"]:
-                msg = f"message role {role!r} is not in the criteria for {agent}"
-                raise UnknownFormat(msg)
-        rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
-    finally:
-        db.close()
-
-    for sid, s in sessions.items():
-        if s["parent"] is not None and s["parent"] not in sessions:
-            msg = (
-                f"session {sid!r} names {s['parent']!r} as a branch parent, "
-                "but that session is not in the store"
-            )
-            raise UnknownFormat(msg)
-
-    def lineage(session_id: str) -> tuple[str, int]:
-        """The session its branch line starts at, and how many branches lie between."""
-        depth, seen = 0, {session_id}
-        while (parent := sessions[session_id]["parent"]) is not None:
-            depth += 1
-            if parent in seen:
-                msg = f"session {session_id!r} is its own branch ancestor"
-                raise UnknownFormat(msg)
-            seen.add(parent)
-            session_id = parent
-        return session_id, depth
-
-    events: list[dict] = []  # one message each, before copies are grouped
+    events: list[dict] = []
     for row in rows:
         session = sessions.get(row["session_id"])
         if session is None:
@@ -195,6 +193,7 @@ def extract_hermes(path: Path) -> Extraction:
                 continue
             events.append(
                 {
+                    "row": row["id"],
                     "session": row["session_id"],
                     "uid": message_id,
                     "question": None,
@@ -270,6 +269,7 @@ def extract_hermes(path: Path) -> Extraction:
                 raise UnknownFormat(msg)
             events.append(
                 {
+                    "row": row["id"],
                     "session": row["session_id"],
                     "uid": message_id,
                     "question": question,
@@ -283,27 +283,41 @@ def extract_hermes(path: Path) -> Extraction:
                     "extra": {"control": control["tool"], "question": question},
                 }
             )
+    return events
 
-    said: dict[tuple, list[dict]] = {}  # one message's copies, in the order they were said
-    depths: dict[str, int] = {}
+
+def _groups(events: list[dict], sessions: dict) -> dict[tuple, list[dict]]:
+    """The copies of each message, in the order they were said."""
+    said: dict[tuple, list[dict]] = {}
     for event in events:
-        root, depth = lineage(event["session"])
-        depths[event["session"]] = depth
+        root, _ = _lineage(sessions, event["session"])
         said.setdefault((root, event["uid"], event["question"]), []).append(event)
+    return said
 
-    for copies in said.values():
+
+def _said(
+    result: Extraction, events: list[dict], sessions: dict, criteria: dict, wanted: set | None
+) -> None:
+    """Return the one message each group of copies states, where it was first said. `wanted` limits
+    this to the groups whose returned copy is one of these rows; None returns every group."""
+    agent = criteria["agent"]
+    for copies in _groups(events, sessions).values():
         if len({copy["content"].strip() for copy in copies}) > 1:
             msg = f"rows that share the message uid {copies[0]['uid']!r} hold different texts"
             raise UnknownFormat(msg)
-        holder = min((copy["session"] for copy in copies), key=depths.__getitem__)
+        holder = min(
+            (copy["session"] for copy in copies), key=lambda sid: _lineage(sessions, sid)[1]
+        )
+        kept = [copy for copy in copies if copy["session"] == holder]
+        standing = [copy for copy in kept if copy["standing"]]
+        chosen = (standing or kept)[-1]
+        if wanted is not None and chosen["row"] not in wanted:
+            continue
         for copy in copies:
             if copy["session"] != holder:
                 _leave_out(result, "a copy in a branch session")
-        kept = [copy for copy in copies if copy["session"] == holder]
         for _ in kept[1:]:
             _leave_out(result, "another stored copy of the same message")
-        standing = [copy for copy in kept if copy["standing"]]
-        chosen = (standing or kept)[-1]
         if chosen["source"] == "control":
             text, evidence = chosen["text"], chosen["evidence"]
         else:
@@ -318,7 +332,9 @@ def extract_hermes(path: Path) -> Extraction:
                 )
                 not_text = 0
             else:
-                text, not_text = _text(chosen["content"], prefix, chosen["uid"])
+                text, not_text = _text(
+                    chosen["content"], criteria["content_json_prefix"], chosen["uid"]
+                )
             evidence = f"session source={sessions[holder]['source']}"
             if steered:
                 evidence += "; mid-turn steer"
@@ -337,4 +353,81 @@ def extract_hermes(path: Path) -> Extraction:
             evidence,
             **chosen["extra"],
         )
+
+
+@_stops_on_an_unexpected_shape
+def extract_hermes(path: Path) -> Extraction:
+    """Every message a Hermes session store states, read-only. The store states no author for a
+    message, so a user row is returned as origin pending with the source of its session as a clue,
+    and an answer given through the question control is returned with its question. The store may
+    hold several copies of one message: rows of one session that share a message uid are one
+    message, and a copy the client made for a branch session is returned once, where it was
+    first said.
+    """
+    criteria = _criteria("hermes")
+    result = Extraction()
+    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        db.row_factory = sqlite3.Row
+        _columns(db, "messages", criteria["message_columns"], criteria["agent"])
+        _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
+        sessions = _sessions(db, criteria)
+        _known_roles(db, criteria)
+        rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
+    finally:
+        db.close()
+    _said(result, _events(result, rows, sessions, criteria), sessions, criteria, None)
     return result
+
+
+@_stops_on_an_unexpected_shape
+def read_hermes(path: Path, session: str, place: dict | None = None) -> Read:
+    """Read what one session's store gained since `place`, or all of that session's rows when it
+    was never read, and return the messages whose returned copy is among them. A store may hold a
+    message twice: the copies of a message this read sees are the store's rows of that message in
+    the session and the sessions it branched from, the ones the client writes a branch's copy
+    beside. A row changed in place states the same text, so it is not read again."""
+    criteria = _criteria("hermes")
+    through = int(place["through"]) if place is not None else 0
+    result = Extraction()
+    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        db.row_factory = sqlite3.Row
+        _columns(db, "messages", criteria["message_columns"], criteria["agent"])
+        _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
+        sessions = _sessions(db, criteria)
+        _known_roles(db, criteria)
+        rows = (
+            db.execute(
+                "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id",
+                (session, through),
+            ).fetchall()
+            if session in sessions
+            else []
+        )
+        chain = _chain(sessions, session) if session in sessions else []
+        uids = sorted(
+            {
+                row["message_uid"]
+                for row in rows
+                if isinstance(row["message_uid"], str) and row["message_uid"]
+            }
+        )
+        copies = (
+            db.execute(
+                "SELECT * FROM messages WHERE session_id IN ("
+                + ", ".join("?" * len(chain))
+                + ") AND message_uid IN ("
+                + ", ".join("?" * len(uids))
+                + ") ORDER BY id",
+                (*chain, *uids),
+            ).fetchall()
+            if chain and uids
+            else []
+        )
+    finally:
+        db.close()
+    new = [row["id"] for row in rows]
+    _said(result, _events(result, copies, sessions, criteria), sessions, criteria, set(new))
+    place = {"through": max(new, default=through)}
+    return Read(result.messages, result.unreadable_lines, place, True, 0)

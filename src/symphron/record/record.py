@@ -329,11 +329,12 @@ def _scanner() -> str | None:
 
 def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[str, int]]:
     """Each text with every secret the scanner finds replaced by a mark naming its rule, and the
-    number of places replaced. One scanner run per text; a scanner that cannot run raises
-    RedactionUnavailable. With a deadline (a `time.monotonic()` value), scanning stops there and
-    the texts scanned so far are returned, so the result may be shorter than `texts`; a run cut
-    short by the deadline is the deadline reached, while a run that outlasts the scanner's own
-    limit is a scanner that did not finish."""
+    number of places replaced. The texts go to the scanner in batches of the declared size, so the
+    scanner runs once per batch and each text is replaced with the secrets its batch reports; a
+    scanner that cannot run raises RedactionUnavailable. With a deadline (a `time.monotonic()`
+    value), scanning stops there, at a batch boundary, and the texts scanned so far are returned, so
+    the result may be shorter than `texts`; a run cut short by the deadline is the deadline reached,
+    while a run that outlasts the scanner's own limit is a scanner that did not finish."""
     rules, scanner = _redaction(), _scanner()
     if scanner is None or not os.access(scanner, os.X_OK):
         raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
@@ -371,10 +372,11 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
             f"{rules['scanner']} {version.stdout.strip()!r} is older than "
             f"{rules['minimum_version']} or failed"
         )
-    out = []
-    for text in texts:
+    size, out = int(rules["batch_texts"]), []
+    for start in range(0, len(texts), size):
         if left() <= 0:
             break
+        batch = texts[start : start + size]
         timeout, by_deadline = limit()
         try:
             run = subprocess.run(
@@ -393,7 +395,7 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
                     "--exit-code",
                     "0",
                 ],
-                input=text,
+                input="\n".join(batch),
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -414,16 +416,20 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
             raise RedactionUnavailable(
                 f"{rules['scanner']} wrote a report that is not JSON"
             ) from None
-        redacted, places = text, 0
-        for secret, rule in sorted(
+        # a secret written across two texts of a batch is in no text of the batch, so replacing it
+        # in each text changes nothing there
+        secrets = sorted(
             {(f["Secret"], f["RuleID"]) for f in findings if f.get("Secret")},
             key=lambda pair: -len(pair[0]),
-        ):
-            count = redacted.count(secret)
-            if count:
-                redacted = redacted.replace(secret, rules["mark"].format(rule=rule))
-                places += count
-        out.append((redacted, places))
+        )
+        for text in batch:
+            redacted, places = text, 0
+            for secret, rule in secrets:
+                count = redacted.count(secret)
+                if count:
+                    redacted = redacted.replace(secret, rules["mark"].format(rule=rule))
+                    places += count
+            out.append((redacted, places))
     return out
 
 

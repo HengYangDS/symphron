@@ -301,7 +301,7 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
     return agents
 
 
-def plan(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
+def plan(home: Path, *, reply_form: Path | None = None) -> dict:
     """The report of what an apply would do; nothing is written."""
     if reply_form is not None:
         body = read_text(reply_form)

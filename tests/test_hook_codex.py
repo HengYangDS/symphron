@@ -8,12 +8,14 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import codex_records
 from local_zone import OFFSET, local_zone
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
+from symphron.record import Unfinished
 
 SESSION = codex_records.THREAD
 BODY = """### D-1 · decision · active
@@ -172,6 +174,34 @@ class CodexHook(unittest.TestCase):
             os.environ.update(old_env)
         printed = json.loads(stdout.getvalue())
         self.assertIn("Keep the public API unchanged.", self.context(printed))
+
+    def test_a_later_turn_reads_only_the_lines_written_since(self):
+        from symphron.record import entries
+
+        self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        lines = self.transcript.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines[0] = "x" * (len(lines[0]) - 1) + "\n"  # the same length, no longer JSON
+        self.transcript.write_text("".join(lines), encoding="utf-8")
+        with self.transcript.open("a", encoding="utf-8") as log:
+            for record in (
+                codex_records.turn("user", "t-2"),
+                *codex_records.said("And the CLI.", "e2", "t-2"),
+            ):
+                log.write(json.dumps(record) + "\n")
+        self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        status = json.loads(
+            (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "done")
+        self.assertEqual(
+            [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged.", "And the CLI."],
+        )
+
+    def test_a_stop_the_store_stopped_leaves_the_place_unmoved(self):
+        with patch("symphron.delivery.hook.store_words", side_effect=Unfinished(0, 1)):
+            self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        self.assertFalse(list((self.ledgers / "cursors" / "codex").glob("*.json")))
 
 
 if __name__ == "__main__":

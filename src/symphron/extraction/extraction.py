@@ -35,6 +35,20 @@ class Message:
 
 
 @dataclass
+class Read:
+    """What one read from a place found: the messages of the lines it read, the lines it could not
+    read, the place after them, whether it reached the end of what it reads, and bytes left.
+    Messages are told apart from each other and from an earlier read's by `message_id`, so they
+    carry no digest."""
+
+    messages: list[Message]
+    unreadable_lines: int
+    place: dict
+    reached_end: bool = True
+    remaining: int = 0
+
+
+@dataclass
 class Extraction:
     messages: list[Message] = field(default_factory=list)
     counts: Counter = field(default_factory=Counter)
@@ -70,6 +84,18 @@ def _stops_on_an_unexpected_shape(extract):
 def _criteria(name: str) -> dict:
     source = resources.files("symphron") / "criteria" / f"{name}.toml"
     return tomllib.loads(source.read_text(encoding="utf-8"))
+
+
+def _still_there(path: Path, offset: int, last_length: int, last_sha256: str, size: int) -> bool:
+    """Whether the record still holds, where a read stopped, the line it read last."""
+    if not offset:
+        return True
+    if size < offset:
+        return False
+    with open(path, "rb") as record:
+        record.seek(offset - last_length)
+        line = record.read(last_length)
+    return hashlib.sha256(line).hexdigest() == last_sha256
 
 
 def _records(path: Path, result: Extraction):
