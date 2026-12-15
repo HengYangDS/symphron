@@ -8,4 +8,4 @@
 
 - [x] 2.1 State the read from the end in `CHANGELOG.md` under `[Unreleased]`; done when the judge entry names it.
 - [x] 2.2 Answer the independent review of the whole change; done when every finding is answered in code or in `design.md`.
-- [ ] 2.3 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
+- [x] 2.3 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
