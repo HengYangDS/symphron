@@ -80,7 +80,7 @@ symphron record init --body /absolute/path/to/record.md --scope /absolute/path/t
 
 `record init` 也能登记会话：`--session ID` 和 `--conversation ID` 都可以给多次，写明这份记录为哪些会话服务；一份记录至少要有目录、会话或对话三者之一。Claude Code 桌面应用在某些中断之后，会用新的会话编号接着同一个对话，并通过 `CLAUDE_CODE_HOST_SESSION_ID` 把对话本身的编号告诉钩子；把这个编号用 `--conversation` 登记进去，对话换了会话编号也照样被服务。对话里的 Agent 用 `echo $CLAUDE_CODE_HOST_SESSION_ID` 就能打印出来。这个对话用过的会话编号也要用 `--session` 一并列上，那些会话里你说过的话才会存进账本。某个会话或对话已经由另一份生效中的记录服务时，`record init` 会拒绝。`--budget CHARS` 设投影的字数上限。
 
-`symphron record status` 报告每份记录：正文、正文现在的哈希与登记时的哈希、各项按状态的计数、最近一次账本更新和最近一次送达的时刻（按本机时间写，带 UTC 偏移），以及它还在生效还是已经到期。正文在产品之外被改过，两个哈希就不一样。`install --check` 报告同一份状态，并在每个生命周期事件上点名别的工具留下的条目，让第二个投影者看得见，而不去改动它。
+`symphron record status` 报告每份记录：正文、正文现在的哈希与登记时的哈希、各项按状态的计数、最近一次账本更新和最近一次送达的时刻（按本机时间写，带 UTC 偏移），以及它还在生效还是已经到期。正文在产品之外被改过，两个哈希就不一样。`body defects` 数出生效中却在层级要求的字段上没有值、或者 Plan 指的文件没写到这个条目的项，每条各占一行；`none` 表示这份记录没有这类缺口。`install --check` 报告同一份状态，并在每个生命周期事件上点名别的工具留下的条目，让第二个投影者看得见，而不去改动它。
 
 Hermes 的钩子在它的网关进程里运行，所以要设 `SYMPHRON_HOME`，就得在网关启动的环境里设；`--check` 会打印它自己读的是哪个目录，那不一定是网关读的目录。
 

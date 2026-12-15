@@ -36,7 +36,8 @@ For every required label, a missing field is a defect. The value `none …` coun
 reason is written, not omitted. Only the Plan is read further: its first word, when it ends in
 `.md`, is a path relative to the repository root above the body — the first ancestor holding
 `.git`, else the body's own folder — and the file must contain the item's identifier as a whole
-token. A file that cannot be read names nothing. This is the rule the hook applies today, kept
+token. A file that cannot be read or decoded names nothing, an empty value is missing, and a Plan
+whose first word does not end in `.md` names no file. This is the rule the hook applies today, kept
 identical so the two answers agree while both exist.
 
 ### The report constructs defects where it already parses
@@ -48,7 +49,9 @@ item counts.
 ### The line is always present
 
 The report states `body defects: none` when there are none. Silence would be indistinguishable from
-a report that never checked, and the whole point is that a person can trust a clean line.
+a report that never checked, and the whole point is that a person can trust a clean line. When the
+body cannot be read at all, the fault line stands where the defects line would, and no defects line
+is printed: nothing was checked, and a `none` there would state the opposite.
 
 ## Risks / Trade-offs
 

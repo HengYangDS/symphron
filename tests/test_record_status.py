@@ -124,3 +124,60 @@ class BodyDefects(Case):
         self.body.write_text("### T-1 · task · done\n\n- Words: 「Shipped.」\n", encoding="utf-8")
         self.write_config(scope=[self.inside])
         self.assertIn("body defects: none", self.status())
+
+    def test_a_plan_in_the_repository_root_is_found_from_a_body_below_it(self):
+        (self.root / ".git").mkdir()
+        (self.root / "plan.md").write_text("T-1: ship it.\n", encoding="utf-8")
+        (self.root / "notes").mkdir()
+        self.body = self.root / "notes" / "body.md"
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: plan.md\n- Plan: plan.md\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        self.assertIn("body defects: none", self.status())
+
+    def test_a_plan_file_that_is_missing_is_listed(self):
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: notes/gone.md\n"
+            "- Plan: notes/gone.md\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        out = self.status()
+        self.assertIn("body defects: 1", out)
+        self.assertIn("T-1 (task) Plan notes/gone.md does not name it", out)
+
+    def test_a_plan_file_that_cannot_be_decoded_is_listed_not_crashed(self):
+        (self.root / "notes").mkdir()
+        (self.root / "notes" / "plan.md").write_bytes(b"T-1 \xff\xfe")
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: notes/plan.md\n"
+            "- Plan: notes/plan.md\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        out = self.status()
+        self.assertIn("body defects: 1", out)
+        self.assertIn("T-1 (task) Plan notes/plan.md does not name it", out)
+
+    def test_an_empty_field_is_missing(self):
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: \n- Plan: none — none yet\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        out = self.status()
+        self.assertIn("body defects: 1", out)
+        self.assertIn("T-1 (task) lacks Carrier", out)
+
+    def test_a_plan_that_names_no_file_is_listed(self):
+        self.body.write_text(
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: the suite\n"
+            "- Plan: the suite is the plan\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        out = self.status()
+        self.assertIn("body defects: 1", out)
+        self.assertIn("T-1 (task) Plan the suite is the plan names no .md file", out)

@@ -4,8 +4,8 @@
 
 `symphron record status` SHALL list every item whose state is projected and that lacks a field its
 level requires, and the fields each level requires SHALL be declared in the record's body
-conventions. A field whose value begins with `none` SHALL count as present. An item whose state is
-not projected SHALL NOT be checked. When no defect is found the report SHALL say so in a line of its
+conventions. A field whose value begins with `none` SHALL count as present. An empty value SHALL count as
+missing. An item whose state is not projected SHALL NOT be checked. When no defect is found the report SHALL say so in a line of its
 own.
 
 #### Scenario: An item in force that lacks a required field
@@ -34,7 +34,8 @@ own.
 When a projected item's Plan's first word ends in `.md`, `record status` SHALL read that path
 relative to the repository root above the body — the first ancestor holding `.git`, else the body's
 own folder — and SHALL list the item when the file cannot be read or does not state the item's
-identifier as a whole token.
+identifier as a whole token. A Plan whose first word does not end in `.md` names no file and SHALL
+be listed.
 
 #### Scenario: A Plan that does not name the item
 

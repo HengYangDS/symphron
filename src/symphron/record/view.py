@@ -148,8 +148,9 @@ def parse_body(text: str) -> list[Item]:
 
 def body_defects(items: list[Item], body: Path) -> list[str]:
     """The items in force that cannot be acted on: one line per item that lacks a field its level
-    requires, or whose Plan does not name it. A field whose value starts with `none` counts as
-    present, and a Plan's file that cannot be read names nothing."""
+    requires, or whose Plan names no file or does not name it. An empty value is missing; one that
+    starts with `none` counts as present. A Plan's first word that does not end in `.md` names no
+    file, and a file that cannot be read or decoded names nothing."""
     rules = conventions()["body"]
     required = rules.get("required", {})
     plan = rules.get("plan_label")
@@ -164,18 +165,19 @@ def body_defects(items: list[Item], body: Path) -> list[str]:
             continue
         for label in required.get(item.level, ()):
             value = item.fields.get(label)
-            if value is None:
+            if value is None or not value.strip():
                 found.append(f"{item.id} ({item.level}) lacks {label}")
             elif label != plan or value.strip().lower().startswith("none"):
                 continue
             else:
                 first = value.split()[0] if value.split() else value[:30]
-                text = ""
-                if first.endswith(".md"):
-                    try:
-                        text = (root / first).read_text(encoding="utf-8")
-                    except OSError:
-                        text = ""
+                if not first.endswith(".md"):
+                    found.append(f"{item.id} ({item.level}) Plan {value[:30]} names no .md file")
+                    continue
+                try:
+                    text = (root / first).read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    text = ""
                 if not re.search(r"\b" + re.escape(item.id) + r"(?![0-9a-z])", text):
                     found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
     return found
