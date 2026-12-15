@@ -308,6 +308,55 @@ class Proposes(JudgeCase):
         self.run_hook("Stop")
         self.assertEqual(len(self.proposals()), 1)
 
+    def test_a_form_reply_uses_the_last_group_not_the_last_item(self):
+        # store_words splits a form answer into one Message per sub-question, all sharing the same
+        # message_id and timestamp. The sidecar should receive the last sub-question's Message;
+        # the proposal entry must name that sub-question, not an earlier one.
+        ask = questions.tool(
+            "AskUserQuestion",
+            {
+                "questions": [
+                    {"question": "First question?"},
+                    {"question": "Second question?"},
+                ]
+            },
+            tool_id="toolu_form",
+        )
+        self.write_transcript(
+            [
+                user("Keep the public API unchanged.", "u-1"),
+                questions.assistant("a-2", ask),
+                {
+                    "type": "user",
+                    "uuid": "r-2",
+                    "sessionId": SESSION,
+                    "timestamp": "2031-01-02T03:04:06.000Z",
+                    "message": {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "toolu_form",
+                                "content": "shown",
+                            }
+                        ],
+                    },
+                    "toolUseResult": {
+                        "answers": {
+                            "First question?": "Answer one",
+                            "Second question?": "Answer two",
+                        }
+                    },
+                },
+            ]
+        )
+        self.run_hook("Stop")
+        sent = self.last_input()
+        # The last group by (message_id, timestamp, source) is taken; both sub-questions share
+        # the same group, so the last item in that group carries "Second question?".
+        self.assertEqual(sent["message"]["question"], "Second question?")
+        self.assertEqual(sent["message"]["text"], "Answer two")
+
     def test_the_previous_message_of_a_missing_transcript_is_none(self):
         from symphron.extraction import claude_code_previous_message
 

@@ -219,7 +219,13 @@ def propose(
     abstention entry with its reason."""
     if not messages:
         return
-    message = messages[-1]
+    # For a form answer, store_words produces one Message per sub-question (all with the same
+    # message_id and timestamp). Take the last group by (message_id, timestamp, source) so the
+    # entry sent to the sidecar is the latest message, and within that group take the last item
+    # (consistent with the sub-question ordering in the form reply).
+    last_key = (messages[-1].message_id, messages[-1].timestamp, messages[-1].source)
+    group = [m for m in messages if (m.message_id, m.timestamp, m.source) == last_key]
+    message = group[-1]
     try:
         settings = judge_settings(home)
     except JudgeFault as fault:
