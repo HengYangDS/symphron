@@ -205,6 +205,57 @@ def _checked(reply: dict, payload: dict) -> dict:
     return reply | {"target": {"entry": restated["entry"], "version": restated["version"]}}
 
 
+def judge_message(
+    home: Path,
+    record: dict,
+    session: str,
+    message: Message,
+    transcript: Path,
+    *,
+    deadline: float | None = None,
+    limit: float | None = None,
+) -> dict | None:
+    """The judge's answer for one message, or None when no judge is configured. The sidecar may
+    take `limit` seconds, or, without one, the configured time cut to what is left before
+    `deadline`. Every failure is an abstention naming its reason."""
+    try:
+        settings = judge_settings(home)
+    except JudgeFault as fault:
+        return abstain(f"judge configuration: {fault}")
+    if settings is None:
+        return None
+    try:
+        payload = _payload(record, session, message, transcript)
+    except Exception as error:  # never let building the input block the caller
+        return abstain(f"input cannot be built ({type(error).__name__}: {error})")
+    if limit is None:
+        configured = (
+            settings["timeout_seconds"]
+            if settings["timeout_seconds"] is not None
+            else conventions()["judge"]["timeout_seconds"]
+        )
+        limit = min(configured, deadline - time.monotonic())
+    if limit <= 0:
+        return abstain("deadline reached before the judge ran; no proposal")
+    return _checked(_run(settings, payload, limit), payload)
+
+
+def answer_entry(kind: str, record: dict, message: Message, now: str, answer: dict) -> dict:
+    """A proposals ledger entry: the hook's `proposal`, or a review's `rejudge`."""
+    return {
+        "kind": kind,
+        "record": record["name"],
+        "agent": message.agent,
+        "session": message.session,
+        "message_id": message.message_id,
+        "time": message.timestamp,
+        **({"question": message.question} if message.question else {}),
+        "sha256": message.sha256,
+        "at": now,
+        "answer": answer,
+    }
+
+
 def propose(
     home: Path,
     record: dict,
@@ -226,44 +277,15 @@ def propose(
     last_key = (messages[-1].message_id, messages[-1].timestamp, messages[-1].source)
     group = [m for m in messages if (m.message_id, m.timestamp, m.source) == last_key]
     message = group[-1]
+    answer = judge_message(home, record, session, message, transcript, deadline=deadline)
+    if answer is None:
+        return
     try:
-        settings = judge_settings(home)
-    except JudgeFault as fault:
-        answer = abstain(f"judge configuration: {fault}")
-    else:
-        if settings is None:
-            return
-        try:
-            payload = _payload(record, session, message, transcript)
-        except Exception as error:  # never let building the input block the turn
-            answer = abstain(f"input cannot be built ({type(error).__name__}: {error})")
-        else:
-            rules = conventions()
-            configured = (
-                settings["timeout_seconds"]
-                if settings["timeout_seconds"] is not None
-                else rules["judge"]["timeout_seconds"]
-            )
-            left = deadline - time.monotonic()
-            answer = (
-                abstain("deadline reached before the judge ran; no proposal")
-                if left <= 0
-                else _checked(_run(settings, payload, min(configured, left)), payload)
-            )
-    entry = {
-        "kind": "proposal",
-        "record": record["name"],
-        "agent": message.agent,
-        "session": message.session,
-        "message_id": message.message_id,
-        "time": message.timestamp,
-        **({"question": message.question} if message.question else {}),
-        "sha256": message.sha256,
-        "at": now,
-        "answer": answer,
-    }
-    try:
-        append(record["ledgers"] / "proposals.jsonl", [entry], key=proposal_key)
+        append(
+            record["ledgers"] / "proposals.jsonl",
+            [answer_entry("proposal", record, message, now, answer)],
+            key=proposal_key,
+        )
     except Exception:
         # an unwritable or busy ledger, or a key already stored with another answer; the hook's
         # contract is that it never blocks the turn, and nothing else can be done in it
