@@ -323,8 +323,11 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
 
         try:
             waiting = review_module.waiting_line(len(review_module.accepted_waiting(record)))
-        except Exception:
-            waiting = ""  # a body that cannot be parsed is reported by the projection itself
+        except Exception as error:  # shown, as this module's other failures are
+            waiting = (
+                f"Accepted cards cannot be checked ({type(error).__name__}: {error}); "
+                "the reviews ledger may need repair."
+            )
         status = _status_line(record, session) + (f"\n{waiting}" if waiting else "")
         context = f"{status}\n{projection.text}"
     except Exception as error:  # shown to the agent in place of the projection

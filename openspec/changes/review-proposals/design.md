@@ -33,12 +33,16 @@ terminal, one card at a time.
 - **Line input.** Each answer is one line read from standard input: empty accepts; a digit
   changes the level to the n-th of `[body] levels` and accepts; `e` asks for the new reading on a
   second line (an empty line keeps the old one) and accepts; a digit followed by `e` does both; `r`
-  rejects; `s` leaves the card for later; `q` or the end of input stops. A line works the same in
+  rejects; `s` leaves the card for later; `q`, the end of input, Ctrl-C or a closed terminal stops
+  it. A line works the same in
   a terminal and from a pipe, so the tests drive the real command. Raw single-key input would need
   `termios` and a separate path for tests; the gain is one Enter per card.
 - **One verdict per message.** `reviews.jsonl` is keyed like the proposals ledger, by agent,
   session, message, time and question. A reviewed message is not shown again; a second, different
-  verdict for it is refused by the ledger, so a verdict is final once stored.
+  verdict for it is refused by the ledger, so a verdict is final once stored. The identity keeps the
+  question as stored: a control that is not a form keeps its question in the words ledger, while
+  the words ledger's own key nulls it, so a lookup by that key would miss every button answer.
+  A verdict refused because another terminal stored one meanwhile is reported and left as stored.
 - **What a card is.** For each message the latest answer counts, a `rejudge` entry over the hook's
   `proposal`. A card is an answer whose kind is one of `[body] levels`. Abstentions that remain
   after judging again are counted as waiting, not shown.
@@ -53,10 +57,12 @@ terminal, one card at a time.
   stored to a tenth of a second. A skipped card stores nothing.
 - **Written into the body.** An accepted message counts as written when an item of the body, in
   any state, quotes it: one of the item's `Words` quotes is found verbatim in the message, the rule
-  the projection uses to verify quotes.
+  the projection uses to verify quotes, and in no other accepted message, since a quote two
+  accepted messages share names neither.
 - **The projection's line.** When accepted cards wait, the hook adds one line after the status
   line: how many, and that `symphron proposals --accepted` lists them. The projection's budget
-  rules are not touched; the line is outside them, like the status line.
+  rules are not touched; the line is outside them, like the status line. A reviews ledger that
+  cannot be read is named in that line instead of hiding it, as this module's other failures are.
 - **Standard library only.** A survey of the installed tools, the Skills library and its market
   found nothing to adopt; terminal prompt libraries on PyPI (`questionary`, `prompt_toolkit`)
   are excluded by the repository's no-dependency rule, and `input()` covers the line protocol.

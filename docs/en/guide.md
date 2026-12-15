@@ -154,7 +154,8 @@ when the agent's projection goes out, one line after the status says how many ac
 body does not yet quote and names the command below.
 
 `symphron proposals --accepted [--record NAME]` lists those accepted cards with the level and
-reading to write; a message counts as written once an item's `Words` quote appears in it verbatim.
+reading to write; a message counts as written once an item's `Words` quote appears in it verbatim,
+and in no other accepted message.
 `symphron proposals --stats [--record NAME]` prints the review measures: accepted and rejected
 cards, the share of accepted cards whose level and whose reading you changed, the median and mean
 seconds per card, and the cards and abstentions still waiting.
