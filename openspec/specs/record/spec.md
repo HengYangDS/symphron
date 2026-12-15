@@ -149,7 +149,7 @@ The question log SHALL record each restatement and each question an agent showed
 
 ### Requirement: Words are redacted before they are stored
 
-The words store SHALL replace every secret a scanner finds in a text with a mark naming the rule before it writes the text, and SHALL write nothing when the scan cannot run.
+The words store SHALL replace every secret a scanner finds in a text with a mark naming the rule before it writes the text, and SHALL write nothing when the scan cannot run. It SHALL send the texts of one store to the scanner in batches of a declared size, so that the number of scanner runs grows with the batches and not with the texts, and each text SHALL be replaced with the secrets its batch reports.
 
 #### Scenario: A text with a secret
 
@@ -165,6 +165,16 @@ The words store SHALL replace every secret a scanner finds in a text with a mark
 
 - **WHEN** the scanner is missing or exits with an error
 - **THEN** the store stops with an error and writes no line
+
+#### Scenario: A batch of texts
+
+- **WHEN** several texts are stored at once
+- **THEN** the scanner runs once per batch of the declared size, and each text keeps its own replacement and its own count
+
+#### Scenario: A batch the deadline stops
+
+- **WHEN** the deadline passes between two batches
+- **THEN** the texts of the finished batches are returned and the batches after it are not scanned
 
 ### Requirement: Readings are kept by version and never rewritten
 
