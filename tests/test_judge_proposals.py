@@ -14,7 +14,6 @@ from unittest import mock
 
 import test_extract_claude_code as claude_code
 import test_questions as questions
-from local_zone import OFFSET, SEASONAL, ZONE, local_zone
 
 from symphron.cli import main
 from symphron.delivery import handle
