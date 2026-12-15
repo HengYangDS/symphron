@@ -1,4 +1,5 @@
 [protected_refs]
+branches = ["main", "dev"]
 tags = ["v*"]
 
 [[publication.peers]]
@@ -14,3 +15,6 @@ provider = "github"
 role = "public_distribution"
 git_remote = "github"
 capabilities = ["repository", "publication"]
+
+[release]
+mirror = "accepted_ff"
