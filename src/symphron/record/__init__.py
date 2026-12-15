@@ -17,6 +17,7 @@ from .record import (
 from .registry import RecordFault, declare, extend, states
 from .state import (
     Reading,
+    answer_text,
     State,
     StateFault,
     collapse,
@@ -42,6 +43,7 @@ __all__ = [
     "State",
     "StateFault",
     "Unfinished",
+    "answer_text",
     "append",
     "collapse",
     "compute",

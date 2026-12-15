@@ -66,9 +66,10 @@ def collapse(text: str) -> str:
     return re.sub(r"\s+", " ", _WRAP_BETWEEN_CJK.sub("", text)).strip()
 
 
-def _answer(text: str) -> str:
+def answer_text(text: str) -> str:
     """An answer as it is matched against the lists: collapsed, without trailing sentence
-    punctuation."""
+    punctuation. The delivery hook's judge matches agreement through this too, so one rule
+    decides what counts as an answer in both places."""
     return _SENTENCE_END.sub("", collapse(text))
 
 
@@ -172,7 +173,7 @@ def compute(
     agreement = rules["agreement"]
     marker, approval_marker = re.compile(rules["marker"]), re.compile(rules["approval_marker"])
     confirm, reject, no_change, approve = (
-        {_answer(text) for text in agreement[name]}
+        {answer_text(text) for text in agreement[name]}
         for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
     )
     form_pairs, form_agents = form_controls()
@@ -337,7 +338,7 @@ def compute(
                 and key in states
                 and states[key].approval
                 and written[key] < question["_at"]
-                and _answer(answer["text"]) in approve
+                and answer_text(answer["text"]) in approve
             ):
                 states[key].approval = "granted"
                 states[key].approval_evidence = {
@@ -350,7 +351,7 @@ def compute(
             # A question about two versions asks about neither alone.
             report((key for key in versions if key in states), answer)
             continue
-        key, text = bound(question), _answer(answer["text"])
+        key, text = bound(question), answer_text(answer["text"])
         if key is None or text in no_change:
             continue
         candidates[key].append(
@@ -374,7 +375,7 @@ def compute(
         if (
             answer["source"] != "own"
             or "control" in answer
-            or _answer(answer["text"]) not in confirm
+            or answer_text(answer["text"]) not in confirm
         ):
             continue
         place, at = (answer["agent"], answer["session"]), answer["_at"]
