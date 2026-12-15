@@ -32,6 +32,10 @@ allowance_seconds = 5
 [judge]
 timeout_seconds = 8
 context_limit = 4000
+# An abstention whose reason starts with one of these is judged again when the person reviews the
+# proposals, with `review_timeout_seconds` as the sidecar's time limit.
+retry_reasons = ["deadline reached", "model not loaded"]
+review_timeout_seconds = 120
 
 # The agreement state (record format 3.1). An answer is matched on its whole text, trimmed, with whitespace
 # runs collapsed and trailing sentence punctuation dropped, so "同意。" matches and "同意，但……" does not.

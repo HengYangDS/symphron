@@ -97,10 +97,30 @@ def last_restated(ledgers: Path, session: str, message: Message) -> dict | None:
     }
 
 
-def _payload(record: dict, session: str, message: Message, transcript: Path) -> dict:
+def rejudge_key(entry: dict) -> tuple:
+    """A review's second attempt at a message, named by the time it was made, so that the hook's
+    entry stays and each attempt is a line of its own; any other entry keeps the hook's key."""
+    if entry.get("kind") != "rejudge":
+        return proposal_key(entry)
+    return (
+        "rejudge",
+        entry["agent"],
+        entry["session"],
+        entry["message_id"],
+        entry["time"],
+        entry.get("question"),
+        entry["at"],
+    )
+
+
+def _payload(record: dict, session: str, message: Message, transcript: Path | None) -> dict:
     rules = conventions()
-    previous = claude_code_previous_message(
-        transcript, message.message_id, rules["judge"]["context_limit"]
+    previous = (
+        claude_code_previous_message(
+            transcript, message.message_id, rules["judge"]["context_limit"]
+        )
+        if transcript is not None
+        else None
     )
     context = {}
     if previous:
@@ -210,7 +230,7 @@ def judge_message(
     record: dict,
     session: str,
     message: Message,
-    transcript: Path,
+    transcript: Path | None,
     *,
     deadline: float | None = None,
     limit: float | None = None,

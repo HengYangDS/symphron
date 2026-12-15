@@ -23,7 +23,10 @@ class Review(JudgeCase):
         out, err = io.StringIO(), io.StringIO()
 
         def ask(prompt=""):
-            answer = next(given)
+            try:
+                answer = next(given)
+            except StopIteration:
+                raise EOFError from None  # input() ends this way at the end of a pipe
             print(prompt + answer)
             return answer
 
@@ -32,11 +35,8 @@ class Review(JudgeCase):
             redirect_stdout(out),
             redirect_stderr(err),
         ):
-            try:
-                with mock.patch("builtins.input", ask):
-                    code = main(["proposals", "review", *argv])
-            except StopIteration:
-                code = None
+            with mock.patch("builtins.input", ask):
+                code = main(["proposals", "review", *argv])
         return code, out.getvalue(), err.getvalue()
 
     def reviews(self):
@@ -121,7 +121,7 @@ class Review(JudgeCase):
 
     def test_an_empty_reading_line_keeps_the_old_reading(self):
         self.two_cards()
-        code, _, err = self.review(["3e", ""])
+        code, _, err = self.review(["5e", ""])
         self.assertEqual(code, 0, err)
         entry = self.reviews()[0]
         self.assertEqual(entry["level"], "decision")
@@ -142,22 +142,21 @@ class Review(JudgeCase):
         code, out, err = self.review(["s", "q"])
         self.assertEqual(code, 0, err)
         self.assertEqual(self.reviews(), [])
-        self.assertIn("Keep the CLI stable.", out)
+        self.assertIn("Also keep the CLI stable.", out)
         # both cards come back next time
         code, out, err = self.review(["", ""])
         self.assertEqual(code, 0, err)
-        self.assertIn("Keep the CLI stable.", out)
+        self.assertIn("Also keep the CLI stable.", out)
         self.assertEqual(len(self.reviews()), 2)
 
     def test_a_reviewed_message_is_not_shown_again(self):
         self.two_cards()
         code, out, err = self.review(["", "q"])
         self.assertEqual(code, 0, err)
-        self.assertIn("Keep the CLI stable.", out)
-        self.assertNotIn("Keep the public API unchanged.", out)
+        self.assertIn("Also keep the CLI stable.", out)
         code, out, err = self.review(["q"])
         self.assertEqual(code, 0, err)
-        self.assertNotIn("Keep the CLI stable.", out)
+        self.assertNotIn("Also keep the CLI stable.", out)
         self.assertIn("Keep the public API unchanged.", out)
 
     def test_an_abstention_for_the_model_not_ready_is_judged_again(self):

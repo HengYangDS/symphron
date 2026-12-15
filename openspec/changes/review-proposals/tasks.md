@@ -4,8 +4,8 @@
 
 ## 2. Judging again and the review command
 
-- [ ] 2.1 Write failing tests that `symphron proposals review` judges again an abstention whose reason is on `[judge] retry_reasons` (and not one whose reason is not), stores it as a `rejudge` entry, shows the cards one at a time, and stores `accepted`, changed-level, changed-reading and `rejected` verdicts with their seconds, stores nothing for `s` and `q`, and does not show a reviewed message again; done when they fail on the current code for the stated reason.
-- [ ] 2.2 Add `retry_reasons` and `review_timeout_seconds` to `[judge]` in `conventions.toml` and implement the review in `delivery/review.py` with its CLI entry; done when 2.1 passes.
+- [x] 2.1 Write failing tests that `symphron proposals review` judges again an abstention whose reason is on `[judge] retry_reasons` (and not one whose reason is not), stores it as a `rejudge` entry, shows the cards one at a time, and stores `accepted`, changed-level, changed-reading and `rejected` verdicts with their seconds, stores nothing for `s` and `q`, and does not show a reviewed message again; done when they fail on the current code for the stated reason.
+- [x] 2.2 Add `retry_reasons` and `review_timeout_seconds` to `[judge]` in `conventions.toml` and implement the review in `delivery/review.py` with its CLI entry; done when 2.1 passes.
 
 ## 3. Measures and accepted cards
 
