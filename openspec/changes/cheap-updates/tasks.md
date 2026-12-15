@@ -23,6 +23,6 @@
 ## 5. Gates and release notes
 
 - [x] 5.1 Update the specs of `record`, `extraction` and `delivery` as the deltas state, and pass `openspec validate --all --strict`.
-- [ ] 5.2 Pass the repository's format, static and behavior gates.
+- [x] 5.2 Pass the repository's format, static and behavior gates.
 - [x] 5.3 Add the `CHANGELOG.md` entries under `Unreleased`.
-- [ ] 5.4 Run the full proof on the final commit and land the change.
+- [x] 5.4 Run the full proof on the final commit and land the change.
