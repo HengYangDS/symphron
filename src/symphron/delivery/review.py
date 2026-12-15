@@ -14,7 +14,7 @@ from pathlib import Path
 from symphron import reading
 
 from ..extraction import Message, conventions
-from ..record import append, entries, word_key
+from ..record import BodyFault, append, collapse, entries, parse_body, word_key
 from ..record.registry import STAMP
 from .judge import answer_entry, judge_message, rejudge_key
 
@@ -298,3 +298,110 @@ def review(home: Path, declared: list[dict], *, now: str | None = None) -> int:
     if waiting:
         print(f"waiting: {waiting} abstention(s) not shown")
     return 0
+
+
+def accepted_cards(record: dict) -> list[dict]:
+    """Each accepted card of one record, in the order the verdicts were stored, with the message
+    text, the level and reading the person kept and what the judge proposed."""
+    ledgers = record["ledgers"]
+    words = words_by_identity(ledgers / "words.jsonl")
+    return [
+        {
+            "text": words.get(identity, {}).get("text", ""),
+            "level": verdict.get("level"),
+            "reading": verdict.get("reading"),
+            "proposed": verdict.get("proposed") or {},
+        }
+        for identity, verdict in reviewed(ledgers / "reviews.jsonl").items()
+        if verdict.get("verdict") == "accepted"
+    ]
+
+
+def body_quotes(record: dict) -> list[str]:
+    """The quotes of every item of the record's body, collapsed as quotes are compared; a body
+    that cannot be read is a BodyFault."""
+    text = record["body"].read_bytes().decode("utf-8")
+    return [
+        collapse(quote) for item in parse_body(text) for quote in item.quotes if collapse(quote)
+    ]
+
+
+def accepted_waiting(record: dict) -> list[dict]:
+    """The accepted cards whose message no item of the body quotes, with the level and reading to
+    write."""
+    quotes = body_quotes(record)
+    waiting = []
+    for card in accepted_cards(record):
+        said = collapse(card["text"])
+        if not any(quote in said for quote in quotes):
+            waiting.append(card)
+    return waiting
+
+
+def waiting_line(count: int) -> str:
+    """The projection's one line naming the accepted cards the body does not yet hold."""
+    if count <= 0:
+        return ""
+    noun = "card" if count == 1 else "cards"
+    return (
+        f"{count} accepted {noun} not yet in the body; "
+        "`symphron proposals --accepted` lists them to write."
+    )
+
+
+def _percent(part: int, whole: int) -> str:
+    return f"{round(100 * part / whole)}%" if whole else "0%"
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def measures(declared: list[dict]) -> list[str]:
+    """The review measures over the declared records, as printed lines."""
+    if not any((record["ledgers"] / "reviews.jsonl").exists() for record in declared):
+        return ["no review has been stored yet"]
+    levels = set(conventions()["body"]["levels"])
+    accepted = rejected = level_changed = reading_changed = 0
+    seconds: list[float] = []
+    waiting_cards = waiting_abstentions = 0
+    for record in declared:
+        ledgers = record["ledgers"]
+        verdicts = reviewed(ledgers / "reviews.jsonl")
+        for verdict in verdicts.values():
+            if verdict.get("verdict") == "accepted":
+                accepted += 1
+                level_changed += 1 if verdict.get("level_changed") else 0
+                reading_changed += 1 if verdict.get("reading_changed") else 0
+            elif verdict.get("verdict") == "rejected":
+                rejected += 1
+            if isinstance(verdict.get("seconds"), int | float):
+                seconds.append(float(verdict["seconds"]))
+        for identity, entry in latest_answers(ledgers / "proposals.jsonl").items():
+            if identity in verdicts:
+                continue
+            kind = (entry.get("answer") or {}).get("kind")
+            if kind == "ambiguous":
+                waiting_abstentions += 1
+            elif kind in levels:
+                waiting_cards += 1
+    lines = [
+        f"accepted: {accepted}",
+        f"rejected: {rejected}",
+        f"level changed: {level_changed} of {accepted} ({_percent(level_changed, accepted)})",
+        f"reading changed: {reading_changed} of {accepted} ({_percent(reading_changed, accepted)})",
+    ]
+    if seconds:
+        mean = sum(seconds) / len(seconds)
+        lines.append(
+            f"seconds per card: median {_median(seconds):.1f}, mean {mean:.1f} ({len(seconds)})"
+        )
+    else:
+        lines.append("seconds per card: none stored")
+    cards_noun = "card" if waiting_cards == 1 else "cards"
+    lines.append(f"waiting: {waiting_cards} {cards_noun}, {waiting_abstentions} abstentions")
+    return lines
