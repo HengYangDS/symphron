@@ -5,14 +5,13 @@ applied: the words, question and reading ledgers and the body stay as they were.
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
 
 from ..extraction import Message, claude_code_previous_message, conventions
-from ..record import JudgeFault, LedgerBusy, append, collapse, entries
+from ..record import JudgeFault, LedgerBusy, answer_text, append, entries
 from ..record.config import judge as judge_settings
 
 KINDS = {
@@ -27,13 +26,6 @@ KINDS = {
 }
 AGREEMENT = ("confirm", "reject", "no_change")
 _KINDS = KINDS | set(AGREEMENT)
-_TRAILING = re.compile(r"[\s。.！!？?，,；;：:]+$")
-
-
-def _answer(text: str) -> str:
-    """A message as it is matched against the agree lists: whitespace collapsed and trailing
-    sentence punctuation dropped, the same rule the agreement state uses."""
-    return _TRAILING.sub("", collapse(text or ""))
 
 
 def proposal_key(entry: dict) -> tuple:
@@ -156,7 +148,7 @@ def _answer_from(raw) -> dict:
     kind = raw.get("kind")
     if kind not in _KINDS:
         return abstain(f"unknown kind {kind!r}")
-    answer = {
+    reply = {
         key: raw.get(key)
         for key in (
             "kind",
@@ -169,10 +161,10 @@ def _answer_from(raw) -> dict:
         )
     }
     if isinstance(raw.get("answers"), list):
-        answer["answers"] = raw["answers"]
-    if answer["kind"] == "ambiguous" and not answer["abstain_reason"]:
-        answer["abstain_reason"] = "the sidecar could not tell"
-    return answer
+        reply["answers"] = raw["answers"]
+    if reply["kind"] == "ambiguous" and not reply["abstain_reason"]:
+        reply["abstain_reason"] = "the sidecar could not tell"
+    return reply
 
 
 def _run(settings: dict, payload: dict, limit: float) -> dict:
@@ -195,23 +187,23 @@ def _run(settings: dict, payload: dict, limit: float) -> dict:
     return _answer_from(raw)
 
 
-def _checked(answer: dict, payload: dict) -> dict:
+def _checked(reply: dict, payload: dict) -> dict:
     """Keep an agreement answer only when the record's own agree list holds the whole message and
     a restatement is stored; a correction has no target because no items were sent."""
-    kind = answer.get("kind")
+    kind = reply.get("kind")
     if kind == "correction":
         return abstain("correction needs a record item and no items were sent")
     if kind not in AGREEMENT:
-        return answer
+        return reply
     restated = payload["record"].get("last_restated")
     if not restated:
         return abstain("agreement answer without a restatement recorded in this session")
     listed = payload["conventions"]["agreement"][kind]
-    if _answer(payload["message"]["text"]) not in {_answer(word) for word in listed}:
+    if answer_text(payload["message"]["text"]) not in {answer_text(w) for w in listed}:
         return abstain(f"{kind} answer is not on the record's agree list")
-    if answer.get("target") is None:
-        return answer | {"target": {"entry": restated["entry"], "version": restated["version"]}}
-    return answer
+    if reply.get("target") is None:
+        return reply | {"target": {"entry": restated["entry"], "version": restated["version"]}}
+    return reply
 
 
 def propose(
