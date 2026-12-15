@@ -14,7 +14,7 @@ from pathlib import Path
 from symphron import reading
 
 from ..extraction import Message, conventions
-from ..record import BodyFault, append, collapse, entries, parse_body, word_key
+from ..record import BodyFault, RewrittenWords, append, collapse, entries, parse_body
 from ..record.registry import STAMP
 from .judge import answer_entry, judge_message, rejudge_key
 
@@ -60,11 +60,21 @@ def reviewed(path: Path) -> dict[tuple, dict]:
 
 
 def words_by_identity(path: Path) -> dict[tuple, dict]:
-    """The stored words entries, by message identity."""
+    """The stored words entries, by message identity as the proposals and reviews name it: the
+    question kept as stored, since a control that is not a form stores it without the nulling
+    the words ledger applies to its own keys."""
     found: dict[tuple, dict] = {}
     if path.exists():
         for word in entries(path):
-            found[word_key(word)[1:]] = word
+            found[
+                (
+                    word.get("agent"),
+                    word.get("session"),
+                    word.get("message_id"),
+                    word.get("timestamp"),
+                    word.get("question"),
+                )
+            ] = word
     return found
 
 
@@ -171,9 +181,11 @@ def _parse(answer: str, levels: list[str]) -> tuple[str, tuple[str | None, bool]
 
 
 def _read(prompt: str) -> str | None:
+    """One line from the person; None when the input ends, the terminal is closed or the person
+    interrupts with Ctrl-C, all of which end the review as quitting does."""
     try:
         return input(prompt)
-    except EOFError:
+    except EOFError, KeyboardInterrupt, RuntimeError:
         print()
         return None
 
@@ -242,7 +254,11 @@ def _ask(card: dict, levels: list[str]) -> str:
         "reading_changed": not rejected and reading_text != proposed,
         "seconds": seconds,
     }
-    append(card["path"], [entry], key=review_key)
+    try:
+        append(card["path"], [entry], key=review_key)
+    except RewrittenWords:
+        print("  this message has a different verdict stored; left as stored")
+        return "refused"
     print(f"  rejected ({seconds} s)" if rejected else f"  accepted: {level} ({seconds} s)")
     return action
 
@@ -290,6 +306,8 @@ def review(home: Path, declared: list[dict], *, now: str | None = None) -> int:
             if action == "skip":
                 left += 1
                 continue
+            if action == "refused":
+                continue
             stored += 1
     if stored or left:
         print(f"{stored} verdict(s) stored; {left} card(s) left for the next review.")
@@ -320,7 +338,10 @@ def accepted_cards(record: dict) -> list[dict]:
 def body_quotes(record: dict) -> list[str]:
     """The quotes of every item of the record's body, collapsed as quotes are compared; a body
     that cannot be read is a BodyFault."""
-    text = record["body"].read_bytes().decode("utf-8")
+    try:
+        text = record["body"].read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise BodyFault(f"{record['body']} cannot be read ({error})") from None
     return [
         collapse(quote) for item in parse_body(text) for quote in item.quotes if collapse(quote)
     ]
@@ -328,12 +349,19 @@ def body_quotes(record: dict) -> list[str]:
 
 def accepted_waiting(record: dict) -> list[dict]:
     """The accepted cards whose message no item of the body quotes, with the level and reading to
-    write."""
+    write. A quote counts for a card only when that card's message is the one accepted message
+    the quote occurs in, since a quote two accepted messages share names neither."""
     quotes = body_quotes(record)
+    cards = accepted_cards(record)
+    said = [collapse(card["text"]) for card in cards]
     waiting = []
-    for card in accepted_cards(record):
-        said = collapse(card["text"])
-        if not any(quote in said for quote in quotes):
+    for index, card in enumerate(cards):
+        written = any(
+            quote in said[index]
+            and all(quote not in text for rank, text in enumerate(said) if rank != index)
+            for quote in quotes
+        )
+        if not written:
             waiting.append(card)
     return waiting
 
@@ -362,9 +390,8 @@ def _median(values: list[float]) -> float:
 
 
 def measures(declared: list[dict]) -> list[str]:
-    """The review measures over the declared records, as printed lines."""
-    if not any((record["ledgers"] / "reviews.jsonl").exists() for record in declared):
-        return ["no review has been stored yet"]
+    """The review measures over the declared records, as printed lines; the cards and abstentions
+    still waiting are counted too, so the first review still has its numbers."""
     levels = set(conventions()["body"]["levels"])
     accepted = rejected = level_changed = reading_changed = 0
     seconds: list[float] = []

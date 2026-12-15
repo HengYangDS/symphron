@@ -1,8 +1,8 @@
 """Reviewing the judge's proposals in the terminal, on invented records only: the review command
 end to end through `main`, with the stub sidecar from `test_judge_proposals`."""
 
+import hashlib
 import io
-import json
 import os
 import sys
 import unittest
@@ -12,7 +12,10 @@ from unittest import mock
 from test_judge_proposals import SESSION, JudgeCase, questions, user
 
 from symphron.cli import main
-from symphron.record import entries
+from symphron.delivery import judge as judge_module
+from symphron.delivery import review as review_module
+from symphron.extraction import conventions
+from symphron.record import append, entries, word_key
 
 
 class ReviewCase(JudgeCase):
@@ -197,6 +200,142 @@ class Review(ReviewCase):
         self.assertEqual(len(self.proposals()), 1)
         self.assertIn("waiting", out.lower())
 
+    def test_a_rejudge_uses_the_review_time_limit(self):
+        self.mode("not_ready")
+        self.write_transcript([user("Keep the public API unchanged.", "u-1")])
+        self.run_hook("Stop")
+        seen = []
+
+        def judge(home, record, session, message, transcript, *, limit=None):
+            seen.append(limit)
+            return {
+                "kind": "constraint",
+                "target": None,
+                "reading": "r",
+                "language": "en",
+                "confidence": 0.8,
+                "evidence_span": "",
+                "abstain_reason": None,
+            }
+
+        with mock.patch.object(review_module, "judge_message", judge):
+            code, _, err = self.review([""])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(seen, [float(conventions()["judge"]["review_timeout_seconds"])])
+
+    def test_a_message_answered_by_buttons_is_found(self):
+        """A control that is not a form keeps its question raw in the words ledger, while the
+        words key nulls it; the card must still find its message."""
+        text = "Yes, publish"
+        word = {
+            "kind": "words",
+            "source": "control",
+            "text": text,
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "agent": "claude-code",
+            "session": SESSION,
+            "message_id": "u-9",
+            "timestamp": "2031-01-02T03:04:05.000Z",
+            "evidence": "buttons",
+            "control": "mcp__ccd_turn__wrap_up",
+            "question": "Publish the draft?",
+        }
+        proposal = {
+            "kind": "proposal",
+            "record": "invented",
+            "agent": "claude-code",
+            "session": SESSION,
+            "message_id": "u-9",
+            "time": "2031-01-02T03:04:05.000Z",
+            "question": "Publish the draft?",
+            "sha256": word["sha256"],
+            "at": "2031-01-02T03:05:00Z",
+            "answer": {
+                "kind": "constraint",
+                "target": None,
+                "reading": "The draft is published.",
+                "language": "en",
+                "confidence": 0.8,
+                "evidence_span": "",
+                "abstain_reason": None,
+            },
+        }
+        self.ledgers.mkdir(parents=True, exist_ok=True)
+        append(self.ledgers / "words.jsonl", [word], key=word_key)
+        append(self.ledgers / "proposals.jsonl", [proposal], key=judge_module.proposal_key)
+        code, out, err = self.review([""])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Yes, publish", out)
+        stored = self.reviews()
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["message_id"], "u-9")
+        self.assertEqual(stored[0]["verdict"], "accepted")
+
+    def test_ctrl_c_stops_the_review_without_a_traceback(self):
+        self.two_cards()
+
+        def stop(prompt=""):
+            raise KeyboardInterrupt
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            with mock.patch("builtins.input", stop):
+                code = main(["proposals", "review"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("left for the next review", out.getvalue())
+
+    def test_a_verdict_stored_meanwhile_is_left_as_stored(self):
+        self.two_cards()
+        latest = self.proposals()[-1]
+        written = []
+
+        def ask(prompt=""):
+            if not written:
+                append(
+                    self.ledgers / "reviews.jsonl",
+                    [
+                        {
+                            "kind": "review",
+                            "record": "invented",
+                            "agent": latest["agent"],
+                            "session": latest["session"],
+                            "message_id": latest["message_id"],
+                            "time": latest["time"],
+                            "sha256": latest["sha256"],
+                            "at": "2031-01-02T03:06:00Z",
+                            "verdict": "rejected",
+                            "level": None,
+                            "reading": None,
+                            "proposed": {"kind": "constraint", "reading": "r"},
+                            "level_changed": False,
+                            "reading_changed": False,
+                            "seconds": 1.0,
+                        }
+                    ],
+                    key=review_module.review_key,
+                )
+                written.append(1)
+            print(prompt)
+            return ""
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            with mock.patch("builtins.input", ask):
+                code = main(["proposals", "review"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("different verdict", out.getvalue())
+        stored = {entry["message_id"]: entry["verdict"] for entry in self.reviews()}
+        self.assertEqual(stored["u-2"], "rejected")
+        self.assertEqual(stored["u-1"], "accepted")
+
 
 class Measures(ReviewCase):
     def listing(self, *argv):
@@ -266,10 +405,12 @@ class Measures(ReviewCase):
         self.assertIn("mean 2.3", out)
         self.assertIn("waiting: 0 cards, 0 abstentions", out)
 
-    def test_stats_with_no_reviews_says_so(self):
+    def test_stats_before_any_review_counts_what_waits(self):
+        self.two_cards()
         code, out, err = self.listing("--stats")
         self.assertEqual(code, 0, err)
-        self.assertIn("no review has been stored", out)
+        self.assertIn("accepted: 0", out)
+        self.assertIn("waiting: 2 cards, 0 abstentions", out)
 
     def test_accepted_lists_only_cards_the_body_does_not_quote(self):
         self.two_cards()
@@ -299,6 +440,58 @@ class Measures(ReviewCase):
         self.assertEqual(len(self.reviews()), 1)
         after = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertNotIn("proposals --accepted", after)
+
+    def test_accepted_keeps_a_card_whose_quote_two_messages_share(self):
+        """A body quote inside two accepted messages names neither of them."""
+        self.body.write_text(
+            "### D-1 · decision · active\n\n"
+            "- Words: 「Publish the draft」\n"
+            "- Reading: The draft is published on acceptance.\n",
+            encoding="utf-8",
+        )
+        self.write_transcript(
+            [
+                questions.assistant("a-1", questions.text("Noted.")),
+                user("Publish the draft after the checks.", "u-1"),
+            ]
+        )
+        self.run_hook("Stop")
+        self.write_transcript(
+            [
+                questions.assistant("a-1", questions.text("Noted.")),
+                user("Publish the draft after the checks.", "u-1"),
+                questions.assistant("a-2", questions.text("Noted.")),
+                user("Publish the draft.", "u-2"),
+            ]
+        )
+        self.run_hook("Stop")
+        code, _, err = self.review(["", ""])
+        self.assertEqual(code, 0, err)
+        code, out, err = self.listing("--accepted")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Publish the draft after the checks.", out)
+        self.assertIn("Publish the draft.", out)
+
+    def test_a_missing_body_is_reported_not_raised(self):
+        self.two_cards()
+        code, _, err = self.review(["", ""])
+        self.assertEqual(code, 0, err)
+        self.body.unlink()
+        code, out, err = self.listing("--accepted")
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be read", err)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_the_projection_shows_a_reviews_ledger_it_cannot_read(self):
+        self.two_cards()
+        code, _, err = self.review(["", ""])
+        self.assertEqual(code, 0, err)
+        path = self.ledgers / "reviews.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines[0] = '{"kind": "review"}\n'
+        path.write_text("".join(lines), encoding="utf-8")
+        context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("cannot be checked", context)
 
 
 if __name__ == "__main__":
