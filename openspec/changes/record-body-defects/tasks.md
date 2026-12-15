@@ -18,4 +18,4 @@ Every command here is light.
 
 - [ ] 2.1 Run the suite and `openspec validate --all --strict` on the lane's head. Done when both
       report pass.
-- [ ] 2.2 Run the full proof on the lane's head. Done when it reports proven.
+- [x] 2.2 Run the full proof on the lane's head. Done when it reports proven.
