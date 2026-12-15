@@ -2,11 +2,20 @@
 
 import json
 import tempfile
+import unittest
 from pathlib import Path
 
-from hermes_store import SESSION, HermesStore, session, store
+from hermes_store import (
+    SESSION,
+    HermesStore,
+    append,
+    clarify,
+    response,
+    session,
+    store,
+)
 
-from symphron.extraction import UnknownFormat, extract_hermes
+from symphron.extraction import UnknownFormat, extract_hermes, read_hermes
 
 
 class ExtractHermes(HermesStore):
@@ -383,3 +392,116 @@ class ExtractHermes(HermesStore):
 
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["state.db"])
+
+
+class ReadFromAPlace(unittest.TestCase):
+    """A store read again from the place the previous read of one session stopped at."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def build(self, sessions, messages):
+        return store(self.folder.name, sessions, messages)
+
+    def test_a_store_that_grew_returns_only_its_new_messages(self):
+        path = self.build([session()], [{"content": "First."}])
+
+        first = read_hermes(path, SESSION)
+        self.assertEqual([m.text for m in first.messages], ["First."])
+
+        append(path, [{"content": "Second."}])
+        second = read_hermes(path, SESSION, first.place)
+        self.assertEqual([m.text for m in second.messages], ["Second."])
+
+    def test_the_place_holds_the_last_row_read(self):
+        path = self.build([session()], [{"content": "One."}, {"content": "Two."}])
+
+        first = read_hermes(path, SESSION)
+        self.assertEqual(first.place["through"], 2)
+
+        append(path, [{"content": "Three."}])
+        self.assertEqual(read_hermes(path, SESSION, first.place).place["through"], 3)
+
+    def test_rows_of_another_session_do_not_hide_this_sessions_new_rows(self):
+        path = self.build(
+            [session(), session("cli", "sess-2")],
+            [{"content": "Mine."}, {"content": "Theirs.", "session_id": "sess-2"}],
+        )
+        first = read_hermes(path, SESSION)
+        self.assertEqual([m.text for m in first.messages], ["Mine."])
+
+        append(path, [{"content": "Theirs again.", "session_id": "sess-2"}])
+        self.assertEqual(read_hermes(path, SESSION, first.place).messages, [])
+        self.assertEqual(
+            [m.text for m in read_hermes(path, "sess-2").messages], ["Theirs.", "Theirs again."]
+        )
+
+    def test_a_copy_of_an_ancestor_message_is_not_returned_again(self):
+        branch = session("desktop", "sess-2", model_config=json.dumps({"_branched_from": SESSION}))
+        path = self.build(
+            [session(), branch],
+            [
+                {"content": "Rename the module.", "message_uid": "uid-a"},
+                {"content": "Earlier.", "session_id": "sess-2"},
+            ],
+        )
+        first = read_hermes(path, "sess-2")
+        self.assertEqual([m.text for m in first.messages], ["Earlier."])
+
+        append(
+            path,
+            [
+                {
+                    "session_id": "sess-2",
+                    "message_uid": "uid-a",
+                    "content": "Rename the module.",
+                }
+            ],
+        )
+        self.assertEqual(read_hermes(path, "sess-2", first.place).messages, [])
+
+    def test_a_copys_text_that_differs_from_the_one_stored_stops_the_read(self):
+        branch = session("desktop", "sess-2", model_config=json.dumps({"_branched_from": SESSION}))
+        path = self.build(
+            [session(), branch],
+            [{"content": "Rename the module.", "message_uid": "uid-a"}],
+        )
+        first = read_hermes(path, "sess-2")
+        self.assertEqual(first.messages, [])
+
+        append(path, [{"session_id": "sess-2", "message_uid": "uid-a", "content": "Delete it."}])
+        with self.assertRaises(UnknownFormat):
+            read_hermes(path, "sess-2", first.place)
+
+    def test_a_row_of_a_role_the_criteria_do_not_know_stops_the_read(self):
+        path = self.build([session()], [{"content": "First."}])
+        first = read_hermes(path, SESSION)
+
+        append(path, [{"content": "Typed here?", "role": "User"}])
+        with self.assertRaises(UnknownFormat) as raised:
+            read_hermes(path, SESSION, first.place)
+        self.assertIn("User", str(raised.exception))
+
+    def test_an_answer_stored_since_the_last_read_comes_with_its_question(self):
+        path = self.build([session()], [{"content": "First."}])
+        first = read_hermes(path, SESSION)
+
+        append(
+            path,
+            [
+                {
+                    "role": "tool",
+                    "tool_name": "clarify",
+                    "content": clarify(response("Keep it?", "answered", "Yes.")),
+                    "message_uid": "uid-q1",
+                }
+            ],
+        )
+        second = read_hermes(path, SESSION, first.place)
+        self.assertEqual(
+            [(m.source, m.text, m.question) for m in second.messages],
+            [("control", "Yes.", "Keep it?")],
+        )

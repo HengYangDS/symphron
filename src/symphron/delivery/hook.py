@@ -25,9 +25,9 @@ from ..extraction import (
     claude_code_record_beside,
     claude_code_started_by_client,
     conventions,
-    extract_codex,
-    extract_hermes,
     read_claude_code,
+    read_codex,
+    read_hermes,
     store_questions,
 )
 from ..record import Unfinished, project, store_words
@@ -70,34 +70,41 @@ def _write_json(path: Path, value: dict) -> None:
     os.replace(scratch, path)
 
 
-def _hermes_reader(store: Path, session: str):
-    """Read the Hermes store once, keeping the words of the session this hook serves; Hermes
-    carries the question with each control answer, so there is no separate question log."""
+def _hermes_work(record: dict, session: str, store: Path):
+    """An update over this session's rows of the Hermes store, read from where the last update of
+    it stopped. Hermes carries the question with each control answer, so there is no separate
+    question log."""
 
-    def read():
-        extraction = extract_hermes(store)
-        if extraction.unreadable_lines:
-            raise UnknownFormat(
-                f"{extraction.unreadable_lines} rows of the Hermes store are not readable"
-            )
-        return [m for m in extraction.messages if m.session == session], None
+    def work(deadline: float) -> dict:
+        where = _place_path(record["ledgers"], "hermes", store, session)
+        found = read_hermes(store, session, _place(where))
+        if found.messages:
+            store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
+        _write_json(where, {"path": str(store)} | found.place)
+        return {}
 
-    return read
+    return work
 
 
-def _codex_reader(transcript: Path):
-    """Read the Codex rollout once; a questioned answer arrives as a message of its own, so there
+def _codex_work(record: dict, transcript: Path):
+    """An update over this turn's Codex log, read from where the last update stopped. The place
+    moves only once what was read is stored, so a turn that stores nothing yet leaves the next
+    update reading the same bytes. A questioned answer arrives as a message of its own, so there
     is no separate question log."""
 
-    def read():
-        extraction = extract_codex(transcript)
-        if extraction.unreadable_lines:
+    def work(deadline: float) -> dict:
+        where = _place_path(record["ledgers"], "codex", transcript)
+        found = read_codex(transcript, _place(where), deadline=deadline)
+        if found.unreadable_lines:
             raise UnknownFormat(
-                f"{extraction.unreadable_lines} lines of the Codex transcript are not readable JSON"
+                f"{found.unreadable_lines} lines of the Codex transcript are not readable JSON"
             )
-        return extraction.messages, None
+        if found.messages:
+            store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
+        _write_json(where, {"path": str(transcript)} | found.place)
+        return {"behind": found.remaining}
 
-    return read
+    return work
 
 
 def _update(record: dict, session: str, now: str, work, *, deadline: float | None = None):
@@ -149,21 +156,6 @@ def _update(record: dict, session: str, now: str, work, *, deadline: float | Non
     return fresh
 
 
-def _whole(record: dict, read):
-    """An update that reads a session's record whole. Questions are stored before words, so a
-    reader never sees an answer without the question it answers, and nothing is stored unless the
-    whole reading succeeds."""
-
-    def work(deadline: float) -> dict:
-        messages, questions = read()
-        if questions is not None:
-            store_questions(record["ledgers"] / "questions.jsonl", questions)
-        store_words(record["ledgers"] / "words.jsonl", messages, deadline=deadline)
-        return {}
-
-    return work
-
-
 def _cursor_path(ledgers: Path, file: Path) -> Path:
     """Where the cursor of one session record is kept, named by a hash of the record's path."""
     name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
@@ -182,6 +174,28 @@ def _cursors(ledgers: Path) -> dict[Path, Cursor]:
         except (ValueError, KeyError, TypeError) as error:
             raise ValueError(f"the cursor {path} cannot be read ({error})") from None
     return kept
+
+
+def _place_path(ledgers: Path, agent: str, file: Path, session: str | None = None) -> Path:
+    """Where a read of one session record stopped: under the agent, named by a hash of the
+    record's path — and, for a store holding several sessions, by the session too."""
+    folder = ledgers / "cursors" / agent
+    name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
+    return folder / name / f"{session}.json" if session else folder / f"{name}.json"
+
+
+def _place(path: Path) -> dict | None:
+    """The place a previous read of this record stopped at, or None when it was never read. One
+    that cannot be read is named rather than taken for a record never read."""
+    try:
+        found = reading.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError) as error:
+        raise ValueError(f"the place {path} cannot be read ({error})") from None
+    if not isinstance(found, dict):
+        raise ValueError(f"the place {path} holds no object")
+    return found
 
 
 def _claude_code_work(record: dict, transcript: Path):
@@ -526,9 +540,7 @@ def handle_hermes(
         return {"context": line} if line else None
     now = now or _now()
     if event == HERMES_UPDATES:
-        _update(
-            record, session, now, _whole(record, _hermes_reader(store or _hermes_store(), session))
-        )
+        _update(record, session, now, _hermes_work(record, session, store or _hermes_store()))
         return None
     context, _ = _context(record, "hermes", event, None, session, now)
     return {"context": context}
@@ -572,7 +584,7 @@ def handle_codex(
     if event == CODEX_UPDATES:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
-            _update(record, session, now, _whole(record, _codex_reader(Path(transcript))))
+            _update(record, session, now, _codex_work(record, Path(transcript)))
         return None
     if projects:
         return _deliver(record, "codex", event, source, session, now)

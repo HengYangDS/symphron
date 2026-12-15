@@ -85,18 +85,18 @@ class Install(unittest.TestCase):
 
     def test_the_plan_changes_nothing_and_names_each_agent(self):
         before = self.digest(CLAUDE), self.digest(CODEX_HOOKS)
-        report = plan(self.home, self.state)
+        report = plan(self.home)
         self.assertEqual((self.digest(CLAUDE), self.digest(CODEX_HOOKS)), before)
         names = [agent["name"] for agent in report["agents"]]
         self.assertEqual(names, ["claude-code", "codex", "hermes"])
 
     def test_the_plan_reports_an_absent_agent(self):
-        report = plan(self.home, self.state)
+        report = plan(self.home)
         hermes = next(a for a in report["agents"] if a["name"] == "hermes")
         self.assertFalse(hermes["present"])
 
     def test_the_plan_names_the_carriers_a_reply_form_would_touch(self):
-        report = plan(self.home, self.state, reply_form=self.reply())
+        report = plan(self.home, reply_form=self.reply())
         states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
         self.assertEqual(states["codex"], "would create")
         self.assertEqual(states["hermes"], "would create")
@@ -104,12 +104,12 @@ class Install(unittest.TestCase):
     def test_the_plan_refuses_a_reply_form_that_cannot_be_read(self):
         missing = Path(self.folder.name) / "missing.md"
         with self.assertRaises(InstallFault):
-            plan(self.home, self.state, reply_form=missing)
+            plan(self.home, reply_form=missing)
         self.assertFalse((self.home / CODEX_AGENTS).exists())
 
     def test_the_plan_reports_a_refused_hooks_file_as_unknown(self):
         self.write(CODEX_HOOKS, "{not json")
-        report = plan(self.home, self.state)
+        report = plan(self.home)
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         self.assertEqual(set(codex["entries"].values()), {"unknown"})
 
@@ -149,7 +149,7 @@ class Install(unittest.TestCase):
             }
         ]
         self.write(CLAUDE, document)
-        report = plan(self.home, self.state)
+        report = plan(self.home)
         claude = next(a for a in report["agents"] if a["name"] == "claude-code")
         self.assertEqual(claude["entries"]["SessionStart"], "stale")
         apply(self.home, self.state)

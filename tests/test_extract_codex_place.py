@@ -1,0 +1,126 @@
+"""The Codex log read again from the place the previous read stopped at, on invented records."""
+
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from codex_records import DECLARED, completed, meta, said, stated, turn
+
+from symphron.extraction import UnknownFormat, read_codex
+
+
+class ReadFromAPlace(unittest.TestCase):
+    """A log read again from the place the previous read stopped at."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = Path(self.folder.name) / "rollout.jsonl"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def write(self, records):
+        flat = [
+            record
+            for group in records
+            for record in (group if isinstance(group, list) else [group])
+        ]
+        with open(self.path, "a", encoding="utf-8") as log:
+            log.write("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in flat))
+
+    def test_a_log_that_grew_returns_only_its_new_messages(self):
+        self.write([meta(), turn("composer", "t-1"), said("One.", "i-1", "t-1")])
+        first = read_codex(self.path)
+        self.assertEqual([m.text for m in first.messages], ["One."])
+
+        self.write([turn("queue", "t-2"), said("Two.", "i-2", "t-2")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual(
+            [(m.text, m.evidence) for m in second.messages],
+            [("Two.", f"turn_trigger=queue{DECLARED}; thread source=vscode")],
+        )
+
+    def test_the_place_holds_the_byte_after_the_last_whole_line(self):
+        self.write([meta(), turn("composer"), said("One.", "i-1")])
+        first = read_codex(self.path)
+        self.assertEqual(first.place["offset"], self.path.stat().st_size)
+
+    def test_the_thread_and_turns_survive_the_place(self):
+        self.write([meta(), turn("composer")])
+        self.assertEqual(read_codex(self.path).messages, [])
+
+        first = read_codex(self.path)
+        self.write([stated("One.", "m-1")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual(
+            [m.evidence for m in second.messages],
+            [
+                f"turn_trigger=composer{DECLARED}; thread source=vscode; "
+                "no completed item for this message"
+            ],
+        )
+
+    def test_a_line_still_being_written_is_left_for_a_later_read(self):
+        self.write([meta(), turn("composer")])
+        with open(self.path, "a", encoding="utf-8") as log:
+            log.write(json.dumps(stated("One.", "m-1")))
+        first = read_codex(self.path)
+        self.assertEqual(first.messages, [])
+        self.assertGreater(first.remaining, 0)
+
+        with open(self.path, "a", encoding="utf-8") as log:
+            log.write("\n")
+        second = read_codex(self.path, first.place)
+        self.assertEqual([m.text for m in second.messages], ["One."])
+
+    def test_a_transcript_rewritten_since_is_read_from_its_start(self):
+        self.write([meta(), turn("composer"), said("One.", "i-1")])
+        first = read_codex(self.path)
+        self.assertEqual([m.text for m in first.messages], ["One."])
+
+        self.path.write_text(
+            json.dumps(meta())
+            + "\n"
+            + json.dumps(turn("composer"))
+            + "\n"
+            + json.dumps(stated("Other.", "m-9"))
+            + "\n",
+            encoding="utf-8",
+        )
+        second = read_codex(self.path, first.place)
+        self.assertEqual([m.text for m in second.messages], ["Other."])
+
+    def test_a_message_id_seen_in_an_earlier_read_stops_the_run(self):
+        self.write([meta(), turn("composer"), stated("One.", "m-1")])
+        first = read_codex(self.path)
+        self.assertEqual([m.text for m in first.messages], ["One."])
+
+        self.write([stated("Two.", "m-1")])
+        with self.assertRaises(UnknownFormat) as raised:
+            read_codex(self.path, first.place)
+        self.assertIn("m-1", str(raised.exception))
+
+    def test_a_completed_item_that_arrives_after_its_message_waits_in_the_place(self):
+        self.write([meta(), turn("composer"), stated("One.", "m-1")])
+        first = read_codex(self.path)
+        self.assertTrue(first.messages[0].evidence.endswith("no completed item for this message"))
+
+        self.write([completed("One.", "i-1")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual(second.messages, [])
+
+    def test_a_read_stopped_at_the_deadline_leaves_the_bytes_it_did_not_read(self):
+        self.write([meta(), turn("composer"), said("One.", "i-1")])
+        first = read_codex(self.path, deadline=time.monotonic() - 1)
+        self.assertFalse(first.reached_end)
+        self.assertEqual(first.messages, [])
+        self.assertGreater(first.remaining, 0)
+
+        second = read_codex(self.path, first.place)
+        self.assertEqual([m.text for m in second.messages], ["One."])
+
+
+if __name__ == "__main__":
+    unittest.main()

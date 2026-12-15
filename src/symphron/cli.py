@@ -433,7 +433,7 @@ def _install(argv: list[str]) -> int:
                 output_style=output_style,
             )
         else:
-            report = installer.plan(Path.home(), _home(), reply_form=reply_form)
+            report = installer.plan(Path.home(), reply_form=reply_form)
     except installer.InstallFault as fault:
         print(f"symphron install: {fault}", file=sys.stderr)
         return 1

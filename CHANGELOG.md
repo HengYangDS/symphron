@@ -23,6 +23,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Changed
 
+- A ledger update's work now grows with the turn rather than with the session. Texts to redact are
+  scanned in batches of `[redaction] batch_texts` (32) instead of one scanner run each, a Codex log
+  is read from where the last update stopped (the place kept under `cursors/codex/` beside the
+  ledgers), and a Hermes store is read from the last row read of the session (under
+  `cursors/hermes/`). A first update after upgrading reads the record again from its start.
 - `symphron record status` states the time of the last ledger update and of the last delivery in
   the host's local time with its UTC offset, as the projection does; `record extend` and
   `install --check --json` show the same form, and the status files and the delivery log keep UTC.

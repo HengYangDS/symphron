@@ -430,7 +430,11 @@ class ScanDeadline(unittest.TestCase):
                 raise subprocess.TimeoutExpired(argv, named.get("timeout"))
             return real(argv, **named)
 
-        with mock.patch.object(record.subprocess, "run", side_effect=run):
+        rules = record._redaction() | {"batch_texts": 1}
+        with (
+            mock.patch.object(record, "_redaction", return_value=rules),
+            mock.patch.object(record.subprocess, "run", side_effect=run),
+        ):
             scanned = record.redact_texts(["one", "two", "three"], time.monotonic() + 30)
         self.assertEqual([text for text, _ in scanned], ["one"])
 

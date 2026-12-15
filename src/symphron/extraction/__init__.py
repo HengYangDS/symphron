@@ -2,8 +2,8 @@
 
 from .context import claude_code_previous_message
 from .extract import extract_claude_code
-from .extract_codex import extract_codex
-from .extract_hermes import extract_hermes
+from .extract_codex import extract_codex, read_codex
+from .extract_hermes import extract_hermes, read_hermes
 from .extraction import Extraction, Message, UnknownFormat
 from .incremental import (
     Cursor,
@@ -43,5 +43,7 @@ __all__ = [
     "question_key",
     "read_claude_code",
     "read_claude_code_questions",
+    "read_codex",
+    "read_hermes",
     "store_questions",
 ]
