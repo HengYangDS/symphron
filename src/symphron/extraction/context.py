@@ -19,7 +19,8 @@ BLOCK = 1 << 20  # bytes read from the end at a time
 
 def _lines_from_the_end(handle):
     """The lines of a binary file, last first, reading `BLOCK` bytes at a time from its end; a
-    line longer than a block is gathered whole before it is given."""
+    line longer than a block is gathered whole before it is given. A file that ends with a newline
+    gives an empty line first, and an empty file gives one empty line; callers skip blank lines."""
     position = handle.seek(0, os.SEEK_END)
     partial = b""
     while position > 0:

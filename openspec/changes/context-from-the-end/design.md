@@ -42,5 +42,20 @@ from the start; the turn it served stored "deadline reached" although the model 
 
 - A message absent from the record is still searched for in the whole record, as before; the hook
   only asks about messages its update has just stored, so this is the error path.
-- Equality with the old read is pinned by the unit tests on invented records and was checked on
-  the newest real messages of the local records outside the repository.
+- Equality with the old read is pinned by the unit tests on invented records, one per input the
+  old read handled (blank, unreadable and non-object lines, hidden and synthetic turns, both
+  control shapes, CRLF endings, an empty record, a character split across blocks, a repeated
+  message id, the limit, a last line without a newline), and was checked on the newest real
+  messages of the local records outside the repository.
+
+## Review answers
+
+The independent review of the whole change found no defect and four points:
+
+- Equality was pinned for fewer inputs than this document claimed: the missing inputs have tests.
+- The repeated message id was decided but not pinned: a test pins the nearest occurrence.
+- `except ValueError, RecursionError:` drops the parentheses the old line had. Kept: it is the
+  form the repository's formatter writes for Python 3.14 (PEP 758), and the commit hook refuses
+  the parenthesized form; `delivery/hook.py` has the same form.
+- The line reader gives an empty line first for a file that ends with a newline: its docstring
+  says so, and the caller skips blank lines.
