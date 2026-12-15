@@ -194,6 +194,10 @@ def _status_lines(found: list[dict]) -> str:
             )
         counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
         lines.append(f"  items: {record['total']} ({counts or 'none'})")
+        if not record.get("fault"):
+            defects = record["defects"]
+            lines.append(f"  body defects: {len(defects) if defects else 'none'}")
+            lines.extend(f"    {defect}" for defect in defects)
         size = record.get("delivery_chars")
         delivered = record["delivery"] + (f", {size} characters" if isinstance(size, int) else "")
         carriers = record["carriers"] or "none"

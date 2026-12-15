@@ -146,6 +146,41 @@ def parse_body(text: str) -> list[Item]:
     return items
 
 
+def body_defects(items: list[Item], body: Path) -> list[str]:
+    """The items in force that cannot be acted on: one line per item that lacks a field its level
+    requires, or whose Plan does not name it. A field whose value starts with `none` counts as
+    present, and a Plan's file that cannot be read names nothing."""
+    rules = conventions()["body"]
+    required = rules.get("required", {})
+    plan = rules.get("plan_label")
+    root = body.resolve().parent
+    for candidate in (root, *root.parents):
+        if (candidate / ".git").exists():
+            root = candidate
+            break
+    found: list[str] = []
+    for item in items:
+        if item.state not in rules["projected_states"]:
+            continue
+        for label in required.get(item.level, ()):
+            value = item.fields.get(label)
+            if value is None:
+                found.append(f"{item.id} ({item.level}) lacks {label}")
+            elif label != plan or value.strip().lower().startswith("none"):
+                continue
+            else:
+                first = value.split()[0] if value.split() else value[:30]
+                text = ""
+                if first.endswith(".md"):
+                    try:
+                        text = (root / first).read_text(encoding="utf-8")
+                    except OSError:
+                        text = ""
+                if not re.search(r"\b" + re.escape(item.id) + r"(?![0-9a-z])", text):
+                    found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
+    return found
+
+
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 

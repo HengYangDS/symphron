@@ -69,6 +69,16 @@ gloss = '」 \(([^)]*)\)'
 item_id = '[A-Z]+-\d+'
 serves = '[Ss]erves ((?:[A-Z]+-\d+(?:, | and )?)+)'
 limited_by = '(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:[A-Z]+-\d+(?:, | and )?)+)'
+# The one required field whose value names a file the item must appear in.
+plan_label = "Plan"
+
+# The fields an item in force must state, by level. A field whose value starts with `none` counts as
+# present: the reason is written, not omitted.
+[body.required]
+goal = ["Carrier", "Plan"]
+task = ["Carrier", "Plan"]
+constraint = ["Held by"]
+question = ["Answered by"]
 
 # The projection for an agent (product form 3.1): two columns, within a budget of characters.
 [projection]
