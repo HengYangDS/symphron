@@ -65,7 +65,8 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
     """A session store with the columns the extraction reads; rows are dicts with defaults."""
     path = Path(folder) / "state.db"
     columns = [c.strip() for c in MESSAGE_COLUMNS.split(",") if c.strip() != drop_column]
-    with sqlite3.connect(path) as db:
+    db = sqlite3.connect(path)
+    try:
         db.execute(
             f"CREATE TABLE sessions (id TEXT {session_key}, source TEXT NOT NULL, "
             "model_config TEXT)"
@@ -79,16 +80,22 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
                 (session["id"], session["source"], session.get("model_config")),
             )
         _rows(db, columns, 1, messages)
-    db.close()
+        db.commit()
+    finally:
+        db.close()
     return path
 
 
 def append(path, messages):
     """Add rows to a store the tests built, numbered after the rows already there."""
     columns = [c.strip() for c in MESSAGE_COLUMNS.split(",") if c.strip()]
-    with sqlite3.connect(path) as db:
+    db = sqlite3.connect(path)
+    try:
         first = db.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0] + 1
         _rows(db, columns, first, messages)
+        db.commit()
+    finally:
+        db.close()
     return path
 
 
