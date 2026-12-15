@@ -131,7 +131,8 @@ class BodyDefects(Case):
         (self.root / "notes").mkdir()
         self.body = self.root / "notes" / "body.md"
         self.body.write_text(
-            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: plan.md\n- Plan: plan.md\n",
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n"
+            "- Carrier: plan.md\n- Plan: plan.md\n",
             encoding="utf-8",
         )
         self.write_config(scope=[self.inside])
@@ -163,7 +164,8 @@ class BodyDefects(Case):
 
     def test_an_empty_field_is_missing(self):
         self.body.write_text(
-            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: \n- Plan: none — none yet\n",
+            "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: \n"
+            "- Plan: none — none yet\n",
             encoding="utf-8",
         )
         self.write_config(scope=[self.inside])
