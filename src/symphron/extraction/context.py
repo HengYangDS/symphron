@@ -1,13 +1,62 @@
 """The last assistant turn before one message of a Claude Code transcript, for the judge sidecar:
 its shown text blocks and the questions of its control calls, joined and cut to a limit. This is
-context only: the transcript is read, nothing is stored."""
+context only: the transcript is read, nothing is stored.
+
+The transcript is read from its end, because the judge asks about the message a turn has just
+stored, which sits near the end of a session record that may hold hundreds of megabytes; reading
+from the start made the cost grow with the session and used up the hook's time."""
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from .extraction import _criteria
+
+BLOCK = 1 << 20  # bytes read from the end at a time
+
+
+def _lines_from_the_end(handle):
+    """The lines of a binary file, last first, reading `BLOCK` bytes at a time from its end; a
+    line longer than a block is gathered whole before it is given."""
+    position = handle.seek(0, os.SEEK_END)
+    partial = b""
+    while position > 0:
+        size = min(BLOCK, position)
+        position -= size
+        handle.seek(position)
+        lines = (handle.read(size) + partial).split(b"\n")
+        partial = lines[0]  # may continue in the block before this one
+        yield from reversed(lines[1:])
+    yield partial
+
+
+def _shown(record: dict, unshown: set, synthetic: set, controls: dict) -> str | None:
+    """What the person saw of one assistant record: its text blocks and the questions of its
+    control calls, joined; None when it showed nothing."""
+    message = record.get("message") if isinstance(record.get("message"), dict) else {}
+    if any(record.get(flag) for flag in unshown) or message.get("model") in synthetic:
+        return None
+    content = message.get("content")
+    parts = []
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            text = block["text"].strip()
+            if text:
+                parts.append(text)
+        elif block.get("type") == "tool_use" and block.get("name") in controls:
+            control = controls[block["name"]]
+            asked = block.get("input") or {}
+            if control["shape"] == "form":
+                for item in asked.get(control["questions"]) or []:
+                    if isinstance(item, dict) and item.get(control["question"]):
+                        parts.append(str(item[control["question"]]))
+            elif asked.get(control["question"]):
+                parts.append(str(asked[control["question"]]))
+    return "\n".join(parts) if parts else None
 
 
 def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
@@ -15,48 +64,28 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
     unshown = set(criteria["assistant"]["unshown_flags"])
     synthetic = set(criteria["assistant"]["unshown_models"])
     controls = {c["tool"]: c for c in criteria["control"]}
-    last = None
     try:
-        lines = open(transcript, "rb")  # noqa: SIM115 - opened first so that a missing file is one branch
+        handle = open(transcript, "rb")  # noqa: SIM115 - opened first so that a missing file is one branch
     except OSError:
         return None  # the transcript is gone or unreadable: no context, and no failure
-    with lines:
-        for line in lines:
+    found = False
+    with handle:
+        for line in _lines_from_the_end(handle):
             if not line.strip():
                 continue
             try:
                 record = json.loads(line.decode("utf-8"))
-            except (ValueError, RecursionError):
+            except ValueError, RecursionError:
                 continue
             if not isinstance(record, dict):
                 continue
-            if record.get("type") == "user" and record.get("uuid") == message_id:
-                return last
-            if record.get("type") != "assistant":
+            if not found:
+                found = record.get("type") == "user" and record.get("uuid") == message_id
                 continue
-            message = record.get("message") if isinstance(record.get("message"), dict) else {}
-            if any(record.get(flag) for flag in unshown) or message.get("model") in synthetic:
-                continue
-            content = message.get("content")
-            parts = []
-            for block in content if isinstance(content, list) else []:
-                if not isinstance(block, dict):
-                    continue
-                if block.get("type") == "text" and isinstance(block.get("text"), str):
-                    text = block["text"].strip()
-                    if text:
-                        parts.append(text)
-                elif block.get("type") == "tool_use" and block.get("name") in controls:
-                    control = controls[block["name"]]
-                    asked = block.get("input") or {}
-                    if control["shape"] == "form":
-                        for item in asked.get(control["questions"]) or []:
-                            if isinstance(item, dict) and item.get(control["question"]):
-                                parts.append(str(item[control["question"]]))
-                    elif asked.get(control["question"]):
-                        parts.append(str(asked[control["question"]]))
-            if parts:
-                last = "\n".join(parts)[:limit]
+            if record.get("type") == "assistant":
+                shown = _shown(record, unshown, synthetic, controls)
+                if shown:
+                    return shown[:limit]
     return None
 
 
