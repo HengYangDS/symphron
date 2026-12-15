@@ -1,6 +1,7 @@
 """The judge sidecar at the end of a turn and `symphron proposals`, on invented records only: a
 stub sidecar written beside the test's files stands in for the local judge."""
 
+import hashlib
 import io
 import json
 import os
@@ -17,6 +18,8 @@ import test_questions as questions
 
 from symphron.cli import main
 from symphron.delivery import handle
+from symphron.delivery import judge as judge_module
+from symphron.extraction import Message
 from symphron.record import entries
 
 SESSION = claude_code.SESSION
@@ -51,6 +54,11 @@ STUB = textwrap.dedent(
         sys.exit(0)
     if mode == "fail":
         sys.exit(1)
+    if mode == "no_reading":
+        print(json.dumps({{"kind": "task", "target": None, "reading": None,
+            "language": "en", "confidence": 0.9, "evidence_span": "",
+            "abstain_reason": None}}))
+        sys.exit(0)
     if mode == "confirm":
         print(json.dumps({{"kind": "confirm", "target": {{"entry": "D-1", "version": 1}},
             "reading": None, "language": "en", "confidence": 1.0,
@@ -151,6 +159,37 @@ class Proposes(JudgeCase):
         words = list(entries(self.ledgers / "words.jsonl"))
         self.assertEqual([w["text"] for w in words], ["Keep the public API unchanged."])
         self.assertFalse((self.ledgers / "readings.jsonl").exists())
+
+    def test_a_card_without_a_reading_is_an_abstention(self):
+        """A level and no reading cannot become a card, so the answer is kept as an abstention
+        naming why."""
+        self.mode("no_reading")
+        self.write_transcript([user("Keep the public API unchanged.", "u-1")])
+        self.run_hook("Stop")
+        answer = self.proposals()[0]["answer"]
+        self.assertEqual(answer["kind"], "ambiguous")
+        self.assertIn("without a reading", answer["abstain_reason"])
+
+    def test_a_call_with_neither_a_limit_nor_a_deadline_uses_the_configured_time(self):
+        text = "Keep the public API unchanged."
+        message = Message(
+            "own",
+            text,
+            hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "claude-code",
+            SESSION,
+            "u-1",
+            "2031-01-02T03:04:05.000Z",
+            "typed",
+        )
+        answer = judge_module.judge_message(
+            self.home,
+            {"name": "invented", "ledgers": self.ledgers},
+            SESSION,
+            message,
+            self.transcript,
+        )
+        self.assertEqual(answer["kind"], "constraint")
 
     def test_the_input_follows_the_contract(self):
         long_text = "A" * 5000

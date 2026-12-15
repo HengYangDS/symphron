@@ -263,45 +263,64 @@ def _ask(card: dict, levels: list[str]) -> str:
     return action
 
 
+def _cards(record: dict, stamp: str, levels: list[str]) -> tuple[list[dict], int]:
+    """Each unreviewed card of one record, the latest message first, and how many answers wait
+    without becoming a card: an abstention, or a level with no reading to accept."""
+    ledgers = record["ledgers"]
+    latest = latest_answers(ledgers / "proposals.jsonl")
+    done = reviewed(ledgers / "reviews.jsonl")
+    words = words_by_identity(ledgers / "words.jsonl")
+    cards, waiting = [], 0
+    for identity, entry in latest.items():
+        if identity in done:
+            continue
+        answer = entry.get("answer") or {}
+        kind = answer.get("kind")
+        if kind == "ambiguous":
+            waiting += 1
+            continue
+        if kind not in levels:
+            continue
+        reading_text = answer.get("reading")
+        if not isinstance(reading_text, str) or not reading_text.strip():
+            waiting += 1
+            continue
+        cards.append(
+            {
+                "record": record["name"],
+                "entry": entry,
+                "text": words.get(identity, {}).get("text", ""),
+                "answer": answer,
+                "kind": kind,
+                "at": stamp,
+                "path": ledgers / "reviews.jsonl",
+            }
+        )
+    cards.reverse()  # the latest message first
+    return cards, waiting
+
+
 def review(home: Path, declared: list[dict], *, now: str | None = None) -> int:
     """Judge again what the hook could not answer in time, then show each unreviewed card of the
-    declared records, newest first, and store each verdict. Returns 0."""
+    declared records, newest first, and store each verdict. One quit ends the whole review; the
+    cards of the records after it stay for the next one. Returns 0."""
     stamp = now or datetime.now(UTC).strftime(STAMP)
     levels = list(conventions()["body"]["levels"])
     stored = left = waiting = 0
+    stopped = False
     for record in declared:
-        ledgers = record["ledgers"]
-        rejudge(record, home, stamp)
-        latest = latest_answers(ledgers / "proposals.jsonl")
-        done = reviewed(ledgers / "reviews.jsonl")
-        words = words_by_identity(ledgers / "words.jsonl")
-        cards = []
-        for identity, entry in latest.items():
-            if identity in done:
-                continue
-            answer = entry.get("answer") or {}
-            kind = answer.get("kind")
-            if kind == "ambiguous":
-                waiting += 1
-                continue
-            if kind not in levels:
-                continue
-            cards.append(
-                {
-                    "record": record["name"],
-                    "entry": entry,
-                    "text": words.get(identity, {}).get("text", ""),
-                    "answer": answer,
-                    "kind": kind,
-                    "at": stamp,
-                    "path": ledgers / "reviews.jsonl",
-                }
-            )
-        cards.reverse()  # the latest message first
+        if not stopped:
+            rejudge(record, home, stamp)
+        cards, unshown = _cards(record, stamp, levels)
+        waiting += unshown
+        if stopped:
+            left += len(cards)
+            continue
         for rank, card in enumerate(cards):
             action = _ask(card, levels)
             if action == "quit":
                 left += len(cards) - rank
+                stopped = True
                 break
             if action == "skip":
                 left += 1

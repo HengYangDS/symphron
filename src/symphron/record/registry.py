@@ -305,10 +305,15 @@ def declare(
     except OSError as error:
         scratch.unlink(missing_ok=True)
         raise RecordFault(f"the record cannot be written ({error})") from None
-    (ledgers / "declared.json").write_text(
-        json.dumps({"body": _digest(data), "adopted_at": dt.datetime.now(dt.UTC).isoformat()})
-        + "\n",
-        encoding="utf-8",
-    )
+    try:
+        (ledgers / "declared.json").write_text(
+            json.dumps({"body": _digest(data), "adopted_at": dt.datetime.now(dt.UTC).isoformat()})
+            + "\n",
+            encoding="utf-8",
+        )
+    except OSError as error:
+        raise RecordFault(
+            f"the record is declared, but its adoption note cannot be written ({error})"
+        ) from None
     added = next(r for r in records(home, dt.date.today()) if r["name"] == chosen)
     return _report(added, dt.date.today())
