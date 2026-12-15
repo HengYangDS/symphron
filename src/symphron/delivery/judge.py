@@ -232,26 +232,27 @@ def propose(
     try:
         settings = judge_settings(home)
     except JudgeFault as fault:
-        settings = None
         answer = abstain(f"judge configuration: {fault}")
     else:
-        answer = None
-    if settings is None:
-        if answer is None:
+        if settings is None:
             return
-    else:
-        payload = _payload(record, session, message, transcript)
-        rules = conventions()
-        configured = (
-            settings["timeout_seconds"]
-            if settings["timeout_seconds"] is not None
-            else rules["judge"]["timeout_seconds"]
-        )
-        left = deadline - time.monotonic()
-        if left <= 0:
-            answer = abstain("deadline reached before the judge ran; no proposal")
+        try:
+            payload = _payload(record, session, message, transcript)
+        except Exception as error:  # never let building the input block the turn
+            answer = abstain(f"input cannot be built ({type(error).__name__}: {error})")
         else:
-            answer = _checked(_run(settings, payload, min(configured, left)), payload)
+            rules = conventions()
+            configured = (
+                settings["timeout_seconds"]
+                if settings["timeout_seconds"] is not None
+                else rules["judge"]["timeout_seconds"]
+            )
+            left = deadline - time.monotonic()
+            answer = (
+                abstain("deadline reached before the judge ran; no proposal")
+                if left <= 0
+                else _checked(_run(settings, payload, min(configured, left)), payload)
+            )
     entry = {
         "kind": "proposal",
         "record": record["name"],

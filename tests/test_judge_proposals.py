@@ -308,6 +308,13 @@ class Proposes(JudgeCase):
         self.run_hook("Stop")
         self.assertEqual(len(self.proposals()), 1)
 
+    def test_the_previous_message_of_a_missing_transcript_is_none(self):
+        from symphron.extraction import claude_code_previous_message
+
+        self.assertIsNone(
+            claude_code_previous_message(self.transcript.with_name("gone"), "u-1", 4000)
+        )
+
     def test_a_missing_command_is_an_abstention(self):
         self.stub.unlink()
         self.run_hook("Stop")
