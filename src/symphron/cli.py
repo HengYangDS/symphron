@@ -466,13 +466,9 @@ def _install_lines(operation: str, report: dict) -> str:
                 f"{event} {state}" + (f" ({trust[event]})" if event in trust else "")
                 for event, state in agent.get("entries", {}).items()
             )
-            supported = (
-                "" if agent.get("supported", True) else "; hooks unsupported by this version"
-            )
             lines.append(
                 f"{agent['name']}: {'present' if agent['present'] else 'absent'}"
                 f"{'; ' + entries if entries else ''}; reply form {agent.get('reply_form')}"
-                f"{supported}"
             )
             if agent.get("trust_fix"):
                 lines.append(f"fix: {agent['trust_fix']}")

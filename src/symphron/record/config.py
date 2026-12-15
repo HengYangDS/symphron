@@ -240,13 +240,14 @@ _TABLE_HEAD = re.compile(r"^\s*\[\[?\s*record\s*\]\]?\s*(?:#.*)?$")
 
 def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
     """The `until` line of the `[[record]]` table named `name`, as a line number and its parts;
-    None when no name line or no `until` line of that table can be rewritten as it stands."""
-    inside, same, found = False, False, None
+    None when no name line or no `until` line of that table can be rewritten as it stands. The
+    two may come in either order, so the name decides the table only when the table ends."""
+    inside, matched, found = False, None, None
     for index, line in enumerate(text.splitlines()):
         if _TABLE_HEAD.match(line):
-            if found is not None:
-                break
-            inside, same = True, False
+            if inside and matched and found is not None:
+                return found
+            inside, matched, found = True, None, None
             continue
         if not inside:
             continue
@@ -255,11 +256,11 @@ def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
             continue
         key = re.match(r"^\s*name\s*=\s*(?P<value>.+?)\s*(?:#.*)?$", line)
         if key:
-            same = key.group("value").strip("'\"") == name
+            matched = key.group("value").strip("'\"") == name
             continue
-        if same and (match := _END_LINE.match(line)):
+        if (match := _END_LINE.match(line)) is not None:
             found = index, match
-    return found
+    return found if inside and matched and found is not None else None
 
 
 def extend(home: Path, name: str, until: str, today: dt.date) -> None:

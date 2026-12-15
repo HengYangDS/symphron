@@ -222,6 +222,24 @@ class CreatingTheRecord(Case):
         self.assertTrue((self.home / "records").is_dir())
         self.assertEqual((self.body.read_bytes(), self.body.stat().st_mtime_ns), before)
 
+    def test_init_reports_a_note_it_cannot_write(self):
+        """The declaration is in place when its adoption note fails; the command says so
+        instead of raising."""
+        note = self.home / "records" / "record" / "declared.json"
+        note.mkdir(parents=True)
+        code, out = self.run_cli(
+            "record",
+            "init",
+            "--body",
+            str(self.body),
+            "--scope",
+            str(self.inside),
+            "--until",
+            "2099-12-31",
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("declared", out)
+
     def test_init_refuses_a_body_that_is_not_absolute(self):
         code, _ = self.run_cli("record", "init", "--body", "record.md", "--scope", str(self.inside))
         self.assertNotEqual(code, 0)
@@ -442,6 +460,18 @@ class DefectsFoundByReview(Case):
         code, out = self.run_cli("record", "extend", "--name", "missing", "--until", "2099-12-31")
         self.assertNotEqual(code, 0)
         self.assertIn("missing", out)
+
+    def test_extend_finds_the_until_line_written_above_the_name(self):
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nuntil = "2020-01-01"\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.inside}"]\n',
+            encoding="utf-8",
+        )
+        code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
+        self.assertEqual(code, 0, out)
+        written = (self.home / "config.toml").read_text(encoding="utf-8")
+        self.assertIn('until = "2099-12-31"', written)
+        self.assertNotIn('until = "2020-01-01"', written)
 
     def test_extend_refuses_a_date_that_has_already_passed(self):
         self.write_config(scope=[self.inside], until="2020-01-01")

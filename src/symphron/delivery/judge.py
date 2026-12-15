@@ -183,6 +183,10 @@ def _answer_from(raw) -> dict:
         reply["answers"] = raw["answers"]
     if reply["kind"] == "ambiguous" and not reply["abstain_reason"]:
         reply["abstain_reason"] = "the sidecar could not tell"
+    if reply["kind"] in conventions()["body"]["levels"] and not (
+        isinstance(reply["reading"], str) and reply["reading"].strip()
+    ):
+        return abstain(f"a {reply['kind']} proposal without a reading")
     return reply
 
 
@@ -254,7 +258,7 @@ def judge_message(
             if settings["timeout_seconds"] is not None
             else conventions()["judge"]["timeout_seconds"]
         )
-        limit = min(configured, deadline - time.monotonic())
+        limit = configured if deadline is None else min(configured, deadline - time.monotonic())
     if limit <= 0:
         return abstain("deadline reached before the judge ran; no proposal")
     return _checked(_run(settings, payload, limit), payload)
