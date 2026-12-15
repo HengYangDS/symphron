@@ -1,6 +1,6 @@
 ## 1. One judge call for the hook and a review
 
-- [ ] 1.1 Move the hook's judging of one message into `judge_message` in `delivery/judge.py`, used by `propose`; done when the existing judge tests pass unchanged.
+- [x] 1.1 Move the hook's judging of one message into `judge_message` in `delivery/judge.py`, used by `propose`; done when the existing judge tests pass unchanged.
 
 ## 2. Judging again and the review command
 
