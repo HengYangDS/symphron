@@ -171,7 +171,7 @@ def _run(settings: dict, payload: dict, limit: float) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     argv = [str(settings["command"]), *settings["args"]]
     try:
-        done = subprocess.run(argv, input=body, capture_output=True, timeout=limit)
+        done = subprocess.run(argv, input=body, capture_output=True, timeout=limit, check=False)
     except subprocess.TimeoutExpired:
         return abstain("deadline reached; no proposal")
     except OSError as error:

@@ -410,7 +410,8 @@ class ProposalListing(JudgeCase):
         self.run_hook("Stop")
         code, out, _ = self.listing("--record", "invented", "--limit", "0")
         self.assertEqual(code, 0)
-        code, out, err = self.listing("--record", "missing")
+        self.assertEqual(out, "unrelated: 0\n")
+        code, _out, err = self.listing("--record", "missing")
         self.assertNotEqual(code, 0)
         self.assertIn("missing", err)
 
