@@ -454,6 +454,21 @@ class ExtractClaudeCode(unittest.TestCase):
 
         self.assertIn("hologram", str(raised.exception))
 
+    def test_plugin_command_is_left_out_and_counted(self):
+        result = self.run_on(
+            [
+                user("Keep going.", "u-50", origin={"kind": "human"}),
+                user(
+                    "<command-message>ponytail:review</command-message>",
+                    "u-51",
+                    origin={"kind": "plugin", "name": "ponytail"},
+                ),
+            ]
+        )
+
+        self.assertEqual([m.text for m in result.messages], ["Keep going."])
+        self.assertEqual(result.left_out, {"origin.kind=plugin": 1})
+
     def test_unreadable_line_is_counted_and_the_rest_returned(self):
         result = self.run_on(
             [user("Keep going.", "u-10", origin={"kind": "human"}), '{"type": "user", "mess']
