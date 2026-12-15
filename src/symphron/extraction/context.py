@@ -16,7 +16,11 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
     synthetic = set(criteria["assistant"]["unshown_models"])
     controls = {c["tool"]: c for c in criteria["control"]}
     last = None
-    with open(transcript, "rb") as lines:
+    try:
+        lines = open(transcript, "rb")
+    except OSError:
+        return None  # the transcript is gone or unreadable: no context, and no failure
+    with lines:
         for line in lines:
             if not line.strip():
                 continue
