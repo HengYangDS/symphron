@@ -1,10 +1,6 @@
 """Extraction of a Codex session log, on invented records only."""
 
-import json
-import tempfile
-import time
 import unittest
-from pathlib import Path
 
 from codex_records import (
     DECLARED,
@@ -18,8 +14,6 @@ from codex_records import (
     stated,
     turn,
 )
-
-from symphron.extraction import UnknownFormat, read_codex
 
 
 class ExtractCodex(CodexCase):
