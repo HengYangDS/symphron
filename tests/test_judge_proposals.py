@@ -36,9 +36,16 @@ STUB = textwrap.dedent(
     here = Path(__file__).resolve().parent
     payload = json.loads(sys.stdin.read())
     (here / "last_input.json").write_text(json.dumps(payload, ensure_ascii=False))
+    with (here / "calls").open("a") as calls:
+        calls.write("call\\n")
     mode = (here / "mode").read_text().strip() if (here / "mode").exists() else "proposal"
     if mode == "sleep":
         time.sleep(30)
+    if mode == "not_ready":
+        print(json.dumps({{"kind": "ambiguous", "target": None, "reading": None,
+            "language": "unknown", "confidence": 0.0, "evidence_span": "",
+            "abstain_reason": "model not loaded; loading it; no proposal"}}))
+        sys.exit(0)
     if mode == "noise":
         print("not json")
         sys.exit(0)
