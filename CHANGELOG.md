@@ -4,6 +4,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- A judge sidecar at the end of a Claude Code turn: when `config.toml` names one with the optional
+  `[judge]` table (`command`, `args`, `timeout_seconds`), the hook judges the latest message the
+  person sent after the ledgers are updated and appends the answer, or an abstention naming the
+  reason, to `proposals.jsonl` beside the ledgers; the ledgers and the body are not changed.
+  `symphron proposals [--record NAME] [--limit N]` prints the stored proposals as cards,
+  abstention lines and the count of unrelated answers.
+
 ### Changed
 
 - `symphron record status` states the time of the last ledger update and of the last delivery in

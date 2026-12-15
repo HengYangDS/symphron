@@ -302,6 +302,48 @@ def extend(home: Path, name: str, until: str, today: dt.date) -> None:
         raise ConfigFault(f"the new end date cannot be written ({error})") from None
 
 
+class JudgeFault(Exception):
+    """The configuration's `[judge]` table cannot be used."""
+
+
+def judge(home: Path) -> dict | None:
+    """The judge sidecar the configuration names, or None when it names none. A malformed table
+    is a fault of its own: the hook still updates the ledgers and records an abstention for it."""
+    path = path_of(home)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as error:
+        raise JudgeFault(f"{path} cannot be read ({error})") from None
+    try:
+        table = tomllib.loads(text).get("judge")
+    except tomllib.TOMLDecodeError as error:
+        raise JudgeFault(f"{path} is not valid TOML ({error})") from None
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise JudgeFault(f"{path}: `judge` must be a [judge] table")
+    command = table.get("command")
+    if not (isinstance(command, str) and command and Path(command).expanduser().is_absolute()):
+        raise JudgeFault(f"{path}: `[judge]` needs `command`, an absolute path (found {command!r})")
+    args = table.get("args", [])
+    if not (isinstance(args, list) and all(isinstance(a, str) for a in args)):
+        raise JudgeFault(f"{path}: `[judge] args` must be a list of strings (found {args!r})")
+    timeout = table.get("timeout_seconds")
+    if timeout is not None and not (
+        isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and timeout > 0
+    ):
+        raise JudgeFault(
+            f"{path}: `[judge] timeout_seconds` must be a positive number (found {timeout!r})"
+        )
+    return {
+        "command": Path(command).expanduser(),
+        "args": list(args),
+        "timeout_seconds": float(timeout) if timeout is not None else None,
+    }
+
+
 def outside(records: list[dict], cwd) -> str | None:
     """One line naming a directory that lies in no record's scope, for a session starting there;
     None when the directory is in one, when every record serves by session id instead of by scope,

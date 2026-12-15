@@ -33,6 +33,7 @@ from ..extraction import (
 from ..record import Unfinished, project, store_words
 from ..record.config import NAME, ConfigFault, outside, records, serving
 from ..record.registry import STAMP, local_time
+from .judge import propose
 
 # The session-start sources that follow words already in the conversation, so the projection is
 # sent with a line saying earlier projections are replaced. A `startup` session holds none, and its
@@ -99,21 +100,26 @@ def _codex_reader(transcript: Path):
     return read
 
 
-def _update(record: dict, session: str, now: str, work) -> None:
+def _update(record: dict, session: str, now: str, work, *, deadline: float | None = None):
     """Run one update of the ledgers and keep its outcome in the session's status. The status says
     `running` first, so an update the agent stops shows as unfinished. `work` is given the
     update's deadline (a `time.monotonic()` value), stores what it reads, and returns what the
-    status adds; the `faults` it returns, or a failure it raises, make the update a failure."""
+    status adds; the `faults` it returns, or a failure it raises, make the update a failure.
+    It returns the `fresh` value `work` returned (messages stored in this update), or None."""
     status_path = _status_path(record, session)
+    fresh = None
     try:
         _write_json(status_path, {"state": "running", "started_at": now})
     except OSError:
         # nothing can be written beside the ledgers; the next projection fails on the same folder
         # and says so
-        return
+        return None
     try:
-        found = work(time.monotonic() + _update_limit())
+        found = work(time.monotonic() + _update_limit() if deadline is None else deadline)
+        fresh = found.pop("fresh", None)
         faults = found.pop("faults", None)
+        if not isinstance(fresh, list):
+            fresh = None
         status = (
             {"state": "failed", "failed_at": now, "error": "; ".join(faults)[:1200]}
             if faults
@@ -140,6 +146,7 @@ def _update(record: dict, session: str, now: str, work) -> None:
         _write_json(status_path, status)
     except OSError:
         pass  # the status still says `running`, which the next projection reports as unfinished
+    return fresh
 
 
 def _whole(record: dict, read):
@@ -191,8 +198,9 @@ def _claude_code_work(record: dict, transcript: Path):
     def held(cursor: Cursor | None) -> int:
         return len(cursor.questions.get("held") or []) if cursor else 0
 
-    def one(file: Path, cursor: Cursor | None, deadline: float) -> tuple[int, int]:
-        """Continue one session record; the bytes it leaves and the records it holds."""
+    def one(file: Path, cursor: Cursor | None, deadline: float, fresh: list) -> tuple[int, int]:
+        """Continue one session record; the bytes it leaves and the records it holds. The
+        messages `store_words` stored, in the order they came, are appended to `fresh`."""
         size = file.stat().st_size
         if cursor is not None and cursor.offset == size:
             return 0, held(cursor)  # unchanged since it was read: one stat
@@ -210,7 +218,9 @@ def _claude_code_work(record: dict, transcript: Path):
                     deadline=deadline,
                 )
             if found.messages:
-                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+                added, _ = store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+                if added:
+                    fresh.extend(found.messages[:added])
         except Unfinished:
             return size - found.began, held(cursor)  # the cursor stays; the next update rereads
         _write_json(_cursor_path(ledgers, file), {"path": str(file)} | found.cursor.as_dict())
@@ -224,10 +234,10 @@ def _claude_code_work(record: dict, transcript: Path):
             beside = claude_code_record_beside(transcript, session)
             named[beside if beside.exists() else read_before.get(session, beside)] = session
         continued = [file for file in cursors if not names or file.stem in names]
-        behind, waiting, missing, faults = 0, 0, [], []
+        behind, waiting, missing, faults, fresh = 0, 0, [], [], []
         for file in dict.fromkeys([transcript, *continued, *named]):
             try:
-                left, holding = one(file, cursors.get(file), deadline)
+                left, holding = one(file, cursors.get(file), deadline, fresh)
             except FileNotFoundError:
                 if file == transcript:
                     faults.append(f"{file}: the session's record is not there")
@@ -239,7 +249,7 @@ def _claude_code_work(record: dict, transcript: Path):
                 continue
             behind, waiting = behind + left, waiting + holding
         found = {"behind": behind, "missing": missing, "waiting": waiting}
-        return found | ({"faults": faults} if faults else {})
+        return found | ({"faults": faults} if faults else {}) | {"fresh": fresh}
 
     return work
 
@@ -424,7 +434,32 @@ def handle(
     if event == "Stop":
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
-            _update(record, session, now, _claude_code_work(record, Path(transcript)))
+            update_deadline = time.monotonic() + _update_limit()
+            fresh = _update(
+                record,
+                session,
+                now,
+                _claude_code_work(record, Path(transcript)),
+                deadline=update_deadline,
+            )
+            people = [
+                message
+                for message in fresh or ()
+                if message.agent == "claude-code"
+                and message.session == session
+                and message.source in ("own", "control")
+            ]
+            if people:
+                # the judge shares what is left of the update's own budget
+                propose(
+                    home,
+                    record,
+                    session,
+                    people,
+                    Path(transcript),
+                    update_deadline,
+                    now,
+                )
         return None
     if projects:
         return _deliver(record, "claude-code", event, source, session, now)

@@ -26,6 +26,13 @@ lock_wait_seconds = 5
 timeout_seconds = 15
 allowance_seconds = 5
 
+# The judge sidecar: an external command that reads one JSON message and its context and writes
+# one JSON proposal. It is named by `[judge]` in config.toml; these are the defaults when the
+# configuration names none, and the limits the hook applies whatever it names.
+[judge]
+timeout_seconds = 8
+context_limit = 4000
+
 # The agreement state (record format 3.1). An answer is matched on its whole text, trimmed, with whitespace
 # runs collapsed and trailing sentence punctuation dropped, so "同意。" matches and "同意，但……" does not.
 [agreement]
