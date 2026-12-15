@@ -20,6 +20,9 @@ message_columns = [
 ]
 session_columns = ["id", "source", "model_config"]
 
+# Checked on a store of each listed version: `messages` carries the index `idx_messages_session_id`
+# on (session_id, id), which serves the read's range query for one session.
+
 # `messages.content` holding structured parts starts with this marker, followed by JSON.
 content_json_prefix = "\u0000json:"
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -74,9 +75,11 @@ def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
     return found
 
 
-def _known_roles(db: sqlite3.Connection, criteria: dict) -> None:
-    """Stop on a role no row is expected to hold, wherever the read starts."""
-    for (role,) in db.execute("SELECT DISTINCT role FROM messages"):
+def _known_roles(rows, criteria: dict) -> None:
+    """Stop on a role no row this read takes is expected to hold. A row is checked as it is read,
+    so a whole read checks every row and a continued one checks the rows it adds."""
+    for row in rows:
+        role = row["role"]
         if role != criteria["user_role"] and role not in criteria["other_roles"]:
             raise UnknownFormat(
                 f"message role {role!r} is not in the criteria for {criteria['agent']}"
@@ -372,21 +375,41 @@ def extract_hermes(path: Path) -> Extraction:
         _columns(db, "messages", criteria["message_columns"], criteria["agent"])
         _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
         sessions = _sessions(db, criteria)
-        _known_roles(db, criteria)
         rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
+        _known_roles(rows, criteria)
     finally:
         db.close()
     _said(result, _events(result, rows, sessions, criteria), sessions, criteria, None)
     return result
 
 
+def _to_a_message_boundary(rows: list, deadline: float | None) -> tuple[list, int]:
+    """The rows a read takes now and how many it leaves. Past `deadline` (a `time.monotonic()`
+    value) a read stops where the message changes, so that a message's copies are decided
+    together, and it takes at least one message, so that every read moves."""
+    if deadline is None or not rows:
+        return rows, 0
+    for number in range(1, len(rows)):
+        changed = rows[number]["message_uid"] != rows[number - 1]["message_uid"]
+        if changed and time.monotonic() >= deadline:
+            return rows[:number], len(rows) - number
+    return rows, 0
+
+
 @_stops_on_an_unexpected_shape
-def read_hermes(path: Path, session: str, place: dict | None = None) -> Read:
+def read_hermes(
+    path: Path,
+    session: str,
+    place: dict | None = None,
+    *,
+    deadline: float | None = None,
+) -> Read:
     """Read what one session's store gained since `place`, or all of that session's rows when it
-    was never read, and return the messages whose returned copy is among them. A store may hold a
-    message twice: the copies of a message this read sees are the store's rows of that message in
-    the session and the sessions it branched from, the ones the client writes a branch's copy
-    beside. A row changed in place states the same text, so it is not read again."""
+    was never read, until its end or `deadline` (a `time.monotonic()` value), and return the
+    messages whose returned copy is among the rows read. A store may hold a message twice: the
+    copies of a message this read sees are the store's rows of that message in the session and the
+    sessions it branched from, the ones the client writes a branch's copy beside. A row changed in
+    place states the same text, so it is not read again."""
     criteria = _criteria("hermes")
     through = int(place["through"]) if place is not None else 0
     result = Extraction()
@@ -396,7 +419,6 @@ def read_hermes(path: Path, session: str, place: dict | None = None) -> Read:
         _columns(db, "messages", criteria["message_columns"], criteria["agent"])
         _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
         sessions = _sessions(db, criteria)
-        _known_roles(db, criteria)
         rows = (
             db.execute(
                 "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id",
@@ -405,6 +427,8 @@ def read_hermes(path: Path, session: str, place: dict | None = None) -> Read:
             if session in sessions
             else []
         )
+        rows, left_over = _to_a_message_boundary(rows, deadline)
+        _known_roles(rows, criteria)
         chain = _chain(sessions, session) if session in sessions else []
         uids = sorted(
             {
@@ -427,7 +451,18 @@ def read_hermes(path: Path, session: str, place: dict | None = None) -> Read:
         )
     finally:
         db.close()
+    # a new row with no uid is not one of the copies asked for, and the whole read stops on it or
+    # leaves it out; it is handed over at the end, so that this read does the same
+    stray = [
+        row for row in rows if not (isinstance(row["message_uid"], str) and row["message_uid"])
+    ]
     new = [row["id"] for row in rows]
-    _said(result, _events(result, copies, sessions, criteria), sessions, criteria, set(new))
+    _said(
+        result,
+        _events(result, [*copies, *stray], sessions, criteria),
+        sessions,
+        criteria,
+        set(new),
+    )
     place = {"through": max(new, default=through)}
-    return Read(result.messages, result.unreadable_lines, place, True, 0)
+    return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)
