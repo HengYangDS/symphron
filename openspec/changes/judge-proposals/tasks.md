@@ -16,5 +16,5 @@
 ## 4. Documentation and close
 
 - [x] 4.1 Document the `[judge]` table and `symphron proposals` in `docs/en/guide.md`, `docs/zh/guide.md` and `CHANGELOG.md` under `[Unreleased]`; done when all three name them.
-- [ ] 4.2 Answer the independent review of the whole change; done when every finding is answered in code or in `design.md`.
+- [x] 4.2 Answer the independent review of the whole change; done when every finding is answered in code or in `design.md`.
 - [ ] 4.3 Pass the full proof of the change head; done when `ethos prove --full` reports `proven`.
