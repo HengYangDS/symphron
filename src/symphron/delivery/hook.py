@@ -319,7 +319,14 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
             budget=record["budget"],
             now=now,
         )
-        context = f"{_status_line(record, session)}\n{projection.text}"
+        from . import review as review_module
+
+        try:
+            waiting = review_module.waiting_line(len(review_module.accepted_waiting(record)))
+        except Exception:
+            waiting = ""  # a body that cannot be parsed is reported by the projection itself
+        status = _status_line(record, session) + (f"\n{waiting}" if waiting else "")
+        context = f"{status}\n{projection.text}"
     except Exception as error:  # shown to the agent in place of the projection
         projection = None
         context = (

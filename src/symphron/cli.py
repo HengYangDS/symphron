@@ -3,6 +3,8 @@
 always exit 0, so that they never block a turn. `symphron install` plans, applies, checks or
 uninstalls what Symphron writes into each agent's configuration. `symphron record init` adopts a
 body and declares where it is in force; `symphron record status` reports every record.
+`symphron proposals --stats` and `symphron proposals --accepted` print the review measures and
+the accepted cards the body does not yet quote; `symphron proposals review` stores verdicts;
 `symphron --version` names the release that was installed."""
 
 from __future__ import annotations
@@ -216,11 +218,16 @@ def _proposals(argv: list[str]) -> int:
 
     usage = (
         "usage: symphron proposals [--record NAME] [--limit N]\n"
+        "       symphron proposals --stats [--record NAME]\n"
+        "       symphron proposals --accepted [--record NAME]\n"
         "       symphron proposals review [--record NAME]"
     )
     reviewing = argv[:1] == ["review"]
     if reviewing:
         argv = argv[1:]
+    mode = None
+    if argv[:1] in (["--stats"], ["--accepted"]):
+        mode, argv = argv[0][2:], argv[1:]
     name, limit, index = None, None, 0
     while index < len(argv):
         item = argv[index]
@@ -232,7 +239,7 @@ def _proposals(argv: list[str]) -> int:
             if item == "--record":
                 name = argv[index]
             else:
-                if reviewing:
+                if reviewing or mode is not None:
                     print(usage, file=sys.stderr)
                     return 2
                 try:
@@ -262,6 +269,37 @@ def _proposals(argv: list[str]) -> int:
         from symphron.delivery import review
 
         return review.review(home, declared)
+    if mode == "stats":
+        from symphron.delivery import review
+
+        _write("\n".join(review.measures(declared)) + "\n")
+        return 0
+    if mode == "accepted":
+        from symphron.delivery import review
+        from symphron.record import BodyFault
+
+        lines = []
+        try:
+            for record in declared:
+                waiting = review.accepted_waiting(record)
+                if not waiting:
+                    continue
+                lines.append(f"{record['name']}:")
+                for card in waiting:
+                    lines.append(f"  {card['level']}: {card['reading']}")
+                    lines.append(f"    message: {card['text']!r}")
+                    proposed = card.get("proposed") or {}
+                    if proposed.get("kind") != card["level"] or (
+                        proposed.get("reading") != card["reading"]
+                    ):
+                        lines.append(
+                            f"    proposed: {proposed.get('kind')} — {proposed.get('reading')}"
+                        )
+        except BodyFault as fault:
+            print(f"symphron proposals: {fault}", file=sys.stderr)
+            return 1
+        _write("\n".join(lines) + "\n" if lines else "no accepted card is waiting for the body\n")
+        return 0
     lines, cards, unrelated, abstentions, stored = [], 0, 0, 0, 0
     for record in declared:
         ledgers = record["ledgers"]

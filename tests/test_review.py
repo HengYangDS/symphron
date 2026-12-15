@@ -9,7 +9,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from test_judge_proposals import JudgeCase, questions, user
+from test_judge_proposals import SESSION, JudgeCase, questions, user
 
 from symphron.cli import main
 from symphron.record import entries
