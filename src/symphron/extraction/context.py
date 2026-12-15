@@ -17,7 +17,7 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
     controls = {c["tool"]: c for c in criteria["control"]}
     last = None
     try:
-        lines = open(transcript, "rb")
+        lines = open(transcript, "rb")  # noqa: SIM115 - opened first so that a missing file is one branch
     except OSError:
         return None  # the transcript is gone or unreadable: no context, and no failure
     with lines:
