@@ -109,6 +109,31 @@ Three habits make the record useful, and they belong in the same convention abov
 - The agent restates its reading of an item whenever its reading could change what it does: before acting on the item, when the item changed, and when the person's words admit more than one reading. It restates one item at a time, in the form above.
 - Before an action an item allows, the agent reads the whole item, not only its projection line. A projection line is a reminder; the body is the item.
 
+## Reading proposals from a judge sidecar
+
+Symphron can ask an external judge command to propose a reading of each message you send through
+Claude Code (`[judge]` in `config.toml`, a command outside this repository):
+
+```toml
+[judge]
+command = "/absolute/path/to/your-judge"
+args = ["--timeout", "8"]   # optional
+timeout_seconds = 8         # optional; the default is in conventions.toml
+```
+
+At the end of a turn, after the ledgers are updated, the hook judges the latest message you sent
+and appends the answer to `proposals.jsonl` beside the ledgers. The proposal is not applied: your
+words, readings and the record body are not changed. A judge that is missing, exits with an error,
+times out, writes something that is not one JSON object, or answers with an unknown kind is
+recorded as an abstention with its reason. An answer about agreement (`confirm`, `reject`,
+`no_change`) is kept only when the whole message is on the record's own answer list and a
+restatement is stored; otherwise it is an abstention too. Without a `[judge]` table the hook writes
+no proposals.
+
+`symphron proposals [--record NAME] [--limit N]` prints the stored proposals: one card per proposed
+reading with its message, kind, confidence, reading and evidence, one line per abstention, and the
+count of unrelated answers. It reads only.
+
 ## Measure the effect
 
 Count for a week without Symphron and a week with it:

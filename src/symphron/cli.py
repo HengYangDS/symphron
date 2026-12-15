@@ -29,10 +29,13 @@ def main(argv: list[str] | None = None) -> int:
         return _install(argv[1:])
     if argv[:1] == ["record"]:
         return _record(argv[1:])
+    if argv[:1] == ["proposals"]:
+        return _proposals(argv[1:])
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
-            "input)\n       symphron --version",
+            "input)\n       symphron proposals [--record NAME] [--limit N]\n"
+            "       symphron --version",
             file=sys.stderr,
         )
         return 2
@@ -199,6 +202,130 @@ def _status_lines(found: list[dict]) -> str:
                 f"`symphron record extend --name {record['name']} --until <YYYY-MM-DD>`"
             )
     return "\n".join(lines) + "\n"
+
+
+def _proposals(argv: list[str]) -> int:
+    """`symphron proposals [--record NAME] [--limit N]`: print the proposals the hook stored,
+    one card per proposed reading, one line per abstention, and the count of unrelated answers;
+    reads only."""
+    import datetime as dt
+
+    from symphron.record import ConfigFault, entries, records
+
+    usage = "usage: symphron proposals [--record NAME] [--limit N]"
+    name, limit, index = None, None, 0
+    while index < len(argv):
+        item = argv[index]
+        if item in ("--record", "--limit"):
+            if index + 1 >= len(argv):
+                print(usage, file=sys.stderr)
+                return 2
+            index += 1
+            if item == "--record":
+                name = argv[index]
+            else:
+                try:
+                    limit = int(argv[index])
+                except ValueError:
+                    print(usage, file=sys.stderr)
+                    return 2
+                if limit < 0:
+                    print(usage, file=sys.stderr)
+                    return 2
+        else:
+            print(usage, file=sys.stderr)
+            return 2
+        index += 1
+    home = _home()
+    try:
+        declared = records(home, dt.date.today())
+    except ConfigFault as fault:
+        print(f"symphron proposals: {fault}", file=sys.stderr)
+        return 1
+    if name is not None:
+        declared = [record for record in declared if record["name"] == name]
+        if not declared:
+            print(f"symphron proposals: no record named {name}", file=sys.stderr)
+            return 1
+    lines, cards, unrelated, abstentions, stored = [], 0, 0, 0, 0
+    for record in declared:
+        ledgers = record["ledgers"]
+        path = ledgers / "proposals.jsonl"
+        if not path.exists():
+            continue
+        texts = {}
+        words = ledgers / "words.jsonl"
+        if words.exists():
+            for word in entries(words):
+                texts[
+                    (
+                        word.get("agent"),
+                        word.get("session"),
+                        word.get("message_id"),
+                        word.get("timestamp"),
+                        word.get("question"),
+                    )
+                ] = word.get("text", "")
+        record_lines = []
+        for entry in entries(path):
+            stored += 1
+            answer = entry.get("answer") or {}
+            key = (
+                entry.get("agent"),
+                entry.get("session"),
+                entry.get("message_id"),
+                entry.get("time"),
+                entry.get("question"),
+            )
+            text = texts.get(key, "")
+            kind = answer.get("kind")
+            if kind == "ambiguous":
+                abstentions += 1
+                record_lines.append(
+                    f"  abstain: {text!r} — {answer.get('abstain_reason') or 'no reason given'}"
+                )
+                continue
+            if kind == "unrelated":
+                unrelated += 1
+                record_lines.append(f"  unrelated: {text!r}")
+                continue
+            if limit is not None and cards >= limit:
+                continue
+            cards += 1
+            target = answer.get("target")
+            where = (
+                f" -> {target['entry']} v{target.get('version')}"
+                if isinstance(target, dict) and target.get("entry")
+                else ""
+            )
+            confidence = answer.get("confidence")
+            shown = f"{confidence:.2f}" if isinstance(confidence, (int, float)) else "—"
+            card = [
+                f"[{record['name']}] {text!r}",
+                f"  {kind}{where} (confidence {shown})",
+            ]
+            if answer.get("reading"):
+                card.append(f"  reading: {answer['reading']}")
+            if answer.get("evidence_span"):
+                card.append(f"  evidence: {answer['evidence_span']}")
+            for part in answer.get("answers") or []:
+                if isinstance(part, dict):
+                    card.append(
+                        f"  answer: {part.get('question')} -> {part.get('answer')}"
+                        f" ({part.get('verdict')})"
+                    )
+            record_lines.append("\n".join(card))
+        if record_lines:
+            lines.append(f"{record['name']}:")
+            lines.extend(record_lines)
+    if stored == 0:
+        _write("no proposal has been stored yet\n")
+        return 0
+    lines.append(f"unrelated: {unrelated}")
+    if abstentions:
+        lines.append(f"abstentions: {abstentions}")
+    _write("\n".join(lines) + "\n")
+    return 0
 
 
 def _install(argv: list[str]) -> int:
