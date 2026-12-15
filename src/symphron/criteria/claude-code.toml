@@ -44,6 +44,8 @@ contradicts_human = ["system"]
 human = "own"
 peer = "relayed"
 task-notification = "other"
+# A plugin's slash command and the text the client puts in front of it (client 2.1.345).
+plugin = "other"
 
 # Record types that carry a message with the user's role. `read` are extracted; `copies` repeat
 # what was sent to the model and are not read; a user-role message in any other type stops the run.
