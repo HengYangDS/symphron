@@ -140,6 +140,77 @@ class PreviousTurnFromTheEnd(unittest.TestCase):
             handle.write(json.dumps(user("No newline after me.", "u-1")))
         self.assertEqual(self.previous("u-1"), "A turn.")
 
+    def write_lines(self, lines, newline=b"\n"):
+        """Raw lines, records given as dicts and anything else as the bytes written."""
+        raw = [
+            json.dumps(line, ensure_ascii=False).encode() if isinstance(line, dict) else line
+            for line in lines
+        ]
+        self.transcript.write_bytes(newline.join(raw) + newline)
+
+    def test_blank_unreadable_and_non_object_lines_are_passed_over(self):
+        self.write_lines(
+            [
+                assistant("a-1", text("The turn.")),
+                b"",
+                b"   ",
+                b"not json",
+                b"[1, 2]",
+                user("The message.", "u-1"),
+            ]
+        )
+        self.assertEqual(self.previous("u-1"), "The turn.")
+
+    def test_api_errors_and_synthetic_turns_are_not_shown(self):
+        synthetic = assistant("a-syn", text("Written by the client."))
+        synthetic["message"]["model"] = "<synthetic>"
+        self.write(
+            [
+                assistant("a-1", text("Shown.")),
+                assistant("a-err", text("An error."), isApiErrorMessage=True),
+                synthetic,
+                user("The message.", "u-1"),
+            ]
+        )
+        self.assertEqual(self.previous("u-1"), "Shown.")
+
+    def test_a_question_asked_by_a_buttons_control_is_the_previous_turn(self):
+        asked = {"ask": "Ship it?", "actions": [{"label": "Yes"}, {"label": "Not yet"}]}
+        self.write(
+            [
+                assistant("a-1", text("Not this one.")),
+                assistant("a-2", tool("mcp__ccd_turn__wrap_up", asked)),
+                user("Yes", "u-1"),
+            ]
+        )
+        self.assertEqual(self.previous("u-1"), "Ship it?")
+
+    def test_crlf_line_endings_are_read(self):
+        self.write_lines(
+            [assistant("a-1", text("A turn.")), user("A message.", "u-1")], newline=b"\r\n"
+        )
+        self.assertEqual(self.previous("u-1"), "A turn.")
+
+    def test_an_empty_transcript_has_no_previous_turn(self):
+        self.transcript.write_bytes(b"")
+        self.assertIsNone(self.previous("u-1"))
+
+    def test_a_character_split_across_blocks_is_read_whole(self):
+        turn = "€" * BLOCK  # three bytes each, so block boundaries fall inside characters
+        self.write([assistant("a-1", text(turn)), user("A message.", "u-1")], filler=5)
+        self.assertEqual(self.previous("u-1", limit=2 * BLOCK), turn)
+
+    def test_the_nearest_of_two_equal_message_ids_is_taken(self):
+        self.write(
+            [
+                assistant("a-1", text("First turn.")),
+                user("A message.", "u-dup"),
+                assistant("a-2", text("Second turn.")),
+                user("A message.", "u-dup"),
+            ]
+        )
+        self.assertEqual(self.previous("u-dup"), "Second turn.")
+
 
 if __name__ == "__main__":
     unittest.main()
