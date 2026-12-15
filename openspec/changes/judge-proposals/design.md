@@ -54,12 +54,18 @@ the fault.
 
 ### 2. Where and when the judge runs
 
-In `handle`, on `Stop`, after the ledgers are updated. `_claude_code_work` collects the messages
-`store_words` stored from this session's transcript in this update; the hook keeps the last one
-whose source is `own` or `control`. The remaining time to the update's deadline is the judge's
-timeout limit: the sidecar's own `timeout_seconds` and the remaining budget, whichever is smaller.
-If no time is left, an abstention is recorded with the reason. The hook runs the sidecar with
-`subprocess.run` (input as UTF-8 JSON, captured output, the deadline as its timeout).
+In `handle`, on `Stop`, after the ledgers are updated. `_claude_code_work` returns the messages
+each read found for the served session, and `_update` passes them back to the caller; the hook
+keeps the ones whose source is `own` or `control` and judges the last. (The messages the read
+found, not the count `store_words` reports as added: that count also holds entries already in the
+ledger, so slicing by it could name a message the person did not just send.) The update's deadline
+is fixed once, before the update runs, and the judge shares it: the sidecar's own
+`timeout_seconds` and the time left to that deadline, whichever is smaller. If no time is left,
+an abstention is recorded with the reason. The hook runs the sidecar with `subprocess.run` (input
+as UTF-8 JSON, captured output, that limit as its timeout).
+
+A payload that cannot be built is stored as an abstention too (`input cannot be built (...)`),
+so no error in building the input can reach the hook's caller.
 
 ### 3. Input built from the contract
 
@@ -67,8 +73,9 @@ If no time is left, an abstention is recorded with the reason. The hook runs the
   (`own` for `own`, `control_reply` for `control`), `control`, `question`, `evidence`.
 - `context.previous_agent_message`: the last assistant turn before this message in the
   transcript: its shown text blocks and the questions of control calls (`AskUserQuestion` and
-  `wrap_up`), joined and cut to 4000 characters, skipping records the criteria mark as unshown
-  (flags, synthetic model). `context.answered_question` is the message's own `question` field for
+  `wrap_up`), joined and cut to `[judge] context_limit` characters (`conventions.toml`, 4000),
+  skipping records the criteria mark as unshown (flags, synthetic model). A transcript that
+  cannot be opened gives no previous message and no failure. `context.answered_question` is the message's own `question` field for
   a control reply, absent otherwise.
 - `record.items` is always empty (see Non-Goals). `record.last_restated` is the last restatement
   in this session that names a stored reading version: `entry`, `version`, and `messages_ago`
