@@ -14,6 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   it takes does not grow with the session.
   `symphron proposals [--record NAME] [--limit N]` prints the stored proposals as cards,
   abstention lines and the count of unrelated answers.
+- `symphron proposals review [--record NAME]` answers the cards in the terminal, one at a time,
+  and appends each verdict to `reviews.jsonl`; before the cards it judges again each abstention
+  for a reason on `[judge] retry_reasons` (the deadline reached, the model not loaded) with
+  `[judge] review_timeout_seconds`. `symphron proposals --stats` prints the review measures and
+  `symphron proposals --accepted` lists accepted cards the body does not quote yet; while any
+  wait, the projection carries one line with their count.
 
 ### Changed
 

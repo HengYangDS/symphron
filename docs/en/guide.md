@@ -134,6 +134,31 @@ no proposals.
 reading with its message, kind, confidence, reading and evidence, one line per abstention, and the
 count of unrelated answers. It reads only.
 
+`symphron proposals review [--record NAME]` lets you answer the cards in the terminal, one at a
+time, newest first. Before the first card, a message whose latest answer is an abstention because
+the hook's deadline was reached or the model was not loaded yet is judged again with the longer
+limit `[judge] review_timeout_seconds` names (every reason it retries is on `[judge]
+retry_reasons`); the new answer is appended to `proposals.jsonl` as a `rejudge` entry. For each
+card:
+
+- Enter accepts it as proposed;
+- a level's number (1 for the first of `[body] levels`) accepts it with that level, and `e` then
+  a line accepts it with your reading (an empty line keeps the old one); a number followed by `e`,
+  such as `2e`, does both;
+- `r` rejects it, `s` skips it for the next review, `q` or the end of input stops.
+
+Each verdict is appended at once to `reviews.jsonl` beside the ledgers, with the level and reading
+you kept, what the judge proposed, and the seconds the card was on screen; a reviewed message is
+not shown again, and a verdict cannot be changed once stored. Symphron never edits the record body:
+when the agent's projection goes out, one line after the status says how many accepted cards the
+body does not yet quote and names the command below.
+
+`symphron proposals --accepted [--record NAME]` lists those accepted cards with the level and
+reading to write; a message counts as written once an item's `Words` quote appears in it verbatim.
+`symphron proposals --stats [--record NAME]` prints the review measures: accepted and rejected
+cards, the share of accepted cards whose level and whose reading you changed, the median and mean
+seconds per card, and the cards and abstentions still waiting.
+
 ## Measure the effect
 
 Count for a week without Symphron and a week with it:

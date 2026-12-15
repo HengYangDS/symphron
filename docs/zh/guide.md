@@ -124,6 +124,16 @@ timeout_seconds = 8         # 可选；缺省值在 conventions.toml
 
 `symphron proposals [--record NAME] [--limit N]` 打印已存的提案：每条提案一张卡，带原话、类别、置信度、读法和证据；每条弃权一行；最后给出无关回答的条数。这个命令只读。
 
+`symphron proposals review [--record NAME]` 让你在终端里逐张审卡，从最新的开始。出卡之前，最新一次回答是因钩子到期或模型还没载入而弃权的消息，会用 `[judge] review_timeout_seconds` 给的较长时限重新判断一次（哪些原因重判，列在 `[judge] retry_reasons` 里；弃权原因以其中某项开头就重判）；新回答作为一条 `rejudge` 记录追加到 `proposals.jsonl`。每张卡：
+
+- 直接回车：按提案接受；
+- 打个级别序号（`[body] levels` 的第几个）：改级别后接受；打 `e` 再写一行：改读法后接受（空行保留原读法）；序号加 `e`（如 `2e`）：两样都改；
+- `r` 拒绝；`s` 跳过，下次再审；`q` 或输入结束则停下。
+
+每个决定立即追加到账本旁的 `reviews.jsonl`，记下你保留的级别和读法、判断提议的级别和读法、以及卡片在屏幕上停留的秒数。审过的消息不再出现，存下的决定也不能再改。Symphron 不写记录正文：给 Agent 的投影在状态行后面多一行，写明有多少张已接受的卡片正文还没引用，并告诉你下面这条命令。
+
+`symphron proposals --accepted [--record NAME]` 列出这些卡片和要写的级别、读法；某条消息一旦被正文某项的 `Words` 引文原文引用，就算写进去了。`symphron proposals --stats [--record NAME]` 打印审卡的三项指标：接受和拒绝的卡数，接受的卡里改过级别、改过读法的比例，每张卡秒数的中位数和平均数，以及还在等的卡片和弃权数。
+
 ## 怎么量效果
 
 不用 Symphron 数一周，用了再数一周：
