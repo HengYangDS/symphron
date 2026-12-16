@@ -21,3 +21,5 @@ A small library and command that keeps a person's own words, an agent's marked r
 
 - Tests: `PYTHONPATH=src python3.14 -m unittest discover -s tests`
 - Specification check: `openspec validate --all --strict`
+- Before a full proof: `ethos prove --readiness --execute --root <worktree>` runs every gate but the tests in seconds, on a committed head; queue the proof's ticket only once it passes.
+- After a landing that changes `src/`: `uv tool install --force <checkout>`, then compare the installed `symphron` package under `uv tool dir` with `src/symphron`, `__pycache__` aside.
