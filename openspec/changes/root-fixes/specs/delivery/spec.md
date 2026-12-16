@@ -16,11 +16,12 @@ that entry and record no failure.
   the next projection of that session states that the proposal was not stored and why, and the
   hook exits successfully
 
-#### Scenario: The status is written once per update
+#### Scenario: The failure joins the update's outcome
 
-- **WHEN** a turn ends with a judge configured and the proposal cannot be stored
+- **WHEN** a turn ends with a judge configured and the proposal cannot be stored, or the judge
+  fails in a way its own handling does not catch
 - **THEN** the session's status is written twice in that turn's end, once as the update starts and
-  once with the update's outcome and the failure together
+  once with the update's outcome and the failure together, and the outcome stays successful
 
 #### Scenario: A message whose proposal is already stored
 

@@ -14,15 +14,22 @@ class OneReader(unittest.TestCase):
     def test_no_module_outside_reading_calls_the_json_parser(self):
         offenders = []
         for path in sorted(SRC.rglob("*.py")):
-            if path.parent.name == "reading":
+            if path.parent == SRC / "reading":
                 continue
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in ("loads", "load")
-                    and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == "json"
+                    (isinstance(node, ast.ImportFrom) and node.module == "json")
+                    or (
+                        isinstance(node, ast.Import)
+                        and any(a.name == "json" and a.asname for a in node.names)
+                    )
+                    or (
+                        isinstance(node, ast.Attribute)
+                        and node.attr in ("loads", "load", "JSONDecoder", "raw_decode")
+                        and isinstance(node.value, ast.Name)
+                        and node.value.id == "json"
+                    )
+                    or (isinstance(node, ast.Attribute) and node.attr == "raw_decode")
                 ):
                     offenders.append(f"{path.relative_to(SRC)}:{node.lineno}")
         self.assertEqual(offenders, [], "JSON parsed outside `reading`: " + ", ".join(offenders))

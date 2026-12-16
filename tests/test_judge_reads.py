@@ -1,5 +1,5 @@
-"""A judged Claude Code turn end reads the words and question ledgers once each, and a store that
-fails leaves the judge to read that ledger itself."""
+"""A judged Claude Code turn end reads the words and question ledgers once each, and an empty
+snapshot is trusted rather than read again."""
 
 from pathlib import Path
 from unittest import mock

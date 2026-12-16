@@ -126,6 +126,7 @@ class Hook(HookCase):
         self.assertEqual(
             [(d["event"], d["chars"] == len(context)) for d in logged], [("UserPromptSubmit", True)]
         )
+        self.assertEqual((self.ledgers / "deliveries.jsonl").stat().st_mode & 0o777, 0o600)
 
     def test_a_resumed_compacted_or_forked_session(self):
         for source in ("resume", "compact", "fork"):

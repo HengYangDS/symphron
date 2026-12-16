@@ -49,5 +49,5 @@
 
 - [x] 6.1 Record the change in `CHANGELOG.md` under `[Unreleased]`; done when the entries name the
   behavior above.
-- [ ] 6.2 Answer the independent review of the whole change; done when every finding is answered
+- [x] 6.2 Answer the independent review of the whole change; done when every finding is answered
   in code or in `design.md`.

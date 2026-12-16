@@ -116,16 +116,17 @@ nothing. `_update` no longer returns the stored messages. The status is then
 written twice per turn end, `running` at the start and the outcome at the end, and
 `_note_proposal_failure` goes. The judge's time already comes from the update's deadline, so moving
 it inside `_update` changes no time limit. A failure the judge raises outside its own handling is
-recorded like any other update failure.
+caught in `handle`'s `after` and kept as the proposal's failure, so the update whose ledgers are
+already stored stays `done`, as the accepted scenario "The sidecar cannot be run" requires.
 
 ### 4. The per-session state moves to `delivery/session_state.py`
 
 The functions that name and read and write the files beside the ledgers, `_status_path`,
 `_write_json`, `_cursor_path`, `_cursors`, `_place_path`, `_place`, `_reach` and `_status_line`,
 move to `delivery/session_state.py` without changing what they do, named without the leading
-underscore since the hook calls them across modules. `delivery/__init__.py` exports `Ledgers` and
-`last_restated`, which the judge-read tests import through the package. `hook.py` keeps `_update`, the
-three clients' work functions, `_context`, `_deliver`, `_served` and the three `handle` entries.
+underscore since the hook calls them across modules. `delivery/__init__.py` exports `Ledgers`
+and `last_restated`, which the judge-read tests import through the package. `hook.py` keeps
+`_update`, the three clients' work functions, `_context`, `_deliver`, `_served` and the three `handle` entries.
 `tests/test_hook.py` is split the same way: the local-time tests (`LocalTime`) move to
 `tests/test_hook_status.py`. Measured with ETHOS's own counter after the move: `hook.py` 407
 effective lines (from 494), `session_state.py` 85, `tests/test_hook.py` 417 (from 500),
@@ -140,6 +141,18 @@ effective lines (from 494), `session_state.py` 85, `tests/test_hook.py` 417 (fro
   to do.
 - The judge's snapshot can miss an append made by another process after the store (unchanged from
   `audit-leftovers`).
+- The status now reads `running` while the judge runs, up to its time limit, where before it read
+  `done`. A hook the client kills during the judge leaves `running`, and the next projection says
+  the update did not finish although its ledgers are stored; that projection only adds a caution
+  and the next turn's end writes the status again. Writing `done` before the judge would cost a
+  third write on every turn end with a proposal failure.
+- `reading.loads` scans the whole text for brackets before parsing. A text with no more opening
+  brackets than the limit skips the scan, so a large line of prose or tool output costs one count
+  of each bracket character (about 20 ms for 10 MB) rather than a token scan (about 220 ms).
+- The one-step writer's requirement sits in the `record` specification, where the symbolic-link
+  report came from, while the code lives in `reading` and serves `install` and `delivery` too.
+  The `reading` specification's Purpose names only the bounded read; moving the requirement is a
+  wording change left for the next Change that touches `reading`.
 - Moving functions between modules breaks any outside code that imported them by module path; they
   are all underscore names and none is in a package's `__all__`.
 

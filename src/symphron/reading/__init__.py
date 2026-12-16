@@ -43,6 +43,8 @@ def load(stream: IO[str]) -> Any:
 def _refuse_past_the_limit(text: str) -> None:
     """Refuse at the first level past `MAX_DEPTH`; brackets inside a string, escaped or not, do not
     count."""
+    if text.count("[") + text.count("{") <= MAX_DEPTH:
+        return  # nesting cannot pass the limit without that many opening brackets
     depth = 0
     for token in _TOKEN.findall(text):
         if token[0] == '"':
