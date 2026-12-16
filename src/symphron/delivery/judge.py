@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..extraction import Message, claude_code_previous_message, conventions
-from ..record import JudgeFault, answer_text, append, entries
+from ..record import JudgeFault, RewrittenWords, answer_text, append, entries
 from ..record.config import judge as judge_settings
 
 AGREEMENT = ("confirm", "reject", "no_change")
@@ -288,12 +288,13 @@ def propose(
     transcript: Path,
     deadline: float,
     now: str,
-) -> None:
+) -> str | None:
     """Judge the latest own or control message stored in this update and append one entry to the
     record's proposals ledger. Without a configured judge nothing is written; every failure is an
-    abstention entry with its reason."""
+    abstention entry with its reason. A message that already has its entry keeps it and is not a
+    failure. Returns None when nothing failed, else the error that stopped the entry."""
     if not messages:
-        return
+        return None
     # For a form answer, store_words produces one Message per sub-question (all with the same
     # message_id and timestamp). Take the last group by (message_id, timestamp, source) so the
     # entry sent to the sidecar is the latest message, and within that group take the last item
@@ -303,14 +304,17 @@ def propose(
     message = group[-1]
     answer = judge_message(home, record, session, message, transcript, deadline=deadline)
     if answer is None:
-        return
+        return None
     try:
         append(
             record["ledgers"] / "proposals.jsonl",
             [answer_entry("proposal", record, message, now, answer)],
             key=proposal_key,
         )
-    except Exception:
-        # an unwritable or busy ledger, or a key already stored with another answer; the hook's
-        # contract is that it never blocks the turn, and nothing else can be done in it
-        pass
+    except RewrittenWords:
+        return None  # the message already has its entry, which stays
+    except Exception as error:
+        # never blocks the turn; the caller records the failure in the session status, which the
+        # next projection states
+        return f"{type(error).__name__}: {error}"[:300]
+    return None

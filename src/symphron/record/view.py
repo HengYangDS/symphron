@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -176,7 +177,7 @@ def body_defects(items: list[Item], body: Path) -> list[str]:
                     continue
                 try:
                     text = (root / first).read_text(encoding="utf-8")
-                except (OSError, UnicodeError):
+                except OSError, UnicodeError:
                     text = ""
                 if not re.search(r"\b" + re.escape(item.id) + r"(?![0-9a-z])", text):
                     found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
@@ -227,14 +228,15 @@ def sync_readings(items: list[Item], readings_path: Path, *, now: str | None = N
 
 
 def verify_quotes(
-    items: list[Item], words_path: Path
+    items: list[Item], words_path: Path, *, words: Iterable[dict] | None = None
 ) -> dict[tuple[str, str], tuple[str, str | None] | None]:
     """For each (item, quote): where it was said, as the record id and, for one answer of a form
     (which shares its record with the other answers), its question; found in a stored message of
     the person's own words or a control reply that holds the quote verbatim, whitespace runs
-    collapsed. None when found nowhere."""
+    collapsed. None when found nowhere. `words`, when given, are the entries already read from
+    `words_path`."""
     said = []
-    for w in entries(words_path):
+    for w in entries(words_path) if words is None else words:
         if w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
@@ -272,6 +274,7 @@ def project(
     *,
     budget: int | None = None,
     now: str | None = None,
+    words: Iterable[dict] | None = None,
 ) -> Projection:
     rules = conventions()["projection"]
     nameable = re.compile(conventions()["body"]["item_id"])
@@ -282,8 +285,9 @@ def project(
         raise BodyFault(f"{body_path} is not UTF-8 text ({error})") from None
     items = parse_body(text)
     sync_readings(items, readings_path, now=now)
-    verified = verify_quotes(items, words_path)
-    states = compute(words_path, questions_path, readings_path)
+    rows = list(entries(words_path) if words is None else words)
+    verified = verify_quotes(items, words_path, words=rows)
+    states = compute(words_path, questions_path, readings_path, words=rows)
     latest = {}
     for key, state in states.items():
         if key[0] not in latest or key[1] > latest[key[0]].version:

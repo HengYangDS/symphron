@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -59,22 +60,24 @@ def reviewed(path: Path) -> dict[tuple, dict]:
     return {message_identity(entry): entry for entry in entries(path)}
 
 
-def words_by_identity(path: Path) -> dict[tuple, dict]:
+def words_by_identity(path: Path, words: Iterable[dict] | None = None) -> dict[tuple, dict]:
     """The stored words entries, by message identity as the proposals and reviews name it: the
     question kept as stored, since a control that is not a form stores it without the nulling
-    the words ledger applies to its own keys."""
+    the words ledger applies to its own keys. `words`, when given, are the entries already read
+    from `path`."""
+    if words is None:
+        words = entries(path) if path.exists() else ()
     found: dict[tuple, dict] = {}
-    if path.exists():
-        for word in entries(path):
-            found[
-                (
-                    word.get("agent"),
-                    word.get("session"),
-                    word.get("message_id"),
-                    word.get("timestamp"),
-                    word.get("question"),
-                )
-            ] = word
+    for word in words:
+        found[
+            (
+                word.get("agent"),
+                word.get("session"),
+                word.get("message_id"),
+                word.get("timestamp"),
+                word.get("question"),
+            )
+        ] = word
     return found
 
 
@@ -337,14 +340,14 @@ def review(home: Path, declared: list[dict], *, now: str | None = None) -> int:
     return 0
 
 
-def accepted_cards(record: dict) -> list[dict]:
+def accepted_cards(record: dict, words: Iterable[dict] | None = None) -> list[dict]:
     """Each accepted card of one record, in the order the verdicts were stored, with the message
     text, the level and reading the person kept and what the judge proposed."""
     ledgers = record["ledgers"]
-    words = words_by_identity(ledgers / "words.jsonl")
+    by_identity = words_by_identity(ledgers / "words.jsonl", words)
     return [
         {
-            "text": words.get(identity, {}).get("text", ""),
+            "text": by_identity.get(identity, {}).get("text", ""),
             "level": verdict.get("level"),
             "reading": verdict.get("reading"),
             "proposed": verdict.get("proposed") or {},
@@ -366,12 +369,12 @@ def body_quotes(record: dict) -> list[str]:
     ]
 
 
-def accepted_waiting(record: dict) -> list[dict]:
+def accepted_waiting(record: dict, words: Iterable[dict] | None = None) -> list[dict]:
     """The accepted cards whose message no item of the body quotes, with the level and reading to
     write. A quote counts for a card only when that card's message is the one accepted message
     the quote occurs in, since a quote two accepted messages share names neither."""
     quotes = body_quotes(record)
-    cards = accepted_cards(record)
+    cards = accepted_cards(record, words)
     said = [collapse(card["text"]) for card in cards]
     waiting = []
     for index, card in enumerate(cards):

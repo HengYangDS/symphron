@@ -167,7 +167,11 @@ def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, li
 
 
 def compute(
-    words_path: Path, questions_path: Path, readings_path: Path
+    words_path: Path,
+    questions_path: Path,
+    readings_path: Path,
+    *,
+    words: Iterable[dict] | None = None,
 ) -> dict[tuple[str, int], State]:
     rules = conventions()
     agreement = rules["agreement"]
@@ -177,9 +181,10 @@ def compute(
         for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
     )
     form_pairs, form_agents = form_controls()
+    word_rows = list(entries(words_path) if words is None else words)
     words = sorted(
         _checked(
-            list(entries(words_path)),
+            word_rows,
             "words",
             {
                 "agent": str,

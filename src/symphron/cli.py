@@ -304,25 +304,18 @@ def _proposals(argv: list[str]) -> int:
             return 1
         _write("\n".join(lines) + "\n" if lines else "no accepted card is waiting for the body\n")
         return 0
+    from symphron.delivery import review
+
     lines, cards, unrelated, abstentions, stored = [], 0, 0, 0, 0
     for record in declared:
         ledgers = record["ledgers"]
         path = ledgers / "proposals.jsonl"
         if not path.exists():
             continue
-        texts = {}
-        words = ledgers / "words.jsonl"
-        if words.exists():
-            for word in entries(words):
-                texts[
-                    (
-                        word.get("agent"),
-                        word.get("session"),
-                        word.get("message_id"),
-                        word.get("timestamp"),
-                        word.get("question"),
-                    )
-                ] = word.get("text", "")
+        texts = {
+            identity: word.get("text", "")
+            for identity, word in review.words_by_identity(ledgers / "words.jsonl").items()
+        }
         record_lines = []
         for entry in entries(path):
             stored += 1

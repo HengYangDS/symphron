@@ -80,6 +80,20 @@ class Strings(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             loads('{"a": "unterminated')
 
+    def test_an_escaped_quote_followed_by_brackets_stays_inside_the_string(self):
+        value = 'say \\" then ' + "[" * 10000
+        text = json.dumps({"a": value})
+
+        self.assertEqual(loads(text), {"a": value})
+
+    def test_brackets_after_an_unterminated_string_do_not_count(self):
+        with self.assertRaises(json.JSONDecodeError):
+            loads("[" + '"' + "[" * 10000)
+
+    def test_a_backslash_at_the_end_of_the_text_is_left_to_the_parser(self):
+        with self.assertRaises(json.JSONDecodeError):
+            loads('{"a": "x\\')
+
 
 class Shapes(unittest.TestCase):
     def test_a_large_shallow_text_is_read(self):

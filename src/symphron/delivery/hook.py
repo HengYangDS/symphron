@@ -30,7 +30,7 @@ from ..extraction import (
     read_hermes,
     store_questions,
 )
-from ..record import Unfinished, project, store_words
+from ..record import Unfinished, entries, project, store_words
 from ..record.config import NAME, ConfigFault, outside, records, serving
 from ..record.registry import STAMP, local_time
 from .judge import propose
@@ -304,7 +304,13 @@ def _status_line(record: dict, session: str) -> str:
         status = None
     state = status.get("state") if isinstance(status, dict) else None
     if state == "done":
-        return f"Ledgers updated {local_time(status.get('updated_at'))}.{_reach(status)}"
+        line = f"Ledgers updated {local_time(status.get('updated_at'))}.{_reach(status)}"
+        if status.get("proposal_error"):
+            line += (
+                " The judge's proposal for the last message was not stored: "
+                f"{status['proposal_error']}."
+            )
+        return line
     if state == "failed":
         return (
             f"Ledger update failed at {local_time(status.get('failed_at'))}: "
@@ -323,6 +329,20 @@ def _status_line(record: dict, session: str) -> str:
     )
 
 
+def _note_proposal_failure(record: dict, session: str, now: str, error: str) -> None:
+    """Keep a failed proposal write in the session's status, so the next projection states it."""
+    path = _status_path(record, session)
+    try:
+        found = reading.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        found = {}
+    status = found if isinstance(found, dict) else {}
+    try:
+        _write_json(path, status | {"proposal_failed_at": now, "proposal_error": error})
+    except OSError:
+        pass  # the next projection still reports the status the update left
+
+
 def _context(record: dict, agent: str, event: str, source: str | None, session: str, now: str):
     """The projection's context for one delivery, and the projection (None when it failed); the
     delivery is logged as it is made, under the agent that reads it, so the record's own state can
@@ -331,6 +351,7 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
     projection = None
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
+        words = list(entries(ledgers / "words.jsonl"))
         projection = project(
             body,
             ledgers / "words.jsonl",
@@ -338,11 +359,12 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
             ledgers / "readings.jsonl",
             budget=record["budget"],
             now=now,
+            words=words,
         )
         from . import review as review_module
 
         try:
-            waiting = review_module.waiting_line(len(review_module.accepted_waiting(record)))
+            waiting = review_module.waiting_line(len(review_module.accepted_waiting(record, words)))
         except Exception as error:  # shown, as this module's other failures are
             waiting = (
                 f"Accepted cards cannot be checked ({type(error).__name__}: {error}); "
@@ -482,7 +504,7 @@ def handle(
             ]
             if people:
                 # the judge shares what is left of the update's own budget
-                propose(
+                failure = propose(
                     home,
                     record,
                     session,
@@ -491,6 +513,8 @@ def handle(
                     update_deadline,
                     now,
                 )
+                if failure:
+                    _note_proposal_failure(record, session, now, failure)
         return None
     if projects:
         return _deliver(record, "claude-code", event, source, session, now)
