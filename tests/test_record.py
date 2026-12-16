@@ -133,12 +133,10 @@ class Ledger(unittest.TestCase):
             append(self.path, prepare=lambda rows: [{"key": "b"}], seen=(committed, size))
         self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
 
-    def test_keep_is_replaced_with_the_ledger_entries_after_append(self):
-        keep = [{"key": "stale"}]
-        append(self.path, [{"key": "a"}], keep=keep)
-        self.assertEqual([e["key"] for e in keep], ["a"])
-        append(self.path, [{"key": "b"}], keep=keep)
-        self.assertEqual([e["key"] for e in keep], ["a", "b"])
+    def test_an_append_can_return_every_entry_the_ledger_holds_after_it(self):
+        self.assertEqual(append(self.path, [{"key": "a"}]), (1, 0))
+        added, present, held = append(self.path, [{"key": "b"}], with_entries=True)
+        self.assertEqual((added, present, [e["key"] for e in held]), (1, 0, ["a", "b"]))
 
     def test_an_append_interrupted_before_its_head(self):
         append(self.path, [{"key": "a"}])
@@ -218,11 +216,10 @@ class Words(unittest.TestCase):
         self.assertEqual(store_words(self.path, batch), (0, 2))
         self.assertEqual(verify(self.path), 2)
 
-    def test_storing_no_messages_fills_keep_from_the_ledger(self):
+    def test_storing_no_new_message_returns_the_ledger_as_it_is(self):
         store_words(self.path, [message(record="rec-1")])
-        keep = [{"stale": True}]
-        store_words(self.path, [], keep=keep)
-        self.assertEqual([e["message_id"] for e in keep], ["rec-1"])
+        added, present, held = store_words(self.path, [], with_entries=True)
+        self.assertEqual((added, present, [e["message_id"] for e in held]), (0, 0, ["rec-1"]))
 
     def test_storing_words_reads_the_ledger_once(self):
         from unittest import mock

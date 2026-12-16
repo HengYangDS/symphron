@@ -97,15 +97,8 @@ def _read_head(path: Path) -> tuple[int, str]:
 
 
 def _write_head(path: Path, lines: int, last: str) -> None:
-    head, scratch = _head_path(path), _head_path(path).with_suffix(".head.tmp")
-    descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as out:
-        out.write(
-            json.dumps({"lines": lines, "last": last}, sort_keys=True).encode("utf-8") + b"\n"
-        )
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(scratch, head)
+    head = json.dumps({"lines": lines, "last": last}, sort_keys=True).encode("utf-8") + b"\n"
+    reading.replace_file(_head_path(path), head)
 
 
 def _checked(path: Path, number: int, line: bytes, prev: str) -> tuple[str, dict]:
@@ -229,21 +222,19 @@ def append(
     prepare=None,
     wait: float | None = None,
     seen: tuple[list[tuple[str, dict]], int] | None = None,
-    keep: list[dict] | None = None,
-) -> tuple[int, int]:
-    """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy
-    after that). With `prepare`, the batch is made under the lock from the committed entries, so
-    what it decides from them is still true when it is written. With `key`, an entry whose key is
-    stored with the same entry adds nothing, and one stored with a different entry stops the
-    whole batch. `seen` is an earlier `committed_entries` read of this ledger (its entries with
-    their line hashes, and their length); it is used instead of reading the ledger again when the
-    head still pins it, and cannot be given with `prepare`, whose batch is decided under the lock
-    from
-    the committed entries. Bytes left after the committed lines by an interrupted append are moved
-    to `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
-    with one call, so a failure writes nothing. With `keep`, the list is cleared and filled with
-    every entry the ledger holds after this call, the committed entries and the new ones. Returns
-    (added, already present)."""
+    with_entries: bool = False,
+):
+    """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy after
+    that). With `prepare`, the batch is made under the lock from the committed entries, so what it
+    decides from them is still true when it is written. With `key`, an entry whose key is stored
+    with the same entry adds nothing, and one stored with a different entry stops the whole batch.
+    `seen` is an earlier `committed_entries` read of this ledger (its entries with their line
+    hashes, and their length); it is used instead of reading the ledger again when the head still
+    pins it, and cannot be given with `prepare`, whose batch is decided under the lock from the
+    committed entries. Bytes left after the committed lines by an interrupted append are moved to
+    `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written with
+    one call, so a failure writes nothing. Returns (added, already present), and with `with_entries`
+    also every entry the ledger holds after this call, as a tuple."""
     if seen is not None and prepare is not None:
         raise ValueError("append cannot take seen with prepare")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -304,13 +295,10 @@ def append(
         os.fsync(descriptor)
         if lines or not _head_path(path).exists():
             _write_head(path, count + len(lines), prev)
-        if keep is not None:
-            keep.clear()
-            keep.extend(entry for _, entry in committed)
-            keep.extend(new)
+        held = (*(entry for _, entry in committed), *new) if with_entries else ()
     finally:
         os.close(descriptor)  # closing releases the lock, after everything is on disk
-    return len(new), present
+    return (len(new), present, held) if with_entries else (len(new), present)
 
 
 @functools.cache
@@ -469,14 +457,14 @@ def store_words(
     messages: Iterable[Message],
     *,
     deadline: float | None = None,
-    keep: list[dict] | None = None,
-) -> tuple[int, int]:
+    with_entries: bool = False,
+):
     """Store extracted messages once each, with secrets redacted; a stored message never changes.
     A message already stored without redaction is compared by its hash and not scanned again; one
     stored with a redaction is scanned again, so that no hash of a text holding a secret is ever
     kept. With a deadline (a `time.monotonic()` value), the messages scanned by then are stored
-    and Unfinished is raised. With `keep`, the list is filled with the entries the words ledger
-    holds after the store."""
+    and Unfinished is raised. Returns (added, already present), and with `with_entries` also every
+    entry the words ledger holds after the store."""
     messages = list(messages)
     for message in messages:
         if hashlib.sha256(message.text.encode("utf-8")).hexdigest() != message.sha256:
@@ -511,12 +499,11 @@ def store_words(
         }
         batch.append({"kind": "words"} | fields)
     if batch:
-        added, already = append(path, batch, key=word_key, seen=(committed, size), keep=keep)
+        added, already, *held = append(
+            path, batch, key=word_key, seen=(committed, size), with_entries=with_entries
+        )
     else:
-        added, already = 0, 0
-        if keep is not None:
-            keep.clear()
-            keep.extend(entry for _, entry in committed)
+        added, already, held = 0, 0, [tuple(entry for _, entry in committed)]
     if len(scanned) < len(to_scan):
         raise Unfinished(added, len(to_scan) - len(scanned))
-    return added, present + already
+    return (added, present + already, *held[:1]) if with_entries else (added, present + already)

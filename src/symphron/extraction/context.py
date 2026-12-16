@@ -8,10 +8,10 @@ from the start made the cost grow with the session and used up the hook's time."
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
+from .. import reading
 from .extraction import _criteria
 
 BLOCK = 1 << 20  # bytes read from the end at a time
@@ -75,7 +75,7 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
             if not line.strip():
                 continue
             try:
-                record = json.loads(line.decode("utf-8"))
+                record = reading.loads(line.decode("utf-8"))
             except ValueError, RecursionError:
                 continue
             if not isinstance(record, dict):

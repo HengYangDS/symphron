@@ -1,6 +1,6 @@
 """The record: its append-only ledgers, the agreement state computed from them, the projection."""
 
-from .config import ConfigFault, JudgeFault, records, replace_text
+from .config import ConfigFault, JudgeFault, records
 from .record import (
     LedgerBusy,
     LedgerFault,
@@ -58,7 +58,6 @@ __all__ = [
     "reading_key",
     "records",
     "redact_texts",
-    "replace_text",
     "store_readings",
     "states",
     "store_words",
