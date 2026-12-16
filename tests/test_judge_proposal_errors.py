@@ -11,8 +11,8 @@ from unittest import mock
 
 import test_judge_proposals as judge_tests
 
-from symphron.delivery import session_state
 from symphron.delivery import judge as judge_module
+from symphron.delivery import session_state
 from symphron.extraction import Message
 from symphron.record import entries
 from symphron.record import record as record_module
