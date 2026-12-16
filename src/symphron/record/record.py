@@ -185,6 +185,15 @@ def _committed(path: Path) -> tuple[list[tuple[str, dict]], int]:
     return out, size
 
 
+def _pinned(path: Path, seen: tuple[list[tuple[str, dict]], int], size: int) -> bool:
+    """Whether the ledger `seen` by an earlier `_committed` read still holds exactly the lines its
+    head pins, in a file of at least the `size` bytes that read covered."""
+    committed, covered = seen
+    lines, last = _read_head(path)
+    own = committed[-1][0] if committed else GENESIS
+    return (lines, last) == (len(committed), own) and size >= covered
+
+
 def verify(path: Path) -> int:
     """The number of lines of an intact ledger; a fault, including lines after the head, raises
     LedgerFault."""
@@ -213,20 +222,31 @@ def _lock(descriptor: int, path: Path, wait: float | None) -> None:
 
 
 def append(
-    path: Path, batch: Iterable[dict] = (), *, key=None, prepare=None, wait: float | None = None
+    path: Path,
+    batch: Iterable[dict] = (),
+    *,
+    key=None,
+    prepare=None,
+    wait: float | None = None,
+    seen: tuple[list[tuple[str, dict]], int] | None = None,
 ) -> tuple[int, int]:
     """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy
     after that). With `prepare`, the batch is made under the lock from the committed entries, so
     what it decides from them is still true when it is written. With `key`, an entry whose key is
     stored with the same entry adds nothing, and one stored with a different entry stops the
-    whole batch. Bytes left after the committed lines by an interrupted append are moved to
+    whole batch. `seen` is an earlier `_committed` read of this ledger (its entries with their
+    line hashes, and their length); it is used instead of reading the ledger again when the head
+    still pins it. Bytes left after the committed lines by an interrupted append are moved to
     `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
     with one call, so a failure writes nothing. Returns (added, already present)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
         _lock(descriptor, path, wait)
-        committed, size = _committed(path)
+        if seen is not None and _pinned(path, seen, os.fstat(descriptor).st_size):
+            committed, size = seen
+        else:
+            committed, size = _committed(path)
         if os.fstat(descriptor).st_size > size:
             with open(path, "rb") as ledger:
                 ledger.seek(size)
@@ -447,7 +467,8 @@ def store_words(
             raise ValueError(
                 f"message {message.message_id!r} carries a hash that is not the hash of its text"
             )
-    stored = {word_key(entry): entry for entry in entries(path)}
+    committed, size = _committed(path)
+    stored = {word_key(entry): entry for _, entry in committed}
     fresh, rescan, present = [], [], 0
     for message in messages:
         fields = {name: value for name, value in asdict(message).items() if value is not None}
@@ -473,7 +494,7 @@ def store_words(
             "redacted": places,
         }
         batch.append({"kind": "words"} | fields)
-    added, already = append(path, batch, key=word_key) if batch else (0, 0)
+    added, already = append(path, batch, key=word_key, seen=(committed, size)) if batch else (0, 0)
     if len(scanned) < len(to_scan):
         raise Unfinished(added, len(to_scan) - len(scanned))
     return added, present + already

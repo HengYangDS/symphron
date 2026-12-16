@@ -202,6 +202,51 @@ class Words(unittest.TestCase):
         self.assertEqual(store_words(self.path, batch), (0, 2))
         self.assertEqual(verify(self.path), 2)
 
+    def test_storing_words_reads_the_ledger_once(self):
+        from unittest import mock
+
+        from symphron.record import record as record_module
+
+        store_words(self.path, [message(record="rec-1")])
+        original = record_module._committed
+        read = []
+
+        def counted(path, *args, **kwargs):
+            read.append(path)
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(record_module, "_committed", side_effect=counted):
+            store_words(self.path, [message("a second one", record="rec-2")])
+        self.assertEqual(len(read), 1)
+
+    def test_words_stored_while_another_writer_appended_chain_after_it(self):
+        from unittest import mock
+
+        from symphron.record import record as record_module
+
+        store_words(self.path, [message(record="rec-1")])
+        other = {
+            "kind": "words",
+            "agent": "claude-code",
+            "session": "another-session",
+            "message_id": "rec-other",
+            "timestamp": "2031-01-02T03:04:05.000Z",
+            "text": "another writer",
+            "sha256": "0" * 64,
+        }
+        scan = record_module.redact_texts
+
+        def appends_meanwhile(texts, deadline=None):
+            append(self.path, [other])
+            return scan(texts, deadline)
+
+        with mock.patch.object(record_module, "redact_texts", side_effect=appends_meanwhile):
+            self.assertEqual(store_words(self.path, [message(record="rec-2")]), (1, 0))
+        self.assertEqual(verify(self.path), 3)
+        self.assertEqual(
+            [e.get("message_id") for e in entries(self.path)], ["rec-1", "rec-other", "rec-2"]
+        )
+
     def test_a_message_that_comes_back_with_different_text(self):
         store_words(self.path, [message(record="rec-1")])
         before = self.path.read_bytes()

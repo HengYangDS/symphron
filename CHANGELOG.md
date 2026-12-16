@@ -4,6 +4,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- A judge proposal that cannot be stored (a busy or unwritable `proposals.jsonl`) is now written
+  into the session status and stated by the next projection of that session, with the reason; a
+  message whose proposal is already stored keeps that entry and is not a failure.
+- The JSON depth check in `reading.loads` matches whole strings, so escaped quotes, brackets after
+  an unterminated string and a trailing backslash no longer miscount.
+
+### Changed
+
+- A prompt projection reads `words.jsonl` once instead of three times, and the turn-end
+  `store_words` reuses its committed read while the ledger head still pins it.
+- `symphron proposals` reuses `review.words_by_identity` for its message texts.
+
+### Removed
+
+- The stale Codex delivery-check plugin (`adapters/codex`, `.agents/plugins/marketplace.json`) and
+  its test; `adapters` is no longer a coverage source.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

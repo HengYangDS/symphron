@@ -4,9 +4,14 @@ parser runs, so the bound belongs to the product and not to the interpreter's st
 from __future__ import annotations
 
 import json
+import re
 from typing import IO, Any
 
 MAX_DEPTH = 512
+
+# One whole JSON string (to its closing quote or the end of the text), or one bracket; a string
+# token is skipped whole, so the brackets inside it never count.
+_TOKEN = re.compile(r'"(?:\\.|[^"\\])*(?:"|\Z)|[\[\]{}]', re.DOTALL)
 
 
 class NestedTooDeep(ValueError, RecursionError):
@@ -33,23 +38,14 @@ def _refuse_past_the_limit(text: str) -> None:
     """Refuse at the first level past `MAX_DEPTH`; brackets inside a string, escaped or not, do not
     count."""
     depth = 0
-    in_string = False
-    escaped = False
-    for character in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif character == "\\":
-                escaped = True
-            elif character == '"':
-                in_string = False
-        elif character == '"':
-            in_string = True
-        elif character in "[{":
+    for token in _TOKEN.findall(text):
+        if token[0] == '"':
+            continue
+        if token in "[{":
             depth += 1
             if depth > MAX_DEPTH:
                 raise NestedTooDeep(f"the JSON text is nested deeper than {MAX_DEPTH} levels")
-        elif character in "]}":
+        else:
             depth -= 1
 
 
