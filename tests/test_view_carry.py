@@ -136,7 +136,7 @@ class Carry(unittest.TestCase):
         )
         full = self.run_projection()
         task = [line for line in full.text.splitlines() if "a task" in line][0]
-        result = self.run_projection(budget=len(full.text) - len(task) - 2)
+        result = self.run_projection(budget=len(full.text) - len(task) - 1)
         self.assertEqual(result.cut, 1)
         self.assertIn("a goal", result.text)
         self.assertIn("a constraint", result.text)

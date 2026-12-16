@@ -12,6 +12,7 @@ from .incremental import (
     claude_code_record_beside,
     claude_code_started_by_client,
     read_claude_code,
+    still_there,
 )
 from .questions import (
     Place,
@@ -45,5 +46,6 @@ __all__ = [
     "read_claude_code_questions",
     "read_codex",
     "read_hermes",
+    "still_there",
     "store_questions",
 ]

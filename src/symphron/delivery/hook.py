@@ -28,6 +28,7 @@ from ..extraction import (
     read_claude_code,
     read_codex,
     read_hermes,
+    still_there,
     store_questions,
 )
 from ..record import Unfinished, entries, project, store_words
@@ -205,7 +206,7 @@ def _place(path: Path) -> dict | None:
     return found
 
 
-def _claude_code_work(record: dict, transcript: Path):
+def _claude_code_work(record: dict, transcript: Path, snapshots: dict | None = None):
     """An update over the Claude Code session records the record serves: this turn's own first,
     then the others it has read before whose files have grown, then the sessions it names and has
     not read yet, found beside this one. A record that names sessions continues only those. Each is
@@ -213,8 +214,10 @@ def _claude_code_work(record: dict, transcript: Path):
     only once what was read is stored. A record that cannot be read is named in `faults` and the
     others are still read. The status counts in `behind` the bytes not yet stored, lists in
     `missing` the named sessions whose record is not there, and counts in `waiting` the agent
-    records whose control calls have no result yet."""
+    records whose control calls have no result yet. `snapshots`, when given, receives the last
+    stored entries of each ledger for the judge."""
     ledgers = record["ledgers"]
+    kept = snapshots if snapshots is not None else {}
 
     def held(cursor: Cursor | None) -> int:
         return len(cursor.questions.get("held") or []) if cursor else 0
@@ -223,8 +226,8 @@ def _claude_code_work(record: dict, transcript: Path):
         """Continue one session record; the bytes it leaves and the records it holds. The
         messages `store_words` stored, in the order they came, are appended to `fresh`."""
         size = file.stat().st_size
-        if cursor is not None and cursor.offset == size:
-            return 0, held(cursor)  # unchanged since it was read: one stat
+        if cursor is not None and cursor.offset == size and still_there(file, cursor, size):
+            return 0, held(cursor)  # unchanged since it was read
         if deadline <= time.monotonic():
             return size - (cursor.offset if cursor and cursor.offset <= size else 0), held(cursor)
         found = read_claude_code(file, cursor, deadline=_read_deadline(deadline))
@@ -236,11 +239,13 @@ def _claude_code_work(record: dict, transcript: Path):
                     ledgers / "questions.jsonl",
                     QuestionLog(questions=found.questions),
                     deadline=deadline,
+                    keep=kept.setdefault("questions", []),
                 )
             if found.messages:
                 # what is stored is everything the read found: a message already in the ledger
                 # costs nothing to store again, and the judge wants the turn's last one
-                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+                store = kept.setdefault("words", [])
+                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline, keep=store)
                 fresh.extend(found.messages)
         except Unfinished:
             return size - found.began, held(cursor)  # the cursor stays; the next update rereads
@@ -488,11 +493,12 @@ def handle(
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             update_deadline = time.monotonic() + _update_limit()
+            read: dict = {}
             fresh = _update(
                 record,
                 session,
                 now,
-                _claude_code_work(record, Path(transcript)),
+                _claude_code_work(record, Path(transcript), read),
                 deadline=update_deadline,
             )
             people = [
@@ -512,6 +518,8 @@ def handle(
                     Path(transcript),
                     update_deadline,
                     now,
+                    words=read.get("words"),
+                    questions=read.get("questions"),
                 )
                 if failure:
                     _note_proposal_failure(record, session, now, failure)

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- A Claude Code session record whose last line was rewritten in place at the same length is read
+  again from its start at the next turn's end, instead of being taken as unchanged.
+- A configured record path holding a NUL byte is reported as a configuration fault, and a payload
+  working directory holding one names no directory, instead of raising `ValueError`.
+- A projection that is a few characters over its budget now cuts a cuttable item to fit instead of
+  reporting it as over budget, because the budget estimate counts the whole frame it renders.
+- The adoption note `declared.json` is replaced in one step, so a failed write keeps the previous
+  note.
 - A judge proposal that cannot be stored (a busy or unwritable `proposals.jsonl`) is now written
   into the session status and stated by the next projection of that session, with the reason; a
   message whose proposal is already stored keeps that entry and is not a failure.
@@ -16,6 +24,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 - A prompt projection reads `words.jsonl` once instead of three times, and the turn-end
   `store_words` reuses its committed read while the ledger head still pins it.
+- A judged Claude Code turn end reads `words.jsonl` and `questions.jsonl` once each: the stores
+  hand the judge's restatement lookup the entries they hold, and storing questions reuses its own
+  committed read.
+- The criteria files under `src/symphron/criteria` are parsed once per process.
 - `symphron proposals` reuses `review.words_by_identity` for its message texts.
 
 ### Removed

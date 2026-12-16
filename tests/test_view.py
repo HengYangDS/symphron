@@ -276,6 +276,31 @@ class Projection(unittest.TestCase):
         self.assertTrue(result.exceeded)
         self.assertIn("over budget", result.text.splitlines()[0])
 
+    def test_a_budget_one_short_of_the_shortened_projection_cuts_an_item(self):
+        body = """# Invented record
+
+## Decisions
+
+### D-1 · decision · active
+
+- Words: 「先不换」 (Bitwarden stays).
+- Reading (inference, likely): Bitwarden stays the password manager for now.
+
+## Goals
+
+### G-1 · goal · active
+
+- Words: 「keep my words in front of the agent」.
+"""
+        full = self.run_projection(body=body).text
+        reading = next(line for line in full.splitlines() if line.startswith("- D-1 reading"))
+        shortened = len(full) - len(reading) - 1
+        result = self.run_projection(body=body, budget=shortened - 1)
+        self.assertEqual((result.shortened, result.cut, result.exceeded), (1, 1, False))
+        self.assertLessEqual(len(result.text), shortened - 1)
+        self.assertIn("D-1", result.text)
+        self.assertNotIn("G-1", result.text.split("\n", 1)[1])
+
 
 class SecondReview(unittest.TestCase):
     """Cases from the independent review of the projection, 2026-11-21 06:09."""

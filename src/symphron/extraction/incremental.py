@@ -139,7 +139,7 @@ def claude_code_record_beside(transcript: Path, session: str) -> Path:
     return transcript.parent / _criteria("claude-code")["session_record"].format(session=session)
 
 
-def _still_there(path: Path, cursor: Cursor, size: int) -> bool:
+def still_there(path: Path, cursor: Cursor, size: int) -> bool:
     """Whether the record still holds, where the cursor stopped, the line it read last."""
     return _still_there_from(path, cursor.offset, cursor.last_length, cursor.last_sha256, size)
 
@@ -154,7 +154,7 @@ def read_claude_code(
     written and is left. An assistant record whose control calls have no result yet is carried in
     the returned cursor, not logged. A shape the criteria do not know stops the read."""
     size = path.stat().st_size
-    start = cursor if cursor is not None and _still_there(path, cursor, size) else Cursor()
+    start = cursor if cursor is not None and still_there(path, cursor, size) else Cursor()
     after = Cursor(start.offset, start.last_length, start.last_sha256)
     extraction, log = Extraction(), QuestionLog()
     words = ClaudeCodeWords(extraction, start.words)
