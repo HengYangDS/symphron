@@ -7,9 +7,11 @@ from __future__ import annotations
 import json
 import subprocess
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .. import reading
 from ..extraction import Message, claude_code_previous_message, conventions
 from ..record import JudgeFault, RewrittenWords, answer_text, append, entries
 from ..record.config import judge as judge_settings
@@ -25,6 +27,23 @@ _KINDS = {
     "unrelated",
     "ambiguous",
 } | set(AGREEMENT)
+
+
+@dataclass(frozen=True)
+class Ledgers:
+    """The words and question ledgers as an update's last store to each left them. A ledger this
+    update did not finish a store to is None, and is read where it is needed."""
+
+    words: tuple[dict, ...] | None = None
+    questions: tuple[dict, ...] | None = None
+
+
+def _held(ledgers: Path, name: str, stored: tuple[dict, ...] | None):
+    """The entries of one ledger: as the update stored them, or read once when it did not."""
+    if stored is not None:
+        return stored
+    path = ledgers / name
+    return entries(path) if path.exists() else ()
 
 
 def proposal_key(entry: dict) -> tuple:
@@ -60,20 +79,14 @@ def _moment(value) -> datetime | None:
 
 
 def last_restated(
-    ledgers: Path, session: str, message: Message, *, words=None, questions=None
+    ledgers: Path, session: str, message: Message, read: Ledgers = Ledgers()
 ) -> dict | None:
     """The last restatement shown in this session before the message, naming an entry and a
-    version, and how many of the person's messages came between it and the message. `words` and
-    `questions`, when given and not empty, are the entries of those ledgers the caller already
-    read; an empty list is read from the ledger."""
-    if not questions:
-        questions_path = ledgers / "questions.jsonl"
-        if not questions_path.exists():
-            return None
-        questions = entries(questions_path)
+    version, and how many of the person's messages came between it and the message. `read` holds
+    the ledgers the update stored to; the others are read here."""
     at = _moment(message.timestamp)
     restatement = None
-    for entry in questions:
+    for entry in _held(ledgers, "questions.jsonl", read.questions):
         if entry.get("kind") != "restatement" or entry.get("agent") != "claude-code":
             continue
         if entry.get("session") != session or "entry" not in entry or "version" not in entry:
@@ -86,11 +99,8 @@ def last_restated(
         return None
     when = _moment(restatement.get("timestamp"))
     ago = 0
-    if not words:
-        words_path = ledgers / "words.jsonl"
-        words = entries(words_path) if words_path.exists() else ()
     if when is not None and at is not None:
-        for word in words:
+        for word in _held(ledgers, "words.jsonl", read.words):
             if word.get("agent") != "claude-code" or word.get("session") != session:
                 continue
             if word.get("source") not in ("own", "control"):
@@ -126,9 +136,7 @@ def _payload(
     session: str,
     message: Message,
     transcript: Path | None,
-    *,
-    words=None,
-    questions=None,
+    read: Ledgers = Ledgers(),
 ) -> dict:
     rules = conventions()
     previous = (
@@ -144,7 +152,7 @@ def _payload(
     if message.source == "control" and message.question:
         context["answered_question"] = message.question
     record_part: dict = {"items": []}
-    restated = last_restated(record["ledgers"], session, message, words=words, questions=questions)
+    restated = last_restated(record["ledgers"], session, message, read)
     if restated is not None:
         record_part["last_restated"] = restated
     agreement = rules["agreement"]
@@ -220,7 +228,7 @@ def _run(settings: dict, payload: dict, limit: float) -> dict:
     if done.returncode != 0:
         return abstain(f"command exited with status {done.returncode}")
     try:
-        raw = json.loads(done.stdout.decode("utf-8"))
+        raw = reading.loads(done.stdout.decode("utf-8"))
     except UnicodeDecodeError, ValueError:
         return abstain("output is not JSON")
     return _answer_from(raw)
@@ -254,13 +262,12 @@ def judge_message(
     *,
     deadline: float | None = None,
     limit: float | None = None,
-    words=None,
-    questions=None,
+    read: Ledgers = Ledgers(),
 ) -> dict | None:
     """The judge's answer for one message, or None when no judge is configured. The sidecar may
     take `limit` seconds, or, without one, the configured time cut to what is left before
-    `deadline`. `words` and `questions`, when given, are ledger entries the caller already read.
-    Every failure is an abstention naming its reason."""
+    `deadline`. `read` holds the ledgers the caller's update stored to. Every failure is an
+    abstention naming its reason."""
     try:
         settings = judge_settings(home)
     except JudgeFault as fault:
@@ -268,7 +275,7 @@ def judge_message(
     if settings is None:
         return None
     try:
-        payload = _payload(record, session, message, transcript, words=words, questions=questions)
+        payload = _payload(record, session, message, transcript, read)
     except Exception as error:  # never let building the input block the caller
         return abstain(f"input cannot be built ({type(error).__name__}: {error})")
     if limit is None:
@@ -307,15 +314,13 @@ def propose(
     transcript: Path,
     deadline: float,
     now: str,
-    *,
-    words=None,
-    questions=None,
+    read: Ledgers = Ledgers(),
 ) -> str | None:
     """Judge the latest own or control message stored in this update and append one entry to the
     record's proposals ledger. Without a configured judge nothing is written; every failure is an
     abstention entry with its reason. A message that already has its entry keeps it and is not a
-    failure. `words` and `questions`, when given, are ledger entries the caller already read.
-    Returns None when nothing failed, else the error that stopped the entry."""
+    failure. `read` holds the ledgers the update stored to. Returns None when nothing failed, else
+    the error that stopped the entry."""
     if not messages:
         return None
     # For a form answer, store_words produces one Message per sub-question (all with the same
@@ -332,8 +337,7 @@ def propose(
         message,
         transcript,
         deadline=deadline,
-        words=words,
-        questions=questions,
+        read=read,
     )
     if answer is None:
         return None

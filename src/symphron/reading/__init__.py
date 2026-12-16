@@ -1,10 +1,15 @@
-"""The one bounded JSON read: text nested deeper than the declared limit is refused before the
-parser runs, so the bound belongs to the product and not to the interpreter's stack."""
+"""The product's file foundation: the one bounded JSON read, where text nested deeper than the
+declared limit is refused before the parser runs, so the bound belongs to the product and not to
+the interpreter's stack; and the one whole-file write, which replaces a file the product keeps in
+one step."""
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+from pathlib import Path
 from typing import IO, Any
 
 MAX_DEPTH = 512
@@ -50,9 +55,36 @@ def _refuse_past_the_limit(text: str) -> None:
             depth -= 1
 
 
+def replace_file(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Replace a file's bytes in one step, so a reader sees the old bytes or the new. The bytes are
+    on disk before they replace the old ones. A symbolic link is kept and the file it points to is
+    written; an existing file keeps its permission bits and a new one is private to its owner,
+    unless `mode` is given. On any failure the old file stays and the scratch beside it is
+    removed."""
+    target = path.resolve() if path.is_symlink() else path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if mode is None and target.exists():
+        mode = target.stat().st_mode & 0o7777
+    descriptor, scratch = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    scratch_path = Path(scratch)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(scratch_path, mode if mode is not None else 0o600)
+        os.replace(scratch_path, target)
+    except BaseException:
+        scratch_path.unlink(missing_ok=True)
+        raise
+
+
 __all__ = [
     "MAX_DEPTH",
     "NestedTooDeep",
     "load",
     "loads",
+    "replace_file",
 ]

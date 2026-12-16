@@ -6,11 +6,12 @@ import hashlib
 import json
 import os
 import time
+from pathlib import Path
 from unittest import mock
 
 import test_judge_proposals as judge_tests
 
-from symphron.delivery import hook as hook_module
+from symphron.delivery import session_state
 from symphron.delivery import judge as judge_module
 from symphron.extraction import Message
 from symphron.record import entries
@@ -42,6 +43,33 @@ class ProposalErrors(judge_tests.JudgeCase):
         context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("The judge's proposal for the last message was not stored", context)
         self.assertIn("LedgerBusy", context)
+
+    def test_the_status_is_written_once_with_the_outcome_and_the_failure(self):
+        ledger = self.ledgers / "proposals.jsonl"
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        holder = os.open(ledger, os.O_WRONLY | os.O_CREAT, 0o600)
+        rules = record_module.conventions()
+        impatient = rules | {"ledger": rules["ledger"] | {"lock_wait_seconds": 0.05}}
+        status = (self.ledgers / "status" / f"{SESSION}.json").resolve()
+        written = []
+        replace = os.replace
+
+        def recorded(source, target, *args, **kwargs):
+            if Path(target).resolve() == status:
+                written.append(json.loads(Path(source).read_text(encoding="utf-8")))
+            return replace(source, target, *args, **kwargs)
+
+        try:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            with (
+                mock.patch.object(record_module, "conventions", return_value=impatient),
+                mock.patch.object(os, "replace", side_effect=recorded),
+            ):
+                self.run_hook("Stop")
+        finally:
+            os.close(holder)
+        self.assertEqual([w["state"] for w in written], ["running", "done"])
+        self.assertIn("LedgerBusy", written[-1]["proposal_error"])
 
     def test_a_message_that_already_has_a_proposal_is_not_a_failure(self):
         text = "Keep the public API unchanged."
@@ -92,14 +120,12 @@ class ProposalErrors(judge_tests.JudgeCase):
             ),
             encoding="utf-8",
         )
-        line = hook_module._status_line({"ledgers": self.ledgers}, SESSION)
+        line = session_state.status_line({"ledgers": self.ledgers}, SESSION)
         self.assertIn("Ledger update failed", line)
         self.assertIn("The judge's proposal for the last message was not stored", line)
         self.assertIn("LedgerBusy", line)
 
-    def test_a_proposal_failure_cannot_be_noted_when_the_status_cannot_be_written(self):
+    def test_a_turn_end_whose_status_cannot_be_written_does_not_fail(self):
         self.ledgers.mkdir(parents=True, exist_ok=True)
         (self.ledgers / "status").write_text("not a folder", encoding="utf-8")
-        hook_module._note_proposal_failure(
-            {"ledgers": self.ledgers}, SESSION, "2031-01-02T00:00:00Z", "LedgerBusy"
-        )
+        self.assertIsNone(self.run_hook("Stop"))

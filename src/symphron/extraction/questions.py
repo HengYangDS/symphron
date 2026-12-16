@@ -311,12 +311,12 @@ def store_questions(
     log: QuestionLog,
     *,
     deadline: float | None = None,
-    keep: list[dict] | None = None,
-) -> tuple[int, int]:
+    with_entries: bool = False,
+):
     """Store the logged questions once each, with secrets redacted. With a deadline (a
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
-    a question is never stored unscanned. With `keep`, the list is filled with the entries the
-    question ledger holds after the store."""
+    a question is never stored unscanned. Returns (added, already present), and with
+    `with_entries` also every entry the question ledger holds after the store."""
     from symphron.record import Unfinished, append, committed_entries, redact_texts
 
     wanted = [shown.entry_for_ledger() for shown in log.questions]
@@ -331,9 +331,13 @@ def store_questions(
             entry["text"] = text
             entry["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
             entry["redacted"] = places
-    added, already = append(
-        path, to_scan[: len(scanned)], key=question_key, seen=(committed, size), keep=keep
+    added, already, *held = append(
+        path,
+        to_scan[: len(scanned)],
+        key=question_key,
+        seen=(committed, size),
+        with_entries=with_entries,
     )
     if len(scanned) < len(to_scan):
         raise Unfinished(added, len(to_scan) - len(scanned))
-    return added, already + present
+    return (added, already + present, *held) if with_entries else (added, already + present)

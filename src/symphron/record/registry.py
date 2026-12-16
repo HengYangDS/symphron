@@ -12,7 +12,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from .config import NAME, ConfigFault, _day, overlap, path_of, real, records, replace_text
+from .. import reading
+from .config import NAME, ConfigFault, _day, overlap, path_of, real, records
 from .config import extend as config_extend
 from .view import BodyFault, body_defects, parse_body
 
@@ -41,7 +42,7 @@ def _declared(record: dict) -> str | None:
     """The body's hash as `record init` read it, kept beside the ledgers; None when the record was
     declared by hand."""
     try:
-        kept = json.loads((record["ledgers"] / "declared.json").read_text(encoding="utf-8"))
+        kept = reading.loads((record["ledgers"] / "declared.json").read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
     value = kept.get("body") if isinstance(kept, dict) else None
@@ -106,7 +107,7 @@ def _carriers(record: dict) -> str:
     agents = set()
     for line in lines:
         try:
-            entry = json.loads(line)
+            entry = reading.loads(line)
         except ValueError:
             continue
         agent = entry.get("agent") if isinstance(entry, dict) else None
@@ -125,7 +126,7 @@ def _delivery(record: dict) -> dict:
         return {"at": None, "chars": None}
     for line in reversed(lines):
         try:
-            entry = json.loads(line)
+            entry = reading.loads(line)
         except ValueError:
             continue
         if isinstance(entry, dict) and isinstance(entry.get("at"), str):
@@ -147,7 +148,7 @@ def _update_state(record: dict) -> str:
     latest, state = "", "none"
     for path in paths:
         try:
-            status = json.loads(path.read_text(encoding="utf-8"))
+            status = reading.loads(path.read_text(encoding="utf-8"))
         except OSError, ValueError:
             continue
         if not isinstance(status, dict):
@@ -289,7 +290,7 @@ def declare(
     joined = before if not before or before.endswith("\n") else before + "\n"
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
-        replace_text(config, joined + "\n".join(declaration))
+        reading.replace_file(config, (joined + "\n".join(declaration)).encode("utf-8"))
     except OSError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
     note = ledgers / "declared.json"
@@ -298,7 +299,7 @@ def declare(
         + "\n"
     )
     try:
-        replace_text(note, note_text)
+        reading.replace_file(note, note_text.encode("utf-8"))
     except OSError as error:
         raise RecordFault(
             f"the record is declared, but its adoption note cannot be written ({error})"

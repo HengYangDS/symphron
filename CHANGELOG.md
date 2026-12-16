@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- `record init` and `record extend` keep a `config.toml` kept as a symbolic link and write the
+  file it points to, and keep the file's permission bits; before, they replaced the link with a
+  regular copy. A configuration the product creates is readable only by its owner.
+- `record status` reports a record whose session status is nested too deep to parse instead of
+  stopping with a traceback; every JSON text the product reads now goes through the one bounded
+  reader.
+- A proposal that cannot be stored is written into the session's status by the same write as the
+  update's outcome, so a concurrent update can no longer drop it.
+- The judge reads the stored restatement even when this turn's question store failed.
 - A Claude Code session record whose last line was rewritten in place at the same length is read
   again from its start at the next turn's end, instead of being taken as unchanged.
 - A configured record path holding a NUL byte is reported as a configuration fault, and a payload
@@ -28,6 +37,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   hand the judge's restatement lookup the entries they hold, and storing questions reuses its own
   committed read.
 - The criteria files under `src/symphron/criteria` are parsed once per process.
+- Every file the product writes whole (configuration, adoption note, ledger heads, status,
+  cursors, places, and the install's files) goes through one writer that syncs the new bytes to
+  disk before it replaces the old.
 - `symphron proposals` reuses `review.words_by_identity` for its message texts.
 
 ### Removed
