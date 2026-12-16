@@ -10,7 +10,7 @@ before it replaces the old, so that a reader sees the old content or the new and
 - **WHEN** the new content cannot be written or cannot replace the old
 - **THEN** the old content stays as it was and no scratch file is left beside it
 
-### Requirement: A file the product keeps keeps its link and its permission bits
+### Requirement: A replaced file keeps its link and its permission bits
 
 When the product replaces a file that is a symbolic link, it SHALL write the file the link points
 to and keep the link. A file that exists SHALL keep its permission bits, and a file the product

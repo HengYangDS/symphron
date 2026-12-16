@@ -14,7 +14,6 @@ import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-
 from ..extraction import (
     Cursor,
     QuestionLog,
@@ -120,7 +119,7 @@ def _update(
     except OSError:
         # nothing can be written beside the ledgers; the next projection fails on the same folder
         # and says so
-        return None
+        return
     try:
         found = work(time.monotonic() + _update_limit() if deadline is None else deadline)
         fresh, read = found.pop("fresh", None), found.pop("read", Ledgers())
