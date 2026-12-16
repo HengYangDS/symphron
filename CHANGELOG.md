@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
 - A judge sidecar at the end of a Claude Code turn: when `config.toml` names one with the optional
@@ -20,6 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `[judge] review_timeout_seconds`. `symphron proposals --stats` prints the review measures and
   `symphron proposals --accepted` lists accepted cards the body does not quote yet; while any
   wait, the projection carries one line with their count.
+- `symphron record status` lists each item in force that lacks a field its level requires (a goal
+  or task its Carrier or Plan, a constraint its Held by, a question its Answered by), one line per
+  item, or says there is none. The fields are declared in the body conventions; a value that begins
+  with `none` counts as present. A defect is reported, and delivery is unchanged.
 
 ### Changed
 
@@ -33,6 +39,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `install --check --json` show the same form, and the status files and the delivery log keep UTC.
 - The version is written once, in `VERSION`: `pyproject.toml` declares it dynamic and takes it from
   there, and `uv.lock` no longer records it, so a release changes `VERSION` and this file only.
+
+### Fixed
+
+- A Claude Code plugin's slash command, and the text the client puts in front of it, are kept as
+  text the person did not write. Since client 2.1.345 marks them as a plugin's, an update met them
+  as an unknown origin and stopped on every turn; an origin the criteria do not name still stops it.
 
 ## [0.4.0] - 2026-12-14
 
