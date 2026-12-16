@@ -18,7 +18,7 @@
 
 ## 5. Retire the Codex delivery-check plugin
 
-- [ ] 5.1 Remove `adapters/codex/`, `.agents/plugins/marketplace.json`, `tests/test_codex_delivery_hook.py` and the `adapters` coverage source; done when no file references the removed path and the full suite passes.
+- [x] 5.1 Remove `adapters/codex/`, `.agents/plugins/marketplace.json`, `tests/test_codex_delivery_hook.py` and the `adapters` coverage source; done when no file references the removed path and the full suite passes.
 
 ## 6. Documentation and review
 
