@@ -9,11 +9,10 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import os
 from collections import Counter
 from pathlib import Path
 
-from .config import NAME, ConfigFault, _day, overlap, path_of, real, records
+from .config import NAME, ConfigFault, _day, overlap, path_of, real, records, replace_text
 from .config import extend as config_extend
 from .view import BodyFault, body_defects, parse_body
 
@@ -287,27 +286,20 @@ def declare(
         f"until = {_quoted(end.isoformat())}",
         "",
     ]
-    config.parent.mkdir(parents=True, exist_ok=True)
-    scratch = config.with_name(f"{config.name}.{os.getpid()}.tmp")
     joined = before if not before or before.endswith("\n") else before + "\n"
     try:
-        scratch.write_text(joined + "\n".join(declaration), encoding="utf-8")
         ledgers.mkdir(parents=True, exist_ok=True)
-        os.replace(scratch, config)
+        replace_text(config, joined + "\n".join(declaration))
     except OSError as error:
-        scratch.unlink(missing_ok=True)
         raise RecordFault(f"the record cannot be written ({error})") from None
     note = ledgers / "declared.json"
-    scratch = note.with_name(f"{note.name}.{os.getpid()}.tmp")
+    note_text = (
+        json.dumps({"body": _digest(data), "adopted_at": dt.datetime.now(dt.UTC).isoformat()})
+        + "\n"
+    )
     try:
-        scratch.write_text(
-            json.dumps({"body": _digest(data), "adopted_at": dt.datetime.now(dt.UTC).isoformat()})
-            + "\n",
-            encoding="utf-8",
-        )
-        os.replace(scratch, note)
+        replace_text(note, note_text)
     except OSError as error:
-        scratch.unlink(missing_ok=True)
         raise RecordFault(
             f"the record is declared, but its adoption note cannot be written ({error})"
         ) from None

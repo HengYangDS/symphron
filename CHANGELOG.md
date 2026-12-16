@@ -10,8 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   again from its start at the next turn's end, instead of being taken as unchanged.
 - A configured record path holding a NUL byte is reported as a configuration fault, and a payload
   working directory holding one names no directory, instead of raising `ValueError`.
-- A projection that is a few characters over its budget now cuts a cuttable item to fit instead of
-  reporting it as over budget, because the budget estimate counts the whole frame it renders.
+- A projection one character over its budget now cuts a cuttable item to fit instead of being
+  marked over budget, because the budget estimate counts the whole frame it renders.
 - The adoption note `declared.json` is replaced in one step, so a failed write keeps the previous
   note.
 - A judge proposal that cannot be stored (a busy or unwritable `proposals.jsonl`) is now written

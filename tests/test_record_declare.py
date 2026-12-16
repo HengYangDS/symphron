@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import registry as registry_module
 
 BODY = """### D-1 · decision · active
 
@@ -66,7 +65,7 @@ class Note(unittest.TestCase):
                 raise OSError("no room for the note")
             return replace(source, target)
 
-        with mock.patch.object(registry_module.os, "replace", side_effect=failing):
+        with mock.patch.object(os, "replace", side_effect=failing):
             code, out = self.init()
         self.assertTrue(attempted, "the note was written in place instead of being replaced")
         self.assertNotEqual(code, 0)

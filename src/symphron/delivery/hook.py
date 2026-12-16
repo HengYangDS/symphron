@@ -31,7 +31,7 @@ from ..extraction import (
     still_there,
     store_questions,
 )
-from ..record import Unfinished, entries, project, store_words
+from ..record import Unfinished, entries, project, replace_text, store_words
 from ..record.config import NAME, ConfigFault, outside, records, serving
 from ..record.registry import STAMP, local_time
 from .judge import propose
@@ -72,10 +72,7 @@ def _status_path(record: dict, session: str) -> Path:
 def _write_json(path: Path, value: dict) -> None:
     """Replace a file of state beside the ledgers in one step, so that a reader sees the old value
     or the new one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    scratch.write_text(json.dumps(value) + "\n", encoding="utf-8")
-    os.replace(scratch, path)
+    replace_text(path, json.dumps(value) + "\n")
 
 
 def _hermes_work(record: dict, session: str, store: Path):
@@ -214,8 +211,8 @@ def _claude_code_work(record: dict, transcript: Path, snapshots: dict | None = N
     only once what was read is stored. A record that cannot be read is named in `faults` and the
     others are still read. The status counts in `behind` the bytes not yet stored, lists in
     `missing` the named sessions whose record is not there, and counts in `waiting` the agent
-    records whose control calls have no result yet. `snapshots`, when given, receives the last
-    stored entries of each ledger for the judge."""
+    records whose control calls have no result yet. `snapshots`, when given, receives each
+    ledger's entries as its last store in this update left them, for the judge."""
     ledgers = record["ledgers"]
     kept = snapshots if snapshots is not None else {}
 

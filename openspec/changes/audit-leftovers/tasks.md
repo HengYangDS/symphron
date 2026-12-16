@@ -4,7 +4,7 @@
   `questions.jsonl` once, and that storing questions reads `questions.jsonl` once under its lock;
   done when they fail on the current code with the larger counts.
 - [x] 1.2 Let `append(..., keep=...)`, `store_words` and `store_questions` fill a snapshot list,
-  make `store_questions` read `_committed` once and pass `seen`, and pass the snapshots from
+  make `store_questions` read `committed_entries` once and pass `seen`, and pass the snapshots from
   `hook.handle` through `propose` and `judge_message` into `last_restated`; done when 1.1 passes
   and the whole suite passes.
 
@@ -48,5 +48,5 @@
 
 - [x] 7.1 Record the change in `CHANGELOG.md` under `[Unreleased]`; done when the entries name the
   behavior above.
-- [ ] 7.2 Answer the independent review of the whole change; done when every finding is answered
-  in code or in `design.md`.
+- [x] 7.2 Answer the independent review of the whole change; done when every finding is answered
+  in code or in `design.md`; answered in its `Review Answers` and the review-fix commit.

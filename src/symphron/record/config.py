@@ -272,6 +272,19 @@ def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
     return found if inside and matched and found is not None else None
 
 
+def replace_text(path: Path, text: str) -> None:
+    """Write `text` to a scratch file beside `path` and replace `path` with it in one step; a
+    failed write removes the scratch."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        scratch.write_text(text, encoding="utf-8")
+        os.replace(scratch, path)
+    except OSError:
+        scratch.unlink(missing_ok=True)
+        raise
+
+
 def extend(home: Path, name: str, until: str, today: dt.date) -> None:
     """Write a new end date into the one `[[record]]` table named `name`, keeping every other line
     as it is, then check the file again as a whole, so a new date that would make two records
@@ -299,16 +312,10 @@ def extend(home: Path, name: str, until: str, today: dt.date) -> None:
     if not lines[index].endswith("\n"):
         lines[index] += "\n"
     written = "".join(lines)
-    scratch = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    records(home, today, written)
     try:
-        scratch.write_text(written, encoding="utf-8")
-        records(home, today, written)
-        os.replace(scratch, path)
-    except ConfigFault:
-        scratch.unlink(missing_ok=True)
-        raise
+        replace_text(path, written)
     except OSError as error:
-        scratch.unlink(missing_ok=True)
         raise ConfigFault(f"the new end date cannot be written ({error})") from None
 
 

@@ -5,6 +5,7 @@ from unittest import mock
 
 import test_judge_proposals as judge_tests
 
+from symphron import record as record_package
 from symphron.record import record as record_module
 
 
@@ -19,7 +20,7 @@ class LedgerReads(judge_tests.JudgeCase):
                 judge_tests.user("Yes", "u-2"),
             ]
         )
-        original = record_module._committed
+        original = record_module.committed_entries
         reads = {"words.jsonl": 0, "questions.jsonl": 0}
 
         def counted(path, *args, **kwargs):
@@ -28,7 +29,10 @@ class LedgerReads(judge_tests.JudgeCase):
                 reads[name] += 1
             return original(path, *args, **kwargs)
 
-        with mock.patch.object(record_module, "_committed", side_effect=counted):
+        with (
+            mock.patch.object(record_module, "committed_entries", side_effect=counted),
+            mock.patch.object(record_package, "committed_entries", side_effect=counted),
+        ):
             self.run_hook("Stop")
         sent = self.last_input()
         self.assertEqual(sent["record"]["last_restated"]["entry"], "D-1")
