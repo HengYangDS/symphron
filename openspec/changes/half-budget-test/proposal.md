@@ -11,7 +11,9 @@ and Codex reads the whole budget leaves every test passing, although that is the
 - Tests for the Claude Code, Hermes and Codex hooks that fail when a read is given anything but
   half the time left in its update.
 - One helper in `hook.py` computes a read's deadline; the three reads call it.
-- Nothing a person or an agent sees changes: no requirement, version or changelog entry.
+- The Hermes and Codex reads now measure the time left after the read's place is loaded rather
+  than before, as the Claude Code read already did, so each ends earlier by half the time that load
+  took. No requirement, version or changelog entry changes.
 
 ## Capabilities
 
