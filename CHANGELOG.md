@@ -12,9 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - `record status` reports a record whose session status is nested too deep to parse instead of
   stopping with a traceback; every JSON text the product reads now goes through the one bounded
   reader.
-- A proposal that cannot be stored is written into the session's status by the same write as the
-  update's outcome, so a concurrent update can no longer drop it.
-- The judge reads the stored restatement even when this turn's question store failed.
+- A judge that fails in a way its own handling does not catch is recorded as the proposal's
+  failure, and the update whose ledgers it follows stays successful.
+- The delivery log `deliveries.jsonl` is created readable only by its owner.
 - A Claude Code session record whose last line was rewritten in place at the same length is read
   again from its start at the next turn's end, instead of being taken as unchanged.
 - A configured record path holding a NUL byte is reported as a configuration fault, and a payload
@@ -24,8 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The adoption note `declared.json` is replaced in one step, so a failed write keeps the previous
   note.
 - A judge proposal that cannot be stored (a busy or unwritable `proposals.jsonl`) is now written
-  into the session status and stated by the next projection of that session, with the reason; a
-  message whose proposal is already stored keeps that entry and is not a failure.
+  into the session status, by the same write as the update's outcome, and stated by the next
+  projection of that session, with the reason; a message whose proposal is already stored keeps
+  that entry and is not a failure.
 - The JSON depth check in `reading.loads` matches whole strings, so escaped quotes, brackets after
   an unterminated string and a trailing backslash no longer miscount.
 

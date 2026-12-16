@@ -11,6 +11,7 @@ from unittest import mock
 
 import test_judge_proposals as judge_tests
 
+from symphron.delivery import hook as hook_module
 from symphron.delivery import judge as judge_module
 from symphron.delivery import session_state
 from symphron.extraction import Message
@@ -70,6 +71,15 @@ class ProposalErrors(judge_tests.JudgeCase):
             os.close(holder)
         self.assertEqual([w["state"] for w in written], ["running", "done"])
         self.assertIn("LedgerBusy", written[-1]["proposal_error"])
+
+    def test_a_judge_that_raises_leaves_the_update_done(self):
+        failing = mock.patch.object(hook_module, "propose", side_effect=TypeError("bad answer"))
+        with failing:
+            self.assertIsNone(self.run_hook("Stop"))
+        status = json.loads((self.ledgers / "status" / f"{SESSION}.json").read_text())
+        self.assertEqual(status["state"], "done")
+        self.assertIn("behind", status)
+        self.assertIn("TypeError", status["proposal_error"])
 
     def test_a_message_that_already_has_a_proposal_is_not_a_failure(self):
         text = "Keep the public API unchanged."

@@ -300,7 +300,8 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
         ),
     }
     try:
-        with open(ledgers / "deliveries.jsonl", "a", encoding="utf-8") as log:
+        log = os.open(ledgers / "deliveries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(log, "a", encoding="utf-8") as log:
             log.write(json.dumps(entry) + "\n")
     except OSError as error:
         context += f"\n(symphron could not log this delivery: {error})"
@@ -393,10 +394,14 @@ def handle(
                 ]
                 if not people:
                     return None
-                # the judge shares what is left of the update's own budget
-                failure = propose(
-                    home, record, session, people, Path(transcript), update_deadline, now, read
-                )
+                # the judge shares what is left of the update's own budget; whatever it raises
+                # is the proposal's failure, not the update's, whose ledgers are already stored
+                try:
+                    failure = propose(
+                        home, record, session, people, Path(transcript), update_deadline, now, read
+                    )
+                except Exception as error:
+                    failure = f"{type(error).__name__}: {error}"[:300]
                 return {"proposal_failed_at": now, "proposal_error": failure} if failure else None
 
             _update(

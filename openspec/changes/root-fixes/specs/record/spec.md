@@ -31,6 +31,6 @@ creates SHALL be readable and writable only by its owner.
 
 #### Scenario: A file the product creates
 
-- **WHEN** the product writes a configuration, adoption note, head, status, cursor or place that
-  did not exist
+- **WHEN** the product writes a configuration, adoption note, head, status, cursor, place or
+  delivery log that did not exist
 - **THEN** only its owner can read or write it
