@@ -154,7 +154,7 @@ def _chain(path: Path) -> Iterator[tuple[str, dict]]:
         )
 
 
-def _committed(path: Path) -> tuple[list[tuple[str, dict]], int]:
+def committed_entries(path: Path) -> tuple[list[tuple[str, dict]], int]:
     """The entries the head commits, each with the hash of its line, and their length in bytes.
     The head is written after the lines it commits, so a reader that reads it first sees a whole
     append or none of it; bytes after the committed lines are an interrupted append and are not
@@ -186,8 +186,8 @@ def _committed(path: Path) -> tuple[list[tuple[str, dict]], int]:
 
 
 def _pinned(path: Path, seen: tuple[list[tuple[str, dict]], int], size: int) -> bool:
-    """Whether the ledger `seen` by an earlier `_committed` read still holds exactly the lines its
-    head pins, in a file of at least the `size` bytes that read covered."""
+    """Whether the ledger `seen` by an earlier `committed_entries` read still holds exactly the
+    lines its head pins, in a file of at least the `size` bytes that read covered."""
     committed, covered = seen
     lines, last = _read_head(path)
     own = committed[-1][0] if committed else GENESIS
@@ -202,7 +202,7 @@ def verify(path: Path) -> int:
 
 def entries(path: Path) -> Iterator[dict]:
     """The committed entries; lines of an append interrupted before its head are not among them."""
-    for _, entry in _committed(path)[0]:
+    for _, entry in committed_entries(path)[0]:
         yield entry
 
 
@@ -235,9 +235,10 @@ def append(
     after that). With `prepare`, the batch is made under the lock from the committed entries, so
     what it decides from them is still true when it is written. With `key`, an entry whose key is
     stored with the same entry adds nothing, and one stored with a different entry stops the
-    whole batch. `seen` is an earlier `_committed` read of this ledger (its entries with their
-    line hashes, and their length); it is used instead of reading the ledger again when the head
-    still pins it, and cannot be given with `prepare`, whose batch is decided under the lock from
+    whole batch. `seen` is an earlier `committed_entries` read of this ledger (its entries with
+    their line hashes, and their length); it is used instead of reading the ledger again when the
+    head still pins it, and cannot be given with `prepare`, whose batch is decided under the lock
+    from
     the committed entries. Bytes left after the committed lines by an interrupted append are moved
     to `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
     with one call, so a failure writes nothing. With `keep`, the list is cleared and filled with
@@ -252,7 +253,7 @@ def append(
         if seen is not None and _pinned(path, seen, os.fstat(descriptor).st_size):
             committed, size = seen
         else:
-            committed, size = _committed(path)
+            committed, size = committed_entries(path)
         if os.fstat(descriptor).st_size > size:
             with open(path, "rb") as ledger:
                 ledger.seek(size)
@@ -482,7 +483,7 @@ def store_words(
             raise ValueError(
                 f"message {message.message_id!r} carries a hash that is not the hash of its text"
             )
-    committed, size = _committed(path)
+    committed, size = committed_entries(path)
     stored = {word_key(entry): entry for _, entry in committed}
     fresh, rescan, present = [], [], 0
     for message in messages:

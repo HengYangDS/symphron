@@ -128,10 +128,17 @@ class Ledger(unittest.TestCase):
         from symphron.record import record as record_module
 
         append(self.path, [{"key": "a"}])
-        committed, size = record_module._committed(self.path)
+        committed, size = record_module.committed_entries(self.path)
         with self.assertRaises(ValueError):
             append(self.path, prepare=lambda rows: [{"key": "b"}], seen=(committed, size))
         self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
+
+    def test_keep_is_replaced_with_the_ledger_entries_after_append(self):
+        keep = [{"key": "stale"}]
+        append(self.path, [{"key": "a"}], keep=keep)
+        self.assertEqual([e["key"] for e in keep], ["a"])
+        append(self.path, [{"key": "b"}], keep=keep)
+        self.assertEqual([e["key"] for e in keep], ["a", "b"])
 
     def test_an_append_interrupted_before_its_head(self):
         append(self.path, [{"key": "a"}])
@@ -211,20 +218,26 @@ class Words(unittest.TestCase):
         self.assertEqual(store_words(self.path, batch), (0, 2))
         self.assertEqual(verify(self.path), 2)
 
+    def test_storing_no_messages_fills_keep_from_the_ledger(self):
+        store_words(self.path, [message(record="rec-1")])
+        keep = [{"stale": True}]
+        store_words(self.path, [], keep=keep)
+        self.assertEqual([e["message_id"] for e in keep], ["rec-1"])
+
     def test_storing_words_reads_the_ledger_once(self):
         from unittest import mock
 
         from symphron.record import record as record_module
 
         store_words(self.path, [message(record="rec-1")])
-        original = record_module._committed
+        original = record_module.committed_entries
         read = []
 
         def counted(path, *args, **kwargs):
             read.append(path)
             return original(path, *args, **kwargs)
 
-        with mock.patch.object(record_module, "_committed", side_effect=counted):
+        with mock.patch.object(record_module, "committed_entries", side_effect=counted):
             store_words(self.path, [message("a second one", record="rec-2")])
         self.assertEqual(len(read), 1)
 

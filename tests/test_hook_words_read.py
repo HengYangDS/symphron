@@ -12,7 +12,7 @@ class WordsRead(test_hook.HookCase):
     def test_a_prompt_reads_the_words_ledger_once(self):
         self.run_hook("Stop")
         words = (self.ledgers / "words.jsonl").resolve()
-        original = record_module._committed
+        original = record_module.committed_entries
         read = []
 
         def counted(path, *args, **kwargs):
@@ -20,7 +20,7 @@ class WordsRead(test_hook.HookCase):
                 read.append(path)
             return original(path, *args, **kwargs)
 
-        with mock.patch.object(record_module, "_committed", side_effect=counted):
+        with mock.patch.object(record_module, "committed_entries", side_effect=counted):
             output = self.run_hook("UserPromptSubmit")
         self.assertEqual(len(read), 1)
         self.assertIn("Ledgers updated", output["hookSpecificOutput"]["additionalContext"])

@@ -5,7 +5,7 @@ audit's smaller items in its Non-Goals. They are still in the code: a judged Cla
 reads the question and words ledgers again after it has just stored them, and storing questions
 reads its ledger twice; the criteria TOML is parsed on every extraction call; the adoption note
 `declared.json` is written in place instead of in one step; the projection's budget estimate is
-three characters short of what it renders, so a projection that could fit by cutting can still be
+one character short of what it renders, so a projection that could fit by cutting can still be
 reported as over budget; a configured record path holding a NUL byte raises a bare `ValueError`
 instead of a configuration fault, and a payload's working directory holding one does the same; and
 a Claude Code session record whose cursor is at the file's end is taken as unchanged without

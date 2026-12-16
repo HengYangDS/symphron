@@ -1,6 +1,6 @@
 """The record: its append-only ledgers, the agreement state computed from them, the projection."""
 
-from .config import ConfigFault, JudgeFault, records
+from .config import ConfigFault, JudgeFault, records, replace_text
 from .record import (
     LedgerBusy,
     LedgerFault,
@@ -8,6 +8,7 @@ from .record import (
     RewrittenWords,
     Unfinished,
     append,
+    committed_entries,
     entries,
     redact_texts,
     store_words,
@@ -46,6 +47,7 @@ __all__ = [
     "answer_text",
     "append",
     "collapse",
+    "committed_entries",
     "compute",
     "declare",
     "entries",
@@ -56,6 +58,7 @@ __all__ = [
     "reading_key",
     "records",
     "redact_texts",
+    "replace_text",
     "store_readings",
     "states",
     "store_words",

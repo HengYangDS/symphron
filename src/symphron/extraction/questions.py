@@ -317,12 +317,10 @@ def store_questions(
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
     a question is never stored unscanned. With `keep`, the list is filled with the entries the
     question ledger holds after the store."""
-    from symphron.record import Unfinished, append, redact_texts
-
-    from ..record.record import _committed
+    from symphron.record import Unfinished, append, committed_entries, redact_texts
 
     wanted = [shown.entry_for_ledger() for shown in log.questions]
-    committed, size = _committed(path)
+    committed, size = committed_entries(path)
     stored = {question_key(e): e for _, e in committed} if wanted else {}
     # a question stored as it is, unredacted, is not scanned again
     present = sum(1 for e in wanted if stored.get(question_key(e)) == e)

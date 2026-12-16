@@ -64,8 +64,9 @@ def last_restated(
 ) -> dict | None:
     """The last restatement shown in this session before the message, naming an entry and a
     version, and how many of the person's messages came between it and the message. `words` and
-    `questions`, when given, are the entries of those ledgers the caller already read."""
-    if questions is None:
+    `questions`, when given and not empty, are the entries of those ledgers the caller already
+    read; an empty list is read from the ledger."""
+    if not questions:
         questions_path = ledgers / "questions.jsonl"
         if not questions_path.exists():
             return None
@@ -85,7 +86,7 @@ def last_restated(
         return None
     when = _moment(restatement.get("timestamp"))
     ago = 0
-    if words is None:
+    if not words:
         words_path = ledgers / "words.jsonl"
         words = entries(words_path) if words_path.exists() else ()
     if when is not None and at is not None:
@@ -258,7 +259,8 @@ def judge_message(
 ) -> dict | None:
     """The judge's answer for one message, or None when no judge is configured. The sidecar may
     take `limit` seconds, or, without one, the configured time cut to what is left before
-    `deadline`. Every failure is an abstention naming its reason."""
+    `deadline`. `words` and `questions`, when given, are ledger entries the caller already read.
+    Every failure is an abstention naming its reason."""
     try:
         settings = judge_settings(home)
     except JudgeFault as fault:
@@ -312,7 +314,8 @@ def propose(
     """Judge the latest own or control message stored in this update and append one entry to the
     record's proposals ledger. Without a configured judge nothing is written; every failure is an
     abstention entry with its reason. A message that already has its entry keeps it and is not a
-    failure. Returns None when nothing failed, else the error that stopped the entry."""
+    failure. `words` and `questions`, when given, are ledger entries the caller already read.
+    Returns None when nothing failed, else the error that stopped the entry."""
     if not messages:
         return None
     # For a form answer, store_words produces one Message per sub-question (all with the same
