@@ -10,6 +10,7 @@ from unittest import mock
 
 import test_judge_proposals as judge_tests
 
+from symphron.delivery import hook as hook_module
 from symphron.delivery import judge as judge_module
 from symphron.extraction import Message
 from symphron.record import entries
@@ -76,3 +77,29 @@ class ProposalErrors(judge_tests.JudgeCase):
         )
         self.assertEqual((first, second), (None, None))
         self.assertEqual(len(self.proposals()), 1)
+
+    def test_a_failed_proposal_is_stated_when_the_update_failed_too(self):
+        status = self.ledgers / "status" / f"{SESSION}.json"
+        status.parent.mkdir(parents=True, exist_ok=True)
+        status.write_text(
+            json.dumps(
+                {
+                    "state": "failed",
+                    "failed_at": "2031-01-02T00:00:00Z",
+                    "error": "another record cannot be read",
+                    "proposal_error": "LedgerBusy: the ledger is locked",
+                }
+            ),
+            encoding="utf-8",
+        )
+        line = hook_module._status_line({"ledgers": self.ledgers}, SESSION)
+        self.assertIn("Ledger update failed", line)
+        self.assertIn("The judge's proposal for the last message was not stored", line)
+        self.assertIn("LedgerBusy", line)
+
+    def test_a_proposal_failure_cannot_be_noted_when_the_status_cannot_be_written(self):
+        self.ledgers.mkdir(parents=True, exist_ok=True)
+        (self.ledgers / "status").write_text("not a folder", encoding="utf-8")
+        hook_module._note_proposal_failure(
+            {"ledgers": self.ledgers}, SESSION, "2031-01-02T00:00:00Z", "LedgerBusy"
+        )

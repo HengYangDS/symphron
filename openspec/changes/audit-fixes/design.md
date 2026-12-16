@@ -50,9 +50,13 @@ stored, and when the same message already has a proposal entry (`RewrittenWords`
 Stop keeps the first entry, which the `delivery` spec already requires); otherwise a one-line
 description of the error. `handle` writes that text into the session's status file as
 `proposal_error` beside `proposal_failed_at`, keeping the `done` state and fields `_update`
-wrote, and `_status_line` appends one sentence to the `done` line. `_write_json` and
-`_status_path` stay in `hook.py`, the status file's one writer; `judge.py` does not import
-`hook.py`.
+wrote, and `_status_line` appends one sentence to whichever line it renders (`done`, `failed`,
+`running` or an unreadable status), so a proposal lost in an update that failed for another
+reason is still named. `_write_json` and `_status_path` stay in `hook.py`, the status file's one
+writer; `judge.py` does not import `hook.py`. The sentence says "the judge's proposal" because
+every entry `propose` writes is a `proposal` entry (an abstention is one whose answer names
+`ambiguous`); `proposal_failed_at` records when the write failed for a person or tool reading the
+status file.
 
 Alternative: raising the error into `_update` would mark a successful ledger update as failed,
 and its line says quotes are checked against the words stored before an update that did store
@@ -74,8 +78,10 @@ For the turn end, `store_words` reads `_committed(path)` once (entries with thei
 and the committed byte length) and passes it to `append(..., seen=(entries, size))`. After
 taking the lock, `append` reuses `seen` only when the head still pins the same line count and
 last-line hash and the file is at least as long as `size`; otherwise it calls `_committed`
-again. A concurrent append changes the head, so the second writer re-reads. Bytes after the
-committed lines are handled by the existing tail code with the same `size`.
+again. A concurrent append changes the head, so the second writer re-reads. `append` refuses
+`seen` together with `prepare`, whose batch must be decided under the lock from the committed
+entries. Bytes after the committed lines are handled by the existing tail code with the same
+`size`.
 
 Redaction stays outside the lock. A `prepare` callback that classified and scanned the turn's
 texts would hold the exclusive lock across the `gitleaks` subprocess (tens to hundreds of
@@ -86,12 +92,13 @@ it would be a second source for ledger content beside the head.
 ### 3. The depth check matches whole strings
 
 `reading._refuse_past_the_limit` scans the text with one compiled pattern,
-`r'"(?:\\.|[^"\\])*(?:"|\Z)|[\[\]{}]'` with `re.DOTALL`: a token that starts with `"` is a whole
-string that runs to its closing quote or to the end of the text, and every other token is one
-bracket. Depth rises on `[` and `{`, falls on `]` and `}`, and raises `NestedTooDeep` at the
-first level past `MAX_DEPTH`. This is the decision of the character loop it replaces: an escape
-consumes the next character, a bracket inside a string or an unterminated string does not
-count, and `json.loads` still decides whether the rest is valid JSON.
+`r'"(?:\\.|[^"\\])*(?:"|\\?\Z)|[\[\]{}]'` with `re.DOTALL`: a token that starts with `"` is a
+whole string that runs to its closing quote, or to a lone trailing backslash and the end of the
+text; every other token is one bracket. Depth rises on `[` and `{`, falls on `]` and `}`, and
+raises `NestedTooDeep` at the first level past `MAX_DEPTH`. This is the decision of the
+character loop it replaces: an escape consumes the next character, a bracket inside a string or
+an unterminated string does not count, and `json.loads` still decides whether the rest is valid
+JSON.
 
 ### 4. The proposals command reuses the words index
 
@@ -112,6 +119,9 @@ No spec requirement names the plugin, so no other delta is needed.
 - `append(..., seen=...)` trusts a prior verified read only while the head pins it; any append
   in between changes the head and forces a fresh read. A hand edit that kept the head unchanged
   is already a ledger fault the next full read reports.
+- A failure note is added to the session status by an unlocked read and replace; a concurrent
+  Stop that replaces the same status in between could drop the note, which changes only the
+  wording of the next projection, never the ledgers.
 - Passing `words=` means a caller could pass rows read earlier; only `hook._context` passes them,
   from the same delivery.
 - The speed figures come from synthetic ledgers on this host; the real gain tracks ledger size.
@@ -122,3 +132,37 @@ No spec requirement names the plugin, so no other delta is needed.
 
 None: ledgers, records and configuration are unchanged. Status files written before this change
 have no `proposal_error` and read as before.
+
+## Independent review of this Change (12-16)
+
+A reviewer that had not seen the change read `6eb990f..d85c736` against this design on the
+committed worktree, ran the suite (743 tests) and the spec check (9/9), confirmed the one-read
+and proposal tests fail on the base source, and stress-tested `append(..., seen=...)` with eight
+processes (320 unique entries, intact chain). Verdict: healthy; fix findings 1 and 2 before the
+archive. Its findings and their answers:
+
+- **1. The depth check differed from the old loop on an unterminated string ending in a lone
+  backslash** (it was counted as a string end, so later brackets counted). Fixed: the string
+  alternative now ends at `"` or at an optional trailing backslash before the end of the text
+  (`\\?\Z`); a test covers `'"' + "[" * 10000 + "\\"` raising `JSONDecodeError`.
+- **2. A failed proposal was not stated when the update also failed.** Fixed: `_status_line`
+  appends the proposal sentence to whichever state line it renders; a test covers a `failed`
+  status carrying `proposal_error`.
+- **3. The failure note is an unlocked read and replace of the session status.** Recorded under
+  Risks: a concurrent Stop could drop the note, which changes only the next projection's wording.
+- **4. `seen` skips re-verifying the internal chain.** The head pins the line count and last
+  hash; a middle edit that keeps them is a ledger fault the next full read reports. `append` now
+  refuses `seen` with `prepare`, with a test.
+- **5. The sentence says "proposal" for a failed abstention, and `proposal_failed_at` is never
+  read.** Kept: every entry `propose` writes is a `proposal` entry, and the timestamp records
+  when for the status file's readers (see Decision 1).
+- **6. `view.py`'s `except` lost its parentheses.** Reverted, then `ruff format` (the
+  repository's formatter, at the declared Python 3.14 target, which allows PEP 758's
+  unparenthesized `except` clauses) restored it; the commit gate requires the formatter's
+  output, so the one-line style change stays and is not a hand edit.
+- **7. The `words` parameters were positional on the review helpers.** All three
+  (`words_by_identity`, `accepted_cards`, `accepted_waiting`) now take `words` keyword-only.
+- **8. Test gaps.** Added tests for findings 1, 2 and 4, and for `_note_proposal_failure` when
+  the status cannot be written. The "another writer appended" test checks the fallback's result
+  (three entries in chain order); the one-read claim is carried by the two tests that fail on the
+  base source (`store_words` 2 reads → 1, hook prompt 3 reads → 1).

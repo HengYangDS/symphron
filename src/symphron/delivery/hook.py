@@ -303,29 +303,28 @@ def _status_line(record: dict, session: str) -> str:
     except OSError, ValueError:
         status = None
     state = status.get("state") if isinstance(status, dict) else None
+    note = (
+        f" The judge's proposal for the last message was not stored: {status['proposal_error']}."
+        if isinstance(status, dict) and status.get("proposal_error")
+        else ""
+    )
     if state == "done":
-        line = f"Ledgers updated {local_time(status.get('updated_at'))}.{_reach(status)}"
-        if status.get("proposal_error"):
-            line += (
-                " The judge's proposal for the last message was not stored: "
-                f"{status['proposal_error']}."
-            )
-        return line
+        return f"Ledgers updated {local_time(status.get('updated_at'))}.{_reach(status)}{note}"
     if state == "failed":
         return (
             f"Ledger update failed at {local_time(status.get('failed_at'))}: "
             f"{status.get('error')}. Quotes are checked against the words stored so far."
-            f"{_reach(status)}"
+            f"{_reach(status)}{note}"
         )
     if state == "running":
         return (
             f"A ledger update started at {local_time(status.get('started_at'))} and has not "
             "finished (it may have been stopped); quotes are checked against the words stored "
-            "before it."
+            f"before it.{note}"
         )
     return (
         f"The ledger status at {path} cannot be read; quotes are checked against the words "
-        "stored so far."
+        f"stored so far.{note}"
     )
 
 
@@ -364,7 +363,8 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
         from . import review as review_module
 
         try:
-            waiting = review_module.waiting_line(len(review_module.accepted_waiting(record, words)))
+            cards = review_module.accepted_waiting(record, words=words)
+            waiting = review_module.waiting_line(len(cards))
         except Exception as error:  # shown, as this module's other failures are
             waiting = (
                 f"Accepted cards cannot be checked ({type(error).__name__}: {error}); "

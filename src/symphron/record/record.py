@@ -236,9 +236,12 @@ def append(
     stored with the same entry adds nothing, and one stored with a different entry stops the
     whole batch. `seen` is an earlier `_committed` read of this ledger (its entries with their
     line hashes, and their length); it is used instead of reading the ledger again when the head
-    still pins it. Bytes left after the committed lines by an interrupted append are moved to
-    `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
+    still pins it, and cannot be given with `prepare`, whose batch is decided under the lock from
+    the committed entries. Bytes left after the committed lines by an interrupted append are moved
+    to `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
     with one call, so a failure writes nothing. Returns (added, already present)."""
+    if seen is not None and prepare is not None:
+        raise ValueError("append cannot take seen with prepare")
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:

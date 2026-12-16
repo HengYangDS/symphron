@@ -9,9 +9,10 @@ from typing import IO, Any
 
 MAX_DEPTH = 512
 
-# One whole JSON string (to its closing quote or the end of the text), or one bracket; a string
-# token is skipped whole, so the brackets inside it never count.
-_TOKEN = re.compile(r'"(?:\\.|[^"\\])*(?:"|\Z)|[\[\]{}]', re.DOTALL)
+# One whole JSON string (to its closing quote, or an optional trailing backslash and the end of
+# the text), or one bracket; a string token is skipped whole, so the brackets inside it never
+# count.
+_TOKEN = re.compile(r'"(?:\\.|[^"\\])*(?:"|\\?\Z)|[\[\]{}]', re.DOTALL)
 
 
 class NestedTooDeep(ValueError, RecursionError):

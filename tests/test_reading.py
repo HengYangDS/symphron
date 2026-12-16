@@ -94,6 +94,10 @@ class Strings(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             loads('{"a": "x\\')
 
+    def test_an_unterminated_string_ending_in_a_backslash_does_not_count(self):
+        with self.assertRaises(json.JSONDecodeError):
+            loads('"' + "[" * 10000 + "\\")
+
 
 class Shapes(unittest.TestCase):
     def test_a_large_shallow_text_is_read(self):
