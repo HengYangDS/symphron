@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import codex_records
 from local_zone import OFFSET, local_zone
+from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
@@ -211,6 +212,10 @@ class CodexHook(unittest.TestCase):
         with patch("symphron.delivery.hook.store_words", side_effect=Unfinished(0, 1)):
             self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
         self.assertEqual(place.read_bytes(), before)
+
+    def test_a_read_is_given_half_the_time_left(self):
+        share = read_share("read_codex", lambda: handle_codex(self.payload("Stop"), self.home))
+        self.assertAlmostEqual(share, 0.5, delta=0.05)
 
 
 if __name__ == "__main__":

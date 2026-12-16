@@ -11,6 +11,7 @@ from pathlib import Path
 
 from hermes_store import SESSION, append, session, store
 from local_zone import OFFSET, local_zone
+from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_hermes
@@ -130,6 +131,13 @@ class HermesHook(unittest.TestCase):
             [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
             ["Keep the public API unchanged.", "And the CLI."],
         )
+
+    def test_a_read_is_given_half_the_time_left(self):
+        share = read_share(
+            "read_hermes",
+            lambda: handle_hermes(self.payload("post_llm_call"), self.home, store=self.store),
+        )
+        self.assertAlmostEqual(share, 0.5, delta=0.05)
 
     def test_a_payload_without_an_event_prints_nothing(self):
         self.assertIsNone(handle_hermes({"session_id": SESSION}, self.home, store=self.store))

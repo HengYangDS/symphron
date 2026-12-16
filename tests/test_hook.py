@@ -12,6 +12,7 @@ from pathlib import Path
 import test_extract_claude_code as claude_code
 import test_questions as questions
 from local_zone import OFFSET, SEASONAL, ZONE, local_zone
+from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle
@@ -347,6 +348,10 @@ class Update(HookCase):
             self.run_hook("Stop")
         self.assertEqual(seen, ["running"])
         self.assertEqual(self.status()["state"], "done")
+
+    def test_a_read_is_given_half_the_time_left(self):
+        share = read_share("read_claude_code", lambda: self.run_hook("Stop"))
+        self.assertAlmostEqual(share, 0.5, delta=0.05)
 
     def test_an_update_that_was_stopped(self):
         (self.ledgers / "status").mkdir(parents=True)
