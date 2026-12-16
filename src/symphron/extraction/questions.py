@@ -307,15 +307,23 @@ def read_claude_code_questions(path: Path) -> QuestionLog:
 
 
 def store_questions(
-    path: Path, log: QuestionLog, *, deadline: float | None = None
+    path: Path,
+    log: QuestionLog,
+    *,
+    deadline: float | None = None,
+    keep: list[dict] | None = None,
 ) -> tuple[int, int]:
     """Store the logged questions once each, with secrets redacted. With a deadline (a
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
-    a question is never stored unscanned."""
-    from symphron.record import Unfinished, append, entries, redact_texts
+    a question is never stored unscanned. With `keep`, the list is filled with the entries the
+    question ledger holds after the store."""
+    from symphron.record import Unfinished, append, redact_texts
+
+    from ..record.record import _committed
 
     wanted = [shown.entry_for_ledger() for shown in log.questions]
-    stored = {question_key(e): e for e in entries(path)} if wanted and path.exists() else {}
+    committed, size = _committed(path)
+    stored = {question_key(e): e for _, e in committed} if wanted else {}
     # a question stored as it is, unredacted, is not scanned again
     present = sum(1 for e in wanted if stored.get(question_key(e)) == e)
     to_scan = [e for e in wanted if stored.get(question_key(e)) != e]
@@ -325,7 +333,9 @@ def store_questions(
             entry["text"] = text
             entry["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
             entry["redacted"] = places
-    added, already = append(path, to_scan[: len(scanned)], key=question_key)
+    added, already = append(
+        path, to_scan[: len(scanned)], key=question_key, seen=(committed, size), keep=keep
+    )
     if len(scanned) < len(to_scan):
         raise Unfinished(added, len(to_scan) - len(scanned))
     return added, already + present

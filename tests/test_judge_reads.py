@@ -1,0 +1,35 @@
+"""A judged Claude Code turn end reads the words and question ledgers once each."""
+
+from pathlib import Path
+from unittest import mock
+
+import test_judge_proposals as judge_tests
+
+from symphron.record import record as record_module
+
+
+class LedgerReads(judge_tests.JudgeCase):
+    def test_a_judged_turn_end_reads_each_ledger_once(self):
+        self.write_transcript(
+            [
+                judge_tests.user("Keep the public API unchanged.", "u-1"),
+                judge_tests.questions.assistant(
+                    "a-1", judge_tests.questions.text("我这样理解：接口不变。[D-1 v1]")
+                ),
+                judge_tests.user("Yes", "u-2"),
+            ]
+        )
+        original = record_module._committed
+        reads = {"words.jsonl": 0, "questions.jsonl": 0}
+
+        def counted(path, *args, **kwargs):
+            name = Path(path).name
+            if name in reads:
+                reads[name] += 1
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(record_module, "_committed", side_effect=counted):
+            self.run_hook("Stop")
+        sent = self.last_input()
+        self.assertEqual(sent["record"]["last_restated"]["entry"], "D-1")
+        self.assertEqual(reads, {"words.jsonl": 1, "questions.jsonl": 1})

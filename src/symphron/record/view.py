@@ -359,10 +359,18 @@ def project(
             weights[(item.id, with_reading)] = sum(len(line) + 1 for line in basis + to_confirm)
 
     def size(kept: list[Item], no_reading: set[str], shortened: int, cut: int) -> int:
-        # render joins every element with one newline, so each line costs its length plus one
+        # render joins its fixed lines and the items with one newline, so each item line costs its
+        # length plus one
         lines = sum(weights[(i.id, i.id not in no_reading)] for i in kept)
-        fixed = len(header(len(kept), shortened, cut, False)) + len(rules["precedence"]) + 23
-        return fixed + lines
+        frame = "\n".join(
+            [
+                header(len(kept), shortened, cut, False),
+                rules["precedence"],
+                "## Basis",
+                "## To confirm",
+            ]
+        )
+        return len(frame) + lines
 
     def render(
         kept: list[Item], no_reading: set[str], shortened: int, cut: int, exceeded: bool

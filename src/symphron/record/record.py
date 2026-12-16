@@ -229,6 +229,7 @@ def append(
     prepare=None,
     wait: float | None = None,
     seen: tuple[list[tuple[str, dict]], int] | None = None,
+    keep: list[dict] | None = None,
 ) -> tuple[int, int]:
     """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy
     after that). With `prepare`, the batch is made under the lock from the committed entries, so
@@ -239,7 +240,9 @@ def append(
     still pins it, and cannot be given with `prepare`, whose batch is decided under the lock from
     the committed entries. Bytes left after the committed lines by an interrupted append are moved
     to `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written
-    with one call, so a failure writes nothing. Returns (added, already present)."""
+    with one call, so a failure writes nothing. With `keep`, the list is cleared and filled with
+    every entry the ledger holds after this call, the committed entries and the new ones. Returns
+    (added, already present)."""
     if seen is not None and prepare is not None:
         raise ValueError("append cannot take seen with prepare")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -300,6 +303,10 @@ def append(
         os.fsync(descriptor)
         if lines or not _head_path(path).exists():
             _write_head(path, count + len(lines), prev)
+        if keep is not None:
+            keep.clear()
+            keep.extend(entry for _, entry in committed)
+            keep.extend(new)
     finally:
         os.close(descriptor)  # closing releases the lock, after everything is on disk
     return len(new), present
@@ -457,13 +464,18 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
 
 
 def store_words(
-    path: Path, messages: Iterable[Message], *, deadline: float | None = None
+    path: Path,
+    messages: Iterable[Message],
+    *,
+    deadline: float | None = None,
+    keep: list[dict] | None = None,
 ) -> tuple[int, int]:
     """Store extracted messages once each, with secrets redacted; a stored message never changes.
     A message already stored without redaction is compared by its hash and not scanned again; one
     stored with a redaction is scanned again, so that no hash of a text holding a secret is ever
     kept. With a deadline (a `time.monotonic()` value), the messages scanned by then are stored
-    and Unfinished is raised."""
+    and Unfinished is raised. With `keep`, the list is filled with the entries the words ledger
+    holds after the store."""
     messages = list(messages)
     for message in messages:
         if hashlib.sha256(message.text.encode("utf-8")).hexdigest() != message.sha256:
@@ -497,7 +509,13 @@ def store_words(
             "redacted": places,
         }
         batch.append({"kind": "words"} | fields)
-    added, already = append(path, batch, key=word_key, seen=(committed, size)) if batch else (0, 0)
+    if batch:
+        added, already = append(path, batch, key=word_key, seen=(committed, size), keep=keep)
+    else:
+        added, already = 0, 0
+        if keep is not None:
+            keep.clear()
+            keep.extend(entry for _, entry in committed)
     if len(scanned) < len(to_scan):
         raise Unfinished(added, len(to_scan) - len(scanned))
     return added, present + already

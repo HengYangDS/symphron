@@ -37,7 +37,12 @@ def _absolute(value, name: str, field: str) -> Path:
         raise ConfigFault(
             f"record {name!r} has a `{field}` that is not an absolute path: {value!r}"
         )
-    return real(value)
+    try:
+        return real(value)
+    except ValueError as error:
+        raise ConfigFault(
+            f"record {name!r} has a `{field}` that is not a valid path ({error})"
+        ) from None
 
 
 def _day(value, name: str) -> dt.date:
@@ -190,10 +195,14 @@ def overlap(records: list[dict], scopes: list[Path]) -> None:
 
 def folder_of(cwd) -> Path | None:
     """The working directory a payload names, with its symbolic links resolved, so that `/tmp` and
-    `/private/tmp` are the one place they are; None when the payload names none."""
+    `/private/tmp` are the one place they are; None when the payload names none or a directory
+    this host cannot represent."""
     if not (isinstance(cwd, str) and cwd):
         return None
-    return real(cwd)
+    try:
+        return real(cwd)
+    except ValueError:
+        return None
 
 
 def covers(record: dict, folder: Path) -> bool:

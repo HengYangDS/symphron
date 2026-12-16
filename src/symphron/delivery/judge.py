@@ -59,15 +59,20 @@ def _moment(value) -> datetime | None:
         return None
 
 
-def last_restated(ledgers: Path, session: str, message: Message) -> dict | None:
+def last_restated(
+    ledgers: Path, session: str, message: Message, *, words=None, questions=None
+) -> dict | None:
     """The last restatement shown in this session before the message, naming an entry and a
-    version, and how many of the person's messages came between it and the message."""
-    questions = ledgers / "questions.jsonl"
-    if not questions.exists():
-        return None
+    version, and how many of the person's messages came between it and the message. `words` and
+    `questions`, when given, are the entries of those ledgers the caller already read."""
+    if questions is None:
+        questions_path = ledgers / "questions.jsonl"
+        if not questions_path.exists():
+            return None
+        questions = entries(questions_path)
     at = _moment(message.timestamp)
     restatement = None
-    for entry in entries(questions):
+    for entry in questions:
         if entry.get("kind") != "restatement" or entry.get("agent") != "claude-code":
             continue
         if entry.get("session") != session or "entry" not in entry or "version" not in entry:
@@ -80,9 +85,11 @@ def last_restated(ledgers: Path, session: str, message: Message) -> dict | None:
         return None
     when = _moment(restatement.get("timestamp"))
     ago = 0
-    words = ledgers / "words.jsonl"
-    if words.exists() and when is not None and at is not None:
-        for word in entries(words):
+    if words is None:
+        words_path = ledgers / "words.jsonl"
+        words = entries(words_path) if words_path.exists() else ()
+    if when is not None and at is not None:
+        for word in words:
             if word.get("agent") != "claude-code" or word.get("session") != session:
                 continue
             if word.get("source") not in ("own", "control"):
@@ -113,7 +120,15 @@ def rejudge_key(entry: dict) -> tuple:
     )
 
 
-def _payload(record: dict, session: str, message: Message, transcript: Path | None) -> dict:
+def _payload(
+    record: dict,
+    session: str,
+    message: Message,
+    transcript: Path | None,
+    *,
+    words=None,
+    questions=None,
+) -> dict:
     rules = conventions()
     previous = (
         claude_code_previous_message(
@@ -128,7 +143,7 @@ def _payload(record: dict, session: str, message: Message, transcript: Path | No
     if message.source == "control" and message.question:
         context["answered_question"] = message.question
     record_part: dict = {"items": []}
-    restated = last_restated(record["ledgers"], session, message)
+    restated = last_restated(record["ledgers"], session, message, words=words, questions=questions)
     if restated is not None:
         record_part["last_restated"] = restated
     agreement = rules["agreement"]
@@ -238,6 +253,8 @@ def judge_message(
     *,
     deadline: float | None = None,
     limit: float | None = None,
+    words=None,
+    questions=None,
 ) -> dict | None:
     """The judge's answer for one message, or None when no judge is configured. The sidecar may
     take `limit` seconds, or, without one, the configured time cut to what is left before
@@ -249,7 +266,7 @@ def judge_message(
     if settings is None:
         return None
     try:
-        payload = _payload(record, session, message, transcript)
+        payload = _payload(record, session, message, transcript, words=words, questions=questions)
     except Exception as error:  # never let building the input block the caller
         return abstain(f"input cannot be built ({type(error).__name__}: {error})")
     if limit is None:
@@ -288,6 +305,9 @@ def propose(
     transcript: Path,
     deadline: float,
     now: str,
+    *,
+    words=None,
+    questions=None,
 ) -> str | None:
     """Judge the latest own or control message stored in this update and append one entry to the
     record's proposals ledger. Without a configured judge nothing is written; every failure is an
@@ -302,7 +322,16 @@ def propose(
     last_key = (messages[-1].message_id, messages[-1].timestamp, messages[-1].source)
     group = [m for m in messages if (m.message_id, m.timestamp, m.source) == last_key]
     message = group[-1]
-    answer = judge_message(home, record, session, message, transcript, deadline=deadline)
+    answer = judge_message(
+        home,
+        record,
+        session,
+        message,
+        transcript,
+        deadline=deadline,
+        words=words,
+        questions=questions,
+    )
     if answer is None:
         return None
     try:
