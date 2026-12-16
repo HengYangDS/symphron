@@ -23,4 +23,4 @@
 ## 6. Documentation and review
 
 - [x] 6.1 Record the change in `CHANGELOG.md` under `[Unreleased]`; done when the Fixed, Changed and Removed entries name the behavior above.
-- [ ] 6.2 Answer the independent review of the whole change; done when every finding is answered in code or in `design.md`.
+- [x] 6.2 Answer the independent review of the whole change; done when every finding is answered in code or in `design.md`. (2026-12-16: eight findings answered in `design.md`; findings 1, 2 and 4, plus the keyword-only `words` parameters and the test gaps, changed in code.)

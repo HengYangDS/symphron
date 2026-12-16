@@ -124,6 +124,15 @@ class Ledger(unittest.TestCase):
         self.assertEqual(verify(self.path), 0)
         self.assertEqual(list(entries(self.path)), [])
 
+    def test_seen_cannot_be_used_with_prepare(self):
+        from symphron.record import record as record_module
+
+        append(self.path, [{"key": "a"}])
+        committed, size = record_module._committed(self.path)
+        with self.assertRaises(ValueError):
+            append(self.path, prepare=lambda rows: [{"key": "b"}], seen=(committed, size))
+        self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
+
     def test_an_append_interrupted_before_its_head(self):
         append(self.path, [{"key": "a"}])
         prev = hashlib.sha256(self.path.read_bytes()).hexdigest()
