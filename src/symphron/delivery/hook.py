@@ -53,6 +53,13 @@ def _update_limit() -> float:
     return rules["timeout_seconds"] - rules["allowance_seconds"]
 
 
+def _read_deadline(deadline: float) -> float:
+    """The deadline of one read in an update that ends at `deadline`: half the time left, so what
+    the read finds can still be stored before the update's limit."""
+    now = time.monotonic()
+    return now + max(deadline - now, 0) / 2
+
+
 def _now() -> str:
     return datetime.now(UTC).strftime(STAMP)
 
@@ -77,10 +84,7 @@ def _hermes_work(record: dict, session: str, store: Path):
 
     def work(deadline: float) -> dict:
         where = _place_path(record["ledgers"], "hermes", store, session)
-        left = deadline - time.monotonic()
-        found = read_hermes(
-            store, session, _place(where), deadline=time.monotonic() + max(left, 0) / 2
-        )
+        found = read_hermes(store, session, _place(where), deadline=_read_deadline(deadline))
         if found.messages:
             store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
         _write_json(where, {"path": str(store)} | found.place)
@@ -97,8 +101,7 @@ def _codex_work(record: dict, transcript: Path):
 
     def work(deadline: float) -> dict:
         where = _place_path(record["ledgers"], "codex", transcript)
-        left = deadline - time.monotonic()
-        found = read_codex(transcript, _place(where), deadline=time.monotonic() + max(left, 0) / 2)
+        found = read_codex(transcript, _place(where), deadline=_read_deadline(deadline))
         if found.unreadable_lines:
             raise UnknownFormat(
                 f"{found.unreadable_lines} lines of the Codex transcript are not readable JSON"
@@ -222,10 +225,9 @@ def _claude_code_work(record: dict, transcript: Path):
         size = file.stat().st_size
         if cursor is not None and cursor.offset == size:
             return 0, held(cursor)  # unchanged since it was read: one stat
-        left = deadline - time.monotonic()
-        if left <= 0:
+        if deadline <= time.monotonic():
             return size - (cursor.offset if cursor and cursor.offset <= size else 0), held(cursor)
-        found = read_claude_code(file, cursor, deadline=time.monotonic() + left / 2)
+        found = read_claude_code(file, cursor, deadline=_read_deadline(deadline))
         if found.unreadable_lines:
             raise UnknownFormat(f"{found.unreadable_lines} lines are not readable JSON")
         try:
