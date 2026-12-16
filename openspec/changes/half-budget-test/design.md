@@ -27,6 +27,11 @@ against the update's own. The reads for Hermes and Codex compute `time.monotonic
   receives; the share is the read's time over the update's time left at that moment. Only
   `unittest.mock.patch.object` from the standard library is needed; `tool-survey` listed no tool
   that covers a test of this kind.
+- **Start the read with less than the limit left.** In a fresh update the time left is the whole
+  limit, so half the time left equals half the limit and a test cannot tell them apart. The helper
+  sets the limit to 10 s and moves the hook's clock 6 s on once the update's deadline is set, so the
+  read starts with 4 s left: a read given half the limit, or ending half the limit before the
+  update's end, then fails the test, as does a read given all or a third of the time left.
 - **Pin the share to one half, within a small tolerance.** A test of "at most half" would pass a
   read given no time at all, which stores nothing either.
 - **One helper, `_read_deadline(deadline)`, beside `_update_limit`.** It clamps the time left at
