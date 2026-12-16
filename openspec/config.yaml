@@ -21,7 +21,8 @@ rules:
       history, logs and originals with their Git, CI and native evidence owners, never in tasks,
       design prose or a parallel ledger.
     - Separate implementation tasks from lifecycle preconditions and effects; a Change never records
-      its own full proof, landing, archive or Lane retirement as a task. On its Work Lane it is
+      its own landing, archive or Lane retirement as a completed task.
+    - The full proof is such an effect too, and none of them is a task. On its Work Lane a Change is
       archived first, then its archived head gets one full proof, then it lands, so no commit falls
       after the proof.
   proposal:
