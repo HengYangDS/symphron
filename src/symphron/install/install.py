@@ -241,9 +241,12 @@ def _without_block(text: str) -> str:
         return text
     if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
-    before = text[: text.index(BEGIN)].rstrip("\n")
-    after = text[text.index(END) + len(END) :].lstrip("\n")
-    return (before + "\n" if before else "") + after
+    before = text[: text.index(BEGIN)].rstrip("\r\n")
+    after = text[text.index(END) + len(END) :].lstrip("\r\n")
+    remainder = f"{before}\n{after}" if before else after
+    if remainder and not remainder.endswith("\n"):
+        remainder += "\n"
+    return remainder
 
 
 def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:

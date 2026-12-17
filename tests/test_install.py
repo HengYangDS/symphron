@@ -264,6 +264,24 @@ class Install(InstallCase):
         uninstall(self.state)
         self.assertEqual(path.read_text(encoding="utf-8"), "Existing instructions.\nMore text.\n")
 
+    def test_removal_ends_a_remainder_without_a_newline_with_one(self):
+        self.write(CODEX_AGENTS, "Existing instructions.\n")
+        apply(self.home, self.state, reply_form=self.reply())
+        path = self.home / CODEX_AGENTS
+        path.write_text(path.read_text(encoding="utf-8") + "Tail without newline", encoding="utf-8")
+        uninstall(self.state)
+        self.assertEqual(
+            path.read_text(encoding="utf-8"), "Existing instructions.\nTail without newline\n"
+        )
+
+    def test_removal_from_a_crlf_file_leaves_no_stray_blank_line(self):
+        self.write(CODEX_AGENTS, "Line1\r\nLine2\r\n")
+        apply(self.home, self.state, reply_form=self.reply())
+        path = self.home / CODEX_AGENTS
+        path.write_bytes(path.read_bytes() + b"\r\nMore\r\n")
+        uninstall(self.state)
+        self.assertEqual(path.read_bytes(), b"Line1\r\nLine2\nMore\r\n")
+
     def test_a_failed_run_keeps_a_dangling_symbolic_link(self):
         soul = self.home / HERMES_SOUL
         soul.parent.mkdir()

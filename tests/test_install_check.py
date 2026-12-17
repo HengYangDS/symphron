@@ -265,6 +265,22 @@ class Check(InstallCase):
         self.assertEqual(verdict["state"], "not verified")
         self.assertIn(str(self.home / HERMES_SOUL), verdict["fix"])
 
+    def test_a_source_that_is_a_directory_is_not_verified_without_naming_an_encoding(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        folder = Path(self.folder.name) / "source-dir"
+        folder.mkdir()
+        report = check(self.home, self.state, reply_form=folder)
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        verdict = codex["reply_form_check"]
+        self.assertEqual(verdict["state"], "not verified")
+        self.assertIn(f"the file {folder} cannot be read", verdict["fix"])
+        self.assertNotIn("UTF-8", verdict["fix"])
+        styled = check(self.home, self.state, reply_form=self.reply(), output_style=folder)
+        claude = next(a for a in styled["agents"] if a["name"] == "claude-code")
+        fix = claude["reply_form_check"]["fix"]
+        self.assertIn(f"the file {folder} cannot be read", fix)
+        self.assertNotIn("UTF-8", fix)
+
     def test_a_matching_output_style_has_the_same_source_and_block_digests(self):
         apply(self.home, self.state, reply_form=self.reply())
         style = Path(self.folder.name) / "style.md"

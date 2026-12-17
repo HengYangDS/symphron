@@ -61,7 +61,7 @@ def _source_fix(source_file: Path | None) -> str:
         )
     if not source_file.exists():
         return f"the file {source_file} does not exist; name an existing file with `--reply-form`"
-    return f"the file {source_file} cannot be read as UTF-8 text; compare the block with it by hand"
+    return f"the file {source_file} cannot be read; compare the block with it by hand"
 
 
 def _compared(
@@ -84,7 +84,7 @@ def _compared(
         if state == "broken":
             fix = f"the reply-form markers in {file} do not pair; compare the block by hand"
         else:
-            fix = f"the file {file} cannot be read as UTF-8 text; compare the block by hand"
+            fix = f"the file {file} cannot be read; compare the block by hand"
         return {"state": "not verified", "file": str(file), "fix": fix}
     if block is None:
         return {"state": "absent", "file": str(file), "source": _digest(source.strip())}
@@ -187,8 +187,7 @@ def check(
             "state": "not verified",
             "file": str(output_style),
             "fix": (
-                f"the file {output_style} cannot be read as UTF-8 text; compare it by hand "
-                "with the reply form"
+                f"the file {output_style} cannot be read; compare it by hand with the reply form"
             ),
         }
     try:
