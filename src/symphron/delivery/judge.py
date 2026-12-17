@@ -5,6 +5,8 @@ applied: the words, question and reading ledgers and the body stay as they were.
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
@@ -247,17 +249,32 @@ def _run(settings: dict, payload: dict, limit: float) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     argv = [str(settings["command"]), *settings["args"]]
     try:
-        done = subprocess.run(argv, input=body, capture_output=True, timeout=limit, check=False)
-    except subprocess.TimeoutExpired:
-        return abstain("deadline reached; no proposal")
+        process = subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
     except OSError as error:
         return abstain(
             f"command {settings['command']} cannot be run ({type(error).__name__}: {error})"
         )
-    if done.returncode != 0:
-        return abstain(f"command exited with status {done.returncode}")
+    with process:
+        try:
+            stdout, _ = process.communicate(body, timeout=limit)
+        except subprocess.TimeoutExpired:
+            # the sidecar runs in its own session, so its group ends every process it started
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+            return abstain("deadline reached; no proposal")
+    if process.returncode != 0:
+        return abstain(f"command exited with status {process.returncode}")
     try:
-        raw = reading.loads(done.stdout.decode("utf-8"))
+        raw = reading.loads(stdout.decode("utf-8"))
     except UnicodeDecodeError, ValueError:
         return abstain("output is not JSON")
     return _answer_from(raw)

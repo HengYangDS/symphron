@@ -84,11 +84,11 @@ Session ids narrow a record rather than scope it. `record status` and `install -
 
 Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
 
-The ledgers (your stored words, the questions agents showed you, the versions of each reading and a log of deliveries) are kept under `records/<name>/` in the folder that holds the configuration.
+The ledgers (your stored words, the questions Claude Code agents showed you, the versions of each reading and a log of deliveries) are kept under `records/<name>/` in the folder that holds the configuration.
 
 ## Daily use
 
-On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. At the end of each turn Symphron stores your new words and the questions the agent showed you. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
+On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. At the end of each turn Symphron stores your new words; for Claude Code it also stores the questions the agent showed you in the question log. A Codex or Hermes session has no question log, so only your words are stored there. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
 
 Give your agents this convention, in your reply form or instruction file:
 
@@ -99,7 +99,7 @@ I read this as: [<ID> v<N>] <the reading, exactly as written in the record body>
 My confirming a reading never approves an action.
 ```
 
-You confirm a reading by choosing a confirming option in the agent's question control, or, when the agent has restated one item, by starting your next message with a confirming phrase such as "Yes" followed by punctuation, a space or nothing. Answering the control with anything else corrects the reading (rejecting voids it; skipping leaves it as it was); the agent then rewrites it, and the new version goes through the same steps. The phrases that count are listed under `[agreement]` in `conventions.toml`.
+Confirmation works only in Claude Code, whose session record holds the questions and restatements the agent showed you; in Codex and Hermes your answer is stored as your words but binds no reading, so a reading there stays "not contradicted". In Claude Code you confirm a reading by choosing a confirming option in the agent's question control, or, when the agent has restated one item, by starting your next message with a confirming phrase such as "Yes" followed by punctuation, a space or nothing. Answering the control with anything else corrects the reading (rejecting voids it; skipping leaves it as it was); the agent then rewrites it, and the new version goes through the same steps. The phrases that count are listed under `[agreement]` in `conventions.toml`.
 
 A reading shown long ago and never answered is shown as "not contradicted", never as confirmed. Confirming a reading does not approve a hard-to-undo action it allows; that needs its own approval question.
 

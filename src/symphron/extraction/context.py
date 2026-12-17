@@ -61,9 +61,12 @@ def _shown(record: dict, unshown: set, synthetic: set, controls: dict) -> str | 
     return "\n".join(parts) if parts else None
 
 
-def _previous(
+def claude_code_previous_message(
     transcript: Path, message_id: str, limit: int, deadline: float | None = None
 ) -> str | None:
+    """The last assistant turn before the message `message_id`, cut to `limit` characters; None
+    when the transcript does not hold the message, no assistant turn precedes it, or `deadline`
+    (a `time.monotonic()` value) has passed."""
     criteria = _criteria("claude-code")
     unshown = set(criteria["assistant"]["unshown_flags"])
     synthetic = set(criteria["assistant"]["unshown_models"])
@@ -97,12 +100,3 @@ def _previous(
                 if shown:
                     return shown[:limit]
     return None
-
-
-def claude_code_previous_message(
-    transcript: Path, message_id: str, limit: int, deadline: float | None = None
-) -> str | None:
-    """The last assistant turn before the message `message_id`, cut to `limit` characters; None
-    when the transcript does not hold the message, no assistant turn precedes it, or `deadline`
-    (a `time.monotonic()` value) has passed."""
-    return _previous(transcript, message_id, limit, deadline)

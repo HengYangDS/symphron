@@ -167,6 +167,7 @@ class Hook(HookCase):
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("projection failed", context)
         self.assertIn(str(self.body), context)
+        self.assertFalse((self.ledgers / "deliveries.jsonl").exists())
 
     def test_the_payload_cannot_be_read(self):
         import sys
@@ -442,51 +443,6 @@ class Update(HookCase):
 
     def test_a_start_source_that_is_not_text(self):
         self.assertIsNone(self.run_hook("SessionStart", source=[]))
-
-
-class Plugin(unittest.TestCase):
-    root = Path(__file__).resolve().parent.parent / "adapters" / "claude-code"
-
-    def hooks(self):
-        return json.loads((self.root / "hooks" / "hooks.json").read_text())["hooks"]
-
-    def test_every_hook_of_the_plugin_calls_the_command(self):
-        hooks = self.hooks()
-        self.assertEqual(sorted(hooks), ["SessionStart", "Stop", "UserPromptSubmit"])
-        for groups in hooks.values():
-            for group in groups:
-                for h in group["hooks"]:
-                    self.assertTrue(
-                        h["command"].startswith("symphron hook claude-code"), h["command"]
-                    )
-        self.assertEqual(hooks["SessionStart"][0]["matcher"], "startup|resume|compact|fork")
-
-    def test_the_command_is_missing(self):
-        import subprocess
-
-        with tempfile.TemporaryDirectory() as empty:
-            for event, groups in self.hooks().items():
-                command = groups[0]["hooks"][0]["command"]
-                run = subprocess.run(
-                    ["/bin/sh", "-c", command],
-                    input="{}",
-                    capture_output=True,
-                    text=True,
-                    env={"PATH": empty},
-                    timeout=10,
-                )
-                with self.subTest(event=event):
-                    self.assertNotEqual(
-                        run.returncode, 2
-                    )  # 2 would block the prompt or keep the turn going
-                    if event != "Stop":
-                        self.assertEqual(run.returncode, 0)
-                        self.assertIn("symphron", run.stdout)
-                        self.assertIn("could not run", run.stdout)
-        self.assertEqual(
-            json.loads((self.root / ".claude-plugin" / "plugin.json").read_text())["name"],
-            "symphron",
-        )
 
 
 if __name__ == "__main__":

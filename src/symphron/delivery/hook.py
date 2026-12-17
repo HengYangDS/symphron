@@ -281,30 +281,26 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
             f"The session was {PROJECTED_STARTS[source]}; earlier projections in the conversation "
             f"are replaced by this one.\n{context}"
         )
-    entry = {
-        "at": now,
-        "event": event,
-        "agent": agent,
-        "source": source,
-        "session": session,
-        "chars": len(context),
-        "ok": projection is not None,
-        **(
-            {
-                "shortened": projection.shortened,
-                "cut": projection.cut,
-                "exceeded": projection.exceeded,
-            }
-            if projection
-            else {}
-        ),
-    }
-    try:
-        log = os.open(ledgers / "deliveries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(log, "a", encoding="utf-8") as log:
-            log.write(json.dumps(entry) + "\n")
-    except OSError as error:
-        context += f"\n(symphron could not log this delivery: {error})"
+    if projection is not None:
+        entry = {
+            "at": now,
+            "event": event,
+            "agent": agent,
+            "source": source,
+            "session": session,
+            "chars": len(context),
+            "shortened": projection.shortened,
+            "cut": projection.cut,
+            "exceeded": projection.exceeded,
+        }
+        try:
+            log = os.open(
+                ledgers / "deliveries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600
+            )
+            with os.fdopen(log, "a", encoding="utf-8") as log:
+                log.write(json.dumps(entry) + "\n")
+        except OSError as error:
+            context += f"\n(symphron could not log this delivery: {error})"
     return context, projection
 
 

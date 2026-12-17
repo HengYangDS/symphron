@@ -143,7 +143,11 @@ def _record(argv: list[str]) -> int:
             return 2
         index += 1
     if argv[0] == "extend":
-        if any(fields[field] for field in repeated.values()) or "budget" in fields:
+        if (
+            "body" in fields
+            or any(fields[field] for field in repeated.values())
+            or "budget" in fields
+        ):
             print(usage, file=sys.stderr)
             return 2
         try:
@@ -232,6 +236,9 @@ def _proposals(argv: list[str]) -> int:
     mode = None
     if argv[:1] in (["--stats"], ["--accepted"]):
         mode, argv = argv[0][2:], argv[1:]
+    if reviewing and mode is not None:
+        print(usage, file=sys.stderr)
+        return 2
     name, limit, index = None, None, 0
     while index < len(argv):
         item = argv[index]

@@ -384,6 +384,19 @@ class SecondReview(unittest.TestCase):
         with self.assertRaises(StateFault):
             self.run_projection("### D-1 · decision · active\n\n- Reading: Old.\n")
 
+    def test_a_body_of_three_thousand_items_is_projected_well_within_the_hook_limit(self):
+        import time
+
+        body = "\n".join(
+            f"### D-{i} · decision · active\n\n- Words: 「word {i}」.\n- Reading: reading {i}.\n"
+            for i in range(3000)
+        )
+        started = time.monotonic()
+        result = self.run_projection(body=body, budget=4000)
+        elapsed = time.monotonic() - started
+        self.assertTrue(result.exceeded)
+        self.assertLess(elapsed, 1.0, f"projecting 3000 items took {elapsed:.2f} s")
+
 
 class TheBoldFieldForm(unittest.TestCase):
     """The bold field form of the pilot list is read like the colon form (review 9)."""

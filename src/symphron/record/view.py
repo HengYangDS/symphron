@@ -358,13 +358,12 @@ def project(
             basis, to_confirm = lines_for(item, with_reading)
             weights[(item.id, with_reading)] = sum(len(line) + 1 for line in basis + to_confirm)
 
-    def size(kept: list[Item], no_reading: set[str], shortened: int, cut: int) -> int:
+    def size(count: int, lines: int, shortened: int, cut: int) -> int:
         # render joins its fixed lines and the items with one newline, so each item line costs its
-        # length plus one
-        lines = sum(weights[(i.id, i.id not in no_reading)] for i in kept)
+        # length plus one; the frame is measured each time because its digits change with the fit
         frame = "\n".join(
             [
-                header(len(kept), shortened, cut, False),
+                header(count, shortened, cut, False),
                 rules["precedence"],
                 "## Basis",
                 "## To confirm",
@@ -395,6 +394,7 @@ def project(
     full = render(kept, no_reading, 0, 0, False)
     if len(full) <= budget:
         return Projection(full, 0, 0, False)
+    total = sum(weights[(item.id, True)] for item in by_keep)
     shortened = 0
     # Shorten first, from the last item of the keep order, and only items whose reading line is
     # shown; then cut, from the lowest class first. The header names what the output lost.
@@ -407,14 +407,16 @@ def project(
         ):
             no_reading.add(item.id)
             shortened += 1
-            if size(kept, no_reading, shortened, 0) <= budget:
+            total -= weights[(item.id, True)] - weights[(item.id, False)]
+            if size(len(kept), total, shortened, 0) <= budget:
                 break
     cut = 0
     for item in reversed(by_keep):
-        if size(kept, no_reading, shortened, cut) <= budget:
+        if size(len(kept), total, shortened, cut) <= budget:
             break
         if item.level not in rules["never_cut"]:
             kept.remove(item)
+            total -= weights[(item.id, item.id not in no_reading)]
             cut += 1
     shortened = len([i for i in kept if i.id in no_reading])
     output = render(kept, no_reading, shortened, cut, False)

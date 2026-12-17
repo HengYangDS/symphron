@@ -326,6 +326,10 @@ def store_questions(
     )
 
     wanted = [shown.entry_for_ledger() for shown in log.questions]
+    if wanted:
+        from ..record.state import QUESTION_FIELDS, checked_rows
+
+        checked_rows(wanted, "question-log", QUESTION_FIELDS)
     committed, size = committed_entries(path)
     stored = {question_key(e): e for _, e in committed} if wanted else {}
     present, to_scan = 0, []

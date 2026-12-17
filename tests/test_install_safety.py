@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from symphron.install import InstallFault, apply
+from symphron.install import InstallFault, apply, check, plan, uninstall
 from symphron.install import entry_name as entry_name_module
+from symphron.install import install as install_module
 from symphron.install import install_run as install_run_module
 
 CLAUDE = ".claude/settings.json"
@@ -52,6 +53,104 @@ class RollbackBackup(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         backups = [path for path in runs[0].iterdir() if path.name.startswith("before-")]
         self.assertIn(before, [path.read_bytes() for path in backups])
+
+
+class ApplyFaults(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.home = Path(self.folder.name) / "home"
+        self.state = Path(self.folder.name) / "state"
+        (self.home / CLAUDE).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / CLAUDE).write_text(
+            json.dumps({"hooks": {"Stop": None}}) + "\n", encoding="utf-8"
+        )
+        (self.home / CODEX_HOOKS).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / CODEX_HOOKS).write_text(
+            json.dumps({"hooks": {"Stop": []}}) + "\n", encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_hook_event_that_is_not_a_list_is_refused_by_plan_check_and_apply(self):
+        before = (self.home / CLAUDE).read_bytes()
+        report = plan(self.home)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["status"], "refused")
+        self.assertEqual(set(claude["entries"].values()), {"unknown"})
+        report = check(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(set(claude["entries"].values()), {"unreadable"})
+        report = apply(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
+        self.assertEqual((self.home / CLAUDE).read_bytes(), before)
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        self.assertEqual(codex["status"], "written")
+
+    def test_an_unexpected_error_part_way_restores_every_file(self):
+        before = {path: (self.home / path).read_bytes() for path in (CLAUDE, CODEX_HOOKS)}
+        original = install_module.atomic_text
+        writes = []
+
+        def failing(path, data):
+            writes.append(Path(path))
+            if Path(path) == self.home / CODEX_HOOKS:
+                raise RuntimeError("a reader failed")
+            return original(path, data)
+
+        with (
+            mock.patch.object(install_module, "atomic_text", side_effect=failing),
+            self.assertRaises(InstallFault) as raised,
+        ):
+            apply(self.home, self.state)
+        self.assertIn("a reader failed", str(raised.exception))
+        for path, data in before.items():
+            self.assertEqual((self.home / path).read_bytes(), data, path)
+        self.assertEqual(list((self.state / "install").iterdir()), [])
+
+
+class UninstallFaults(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.home = Path(self.folder.name) / "home"
+        self.state = Path(self.folder.name) / "state"
+        (self.home / CLAUDE).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / CLAUDE).write_text(json.dumps({"hooks": {}}) + "\n", encoding="utf-8")
+        (self.home / CODEX_HOOKS).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / CODEX_HOOKS).write_text(
+            json.dumps({"hooks": {"Stop": []}}) + "\n", encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_one_item_that_raises_is_reported_and_the_others_are_processed(self):
+        apply(self.home, self.state)
+        run = next((self.state / "install").iterdir())
+        manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+        broken, other = manifest["items"][0], manifest["items"][1]
+        broken.pop("kind")
+        Path(broken["file"]).write_text("{}\n", encoding="utf-8")
+        (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        report = uninstall(self.state)
+        statuses = {item["file"]: item["status"] for item in report["files"]}
+        self.assertTrue(statuses[broken["file"]].startswith("refused:"), statuses)
+        self.assertEqual(statuses[other["file"]], "restored")
+        self.assertEqual([path.name for path in (self.state / "install").iterdir()], [run.name])
+
+    def test_a_manifest_without_items_is_reported_as_interrupted(self):
+        apply(self.home, self.state)
+        run = next((self.state / "install").iterdir())
+        (run / "manifest.json").write_text('{"run": "broken"}\n', encoding="utf-8")
+        report = uninstall(self.state)
+        self.assertTrue(
+            any(
+                item["file"].endswith("manifest.json") and "interrupted" in item["status"]
+                for item in report["files"]
+            ),
+            report["files"],
+        )
 
 
 class EntryNames(unittest.TestCase):
