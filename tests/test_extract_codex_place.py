@@ -147,6 +147,23 @@ class ReadFromAPlace(unittest.TestCase):
         self.assertEqual([(m.text, m.message_id) for m in second.messages], [("Fresh.", "i-1")])
         self.assertEqual([item["id"] for item in second.place["completed"]["t-1"]], ["i-0"])
 
+    def test_a_stale_carried_item_does_not_block_a_message_still_waiting_for_its_item(self):
+        self.write([meta(), turn("composer"), completed("Stale.", "i-0")])
+        first = read_codex(self.path)
+
+        self.write([stated("Fresh.", "m-1")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("Fresh.", "m-1")])
+        self.assertTrue(second.messages[0].evidence.endswith("no completed item for this message"))
+        self.assertEqual(second.place["awaiting"], {"t-1": [hashlib.sha256(b"Fresh.").hexdigest()]})
+        self.assertEqual([item["id"] for item in second.place["completed"]["t-1"]], ["i-0"])
+
+        self.write([completed("Fresh.", "i-1")])
+        third = read_codex(self.path, second.place)
+        self.assertEqual(third.messages, [])
+        self.assertEqual(third.place["awaiting"], {})
+        self.assertEqual([item["id"] for item in third.place["completed"]["t-1"]], ["i-0"])
+
     def test_a_completed_item_whose_text_differs_from_the_message_already_returned_stops(self):
         self.write([meta(), turn("composer"), stated("One.", "m-1")])
         first = read_codex(self.path)

@@ -279,6 +279,23 @@ class ExtractCodex(CodexCase):
 
         self.stops([meta(), turn("composer"), record], "m-77")
 
+    def test_messages_and_completed_items_pair_by_text_not_by_position(self):
+        result = self.run_on(
+            [
+                meta(),
+                turn("composer"),
+                stated("First.", "m-1"),
+                stated("Second.", "m-2"),
+                completed("Second.", "i-2"),
+                completed("First.", "i-1"),
+            ]
+        )
+
+        self.assertEqual(
+            [(m.text, m.message_id) for m in result.messages],
+            [("First.", "i-1"), ("Second.", "i-2")],
+        )
+
     def test_a_session_header_from_a_checked_client_version_is_not_counted(self):
         for header in (meta(cli_version="0.170.0"), meta()):
             result = self.run_on([header, turn("composer"), said("One.", "i-1")])
