@@ -459,7 +459,12 @@ def _install_lines(operation: str, report: dict) -> str:
             lines.append(f"run {report['run']} recorded; `symphron install --uninstall` removes it")
     elif operation == "uninstall":
         for item in report.get("files", []):
-            lines.append(f"{item['file']}: {item['status']}")
+            hashes = (
+                f" (before {item['before_sha256']}; now {item['now_sha256']})"
+                if "now_sha256" in item
+                else ""
+            )
+            lines.append(f"{item['file']}: {item['status']}{hashes}")
         lines.append(f"runs: {', '.join(report.get('runs', []))}")
     else:
         for agent in report.get("agents", []):
@@ -476,8 +481,12 @@ def _install_lines(operation: str, report: dict) -> str:
                 lines.append(f"fix: {agent['trust_fix']}")
             verdict = agent.get("reply_form_check")
             if verdict and verdict["state"] != "not verified":
+                detail = "".join(
+                    f"; {key} {verdict[key]}" for key in ("source", "block") if key in verdict
+                )
                 lines.append(
-                    f"{agent['name']} reply form: {verdict['state']} ({verdict.get('file')})"
+                    f"{agent['name']} reply form: {verdict['state']} "
+                    f"({verdict.get('file')}{detail})"
                 )
             elif verdict:
                 lines.append(f"{agent['name']} reply form: not verified; {verdict['fix']}")
@@ -503,7 +512,8 @@ def _install_lines(operation: str, report: dict) -> str:
         found = report.get("command")
         lines.append(f"symphron: {found}" if found else f"fix: {report.get('fix')}")
         for run in report.get("runs", []):
-            lines.append(f"unreleased run {run}")
+            missing = "" if run.get("manifest") else " (no manifest)"
+            lines.append(f"unreleased run {run['name']}{missing}")
     return "\n".join(lines) + "\n"
 
 

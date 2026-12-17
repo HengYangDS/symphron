@@ -5,27 +5,36 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import time
 from pathlib import Path
 
 from .faults import InstallFault
-from .fileio import atomic_bytes, sha256
+from .fileio import atomic_bytes, remove_created, sha256
 
 
 class Run:
     """One applying run's backup and its restore paths."""
 
     def __init__(self, state: Path):
-        self.name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
+        seconds, nanos = divmod(time.time_ns(), 1_000_000_000)
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(seconds))
+        self.name = f"{stamp}-{nanos:09d}-{os.getpid()}-{secrets.token_hex(2)}"
         self.root = state / "install" / self.name
         self.items: list[dict] = []
+        self.started = False
+
+    def _start(self) -> None:
+        if not self.started:
+            self.root.mkdir(parents=True, exist_ok=False)
+            os.chmod(self.root, 0o700)
+            self.started = True
 
     def _persist(self) -> None:
         if not self.items:
             return
-        self.root.mkdir(parents=True, exist_ok=True)
-        os.chmod(self.root, 0o700)
+        self._start()
         payload = json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n"
         atomic_bytes(self.root / "manifest.json", payload.encode("utf-8"), 0o600)
 
@@ -58,8 +67,7 @@ class Run:
         }
         if data is not None:
             name = f"before-{len(self.items)}"
-            self.root.mkdir(parents=True, exist_ok=True)
-            os.chmod(self.root, 0o700)
+            self._start()
             atomic_bytes(self.root / name, data, 0o600)
             item["before"] = name
         self.items.append(item)
@@ -79,7 +87,7 @@ class Run:
         if item["before_exists"]:
             atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
         else:
-            path.unlink(missing_ok=True)
+            remove_created(path)
 
     def rollback(self) -> None:
         errors = []
@@ -100,5 +108,5 @@ class Run:
                 errors.append(f"{item['file']} ({error})")
         if errors:
             raise InstallFault(f"the run could not be restored at: {', '.join(errors)}")
-        if self.root.exists():
+        if self.started and self.root.exists():
             shutil.rmtree(self.root)

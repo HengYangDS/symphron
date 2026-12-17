@@ -63,12 +63,13 @@ def program(command: str) -> str:
         if token in KEYWORDS or token.startswith("-"):
             continue
         head = token.strip("'\"")
-        before, equals, after = head.partition("=")
-        if equals and "/" not in before and after[:1] not in ("'", '"'):
+        before, equals, _ = head.partition("=")
+        if equals and before.isidentifier():
             continue  # NAME=value, a variable the line sets rather than a program it runs
         name = head.replace("\\", "/").rsplit("/", 1)[-1]
         if PROGRAM.fullmatch(name):
             return name[:80]
+        break  # the command word cannot be named; never name one of its arguments instead
     # a line whose quoting cannot be parsed names no program: its words may belong to a quoted
     # value, so only the variable its very first word sets can be named
     first = tokens[:1] if tokens else command.split()[:1]

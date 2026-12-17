@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from install_case import InstallCase
+from install_case import CLAUDE, CODEX_AGENTS, HERMES_SOUL, InstallCase
 
 from symphron.cli import main
 from symphron.install import apply
@@ -60,6 +60,63 @@ class Command(InstallCase):
         text = out.getvalue()
         self.assertIn("is not valid TOML", text)
         self.assertNotIn("Traceback", text)
+
+    def run_command(self, *argv):
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
+            mock.patch("symphron.cli.Path.home", return_value=self.home),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(main(list(argv)), 0)
+        return out.getvalue()
+
+    def test_the_check_prints_an_unreleased_run_by_name(self):
+        (self.state / "install" / "20260101T000000Z-1").mkdir(parents=True)
+        text = self.run_command("install", "--check")
+        self.assertIn("unreleased run 20260101T000000Z-1 (no manifest)\n", text)
+        self.assertNotIn("{'name'", text)
+
+    def test_the_check_prints_an_unreleased_run_with_a_manifest(self):
+        apply(self.home, self.state)
+        run = self.runs()[0]
+        text = self.run_command("install", "--check")
+        self.assertIn(f"unreleased run {run}\n", text)
+        self.assertNotIn("(no manifest)", text)
+
+    def test_the_uninstall_text_names_the_before_and_now_hashes_of_a_changed_file(self):
+        before_hash = self.digest(CLAUDE)
+        apply(self.home, self.state)
+        changed = self.read(CLAUDE)
+        changed["outputStyle"] = "someone-else"
+        self.write(CLAUDE, changed)
+        text = self.run_command("install", "--uninstall")
+        after_hash = self.digest(CLAUDE)
+        line = next(
+            line
+            for line in text.splitlines()
+            if ".claude/settings.json" in line and "mismatch" in line
+        )
+        self.assertIn(before_hash, line)
+        self.assertIn(after_hash, line)
+        self.assertNotEqual(before_hash, after_hash)
+
+    def test_the_check_text_names_the_hashes_of_a_reply_form_that_differs(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        changed = self.reply("Speak differently.\n")
+        text = self.run_command("install", "--check", "--reply-form", str(changed))
+        lines = [line for line in text.splitlines() if "reply form: different" in line]
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            self.assertIn("source sha256:", line)
+            self.assertIn("block sha256:", line)
+
+    def test_the_check_text_names_the_source_hash_of_an_absent_block(self):
+        self.write(CODEX_AGENTS, "Existing.\n")
+        self.write(HERMES_SOUL, "Existing.\n")
+        text = self.run_command("install", "--check", "--reply-form", str(self.reply()))
+        line = next(line for line in text.splitlines() if "codex reply form: absent" in line)
+        self.assertIn("source sha256:", line)
 
 
 if __name__ == "__main__":

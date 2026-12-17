@@ -3,6 +3,7 @@ invented files only."""
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -119,6 +120,7 @@ class ApplyFaults(unittest.TestCase):
             apply(self.home, self.state)
         self.assertIn("the apply failed", str(raised.exception))
         self.assertIn("a reader failed", str(raised.exception))
+        self.assertIsInstance(raised.exception.__cause__, RuntimeError)
         for path, data in before.items():
             self.assertEqual((self.home / path).read_bytes(), data, path)
         self.assertEqual(list((self.state / "install").iterdir()), [])
@@ -167,6 +169,53 @@ class UninstallFaults(unittest.TestCase):
         )
 
 
+class FrozenTime:
+    def time_ns(self):
+        return 1766000000_123456789
+
+    def gmtime(self, seconds=None):
+        return time.gmtime(1766000000)
+
+    def strftime(self, fmt, moment=None):
+        return time.strftime(fmt, moment)
+
+
+class RunNames(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.home = Path(self.folder.name) / "home"
+        self.state = Path(self.folder.name) / "state"
+        (self.home / CLAUDE).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / CLAUDE).write_text(json.dumps({"hooks": {}}) + "\n", encoding="utf-8")
+        self.reply = Path(self.folder.name) / "reply.md"
+        self.reply.write_text("Reply.\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_two_runs_in_one_process_and_moment_keep_two_directories(self):
+        with mock.patch.object(install_run_module, "time", FrozenTime()):
+            apply(self.home, self.state)
+            apply(self.home, self.state, reply_form=self.reply)
+        names = sorted(path.name for path in (self.state / "install").iterdir())
+        self.assertEqual(len(names), 2, names)
+
+    def test_a_run_name_that_is_taken_refuses_without_touching_it(self):
+        with (
+            mock.patch.object(install_run_module, "time", FrozenTime()),
+            mock.patch.object(install_run_module.secrets, "token_hex", return_value="ab"),
+        ):
+            apply(self.home, self.state)
+            run = next((self.state / "install").iterdir())
+            before = (run / "manifest.json").read_bytes()
+            settings = (self.home / CLAUDE).read_bytes()
+            with self.assertRaises(InstallFault):
+                apply(self.home, self.state, reply_form=self.reply)
+        self.assertEqual((run / "manifest.json").read_bytes(), before)
+        self.assertEqual((self.home / CLAUDE).read_bytes(), settings)
+        self.assertEqual(len(list((self.state / "install").iterdir())), 1)
+
+
 class EntryNames(unittest.TestCase):
     def test_a_secret_value_is_not_part_of_the_name(self):
         self.assertEqual(
@@ -192,6 +241,14 @@ class EntryNames(unittest.TestCase):
     def test_a_line_that_names_no_program_yields_the_placeholder(self):
         self.assertEqual(entry_name_module.program("$(echo secret-value)"), "a command")
         self.assertEqual(entry_name_module.program(""), "a command")
+
+    def test_an_unnamable_first_word_never_names_a_later_argument(self):
+        self.assertEqual(entry_name_module.program('"$TOOL" deploy-key-abc'), "a command")
+        self.assertEqual(entry_name_module.program("$(echo secret-value )"), "a command")
+        self.assertEqual(entry_name_module.program("$(cat ~/.token | tr -d x)"), "a command")
+
+    def test_an_assignment_with_a_quoted_value_is_skipped(self):
+        self.assertEqual(entry_name_module.program("KEY=\"'ab/cd'\" tool"), "tool")
 
 
 if __name__ == "__main__":

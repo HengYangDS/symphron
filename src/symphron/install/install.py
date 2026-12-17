@@ -15,7 +15,7 @@ from .. import reading
 from ..extraction import conventions
 from . import entry_name, hermes_hooks
 from .faults import InstallFault
-from .fileio import atomic_bytes, atomic_text, read_text, sha256
+from .fileio import atomic_bytes, atomic_text, read_text, remove_created, sha256
 from .install_run import Run
 
 BEGIN = "<!-- symphron:reply-form:begin -->"
@@ -110,20 +110,21 @@ def _commands(groups: object) -> list[str]:
 
 
 def _held_as_declared(groups: list, agent: str, event: str) -> bool:
-    """Whether a group at this event holds the agent's command under the matcher `ENTRIES` declares
-    now: no matcher when none is declared (a matcher would narrow it), and otherwise exactly the
-    declared one. A group under another matcher is an entry the client runs at a different set of
-    occurrences than the product states, so it is reported, not counted as present."""
+    """Whether a group at this event holds the agent's entry exactly as `ENTRIES` declares it
+    now: the declared matcher (none when none is declared), type, command and timeout. An entry
+    under another matcher, or with another type or timeout, is reported stale and replaced."""
     wanted = ENTRIES[agent]["events"][event]
+    declared = {"type": "command", "command": _command(agent), "timeout": TIMEOUT}
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
             continue
-        if not any(
-            isinstance(entry, dict) and entry.get("command") == _command(agent)
+        if group.get("matcher") != wanted:
+            continue
+        if any(
+            isinstance(entry, dict)
+            and all(entry.get(key) == value for key, value in declared.items())
             for entry in group["hooks"]
         ):
-            continue
-        if group.get("matcher") == wanted:
             return True
     return False
 
@@ -170,13 +171,11 @@ def _other_json(document: dict, agent: str) -> dict[str, str]:
 
 
 def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
-    hooks = _events(document)
     for event in events:
         matcher = ENTRIES[agent]["events"][event]
-        # An entry of this agent under another matcher would run beside the one written now and
-        # deliver twice wherever both match; the declared entry replaces it at this event.
+        # An entry of this agent declared another way would run beside the one written now; the
+        # declared entry replaces it at this event.
         hooks = _events(_without_entries(document, agent, [event]))
-        hooks[event] = [group for group in hooks.get(event, []) if group.get("hooks")]
         entry = {"type": "command", "command": _command(agent), "timeout": TIMEOUT}
         group: dict = {"hooks": [entry]}
         if matcher:
@@ -206,9 +205,6 @@ def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
             if remaining:
                 group["hooks"] = remaining
                 kept.append(group)
-            elif len(groups) > 1 or group.get("matcher"):
-                group["hooks"] = []
-                kept.append(group)
         if kept:
             hooks[event] = kept
         else:
@@ -235,10 +231,8 @@ def _with_block(text: str, body: str) -> str:
         raise InstallFault("the reply-form markers do not pair")
     if state == "present":
         return text[: text.index(BEGIN)] + block + text[text.index(END) + len(END) :]
-    if not text:
-        return block + "\n"
-    separator = "\n" if text.endswith("\n\n") else "\n\n"
-    return text + separator + block + "\n"
+    base = text.rstrip("\n")
+    return (base + "\n\n" if base else "") + block + "\n"
 
 
 def _without_block(text: str) -> str:
@@ -247,7 +241,9 @@ def _without_block(text: str) -> str:
         return text
     if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
-    return text[: text.index(BEGIN)] + text[text.index(END) + len(END) :]
+    before = text[: text.index(BEGIN)].rstrip("\n")
+    after = text[text.index(END) + len(END) :].lstrip("\n")
+    return (before + "\n" if before else "") + after
 
 
 def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
@@ -261,7 +257,7 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
             try:
                 if spec.get("kind") == "yaml":
                     entries = hermes_hooks.states(
-                        read_text(path), path, spec["events"], _command(agent)
+                        read_text(path), path, spec["events"], _command(agent), TIMEOUT
                     )
                 else:
                     entries = _states(_read_json(path), agent)
@@ -288,24 +284,14 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
         else:
             try:
                 state_text = _block_state(read_text(path))
-                state_text = "would replace" if state_text == "present" else state_text
+                state_text = {"present": "would replace", "absent": "would write"}.get(
+                    state_text, state_text
+                )
             except InstallFault:
                 state_text = "refused"
-        named = next((a for a in agents if a["name"] == carrier), None)
-        if named is None:
-            agents.append(
-                {
-                    "name": carrier,
-                    "file": str(path),
-                    "present": path.exists(),
-                    "status": "block only",
-                    "entries": {},
-                    "reply_form": state_text,
-                }
-            )
-        else:
-            named["reply_form"] = state_text
-            named["block_file"] = str(path)
+        named = next(a for a in agents if a["name"] == carrier)
+        named["reply_form"] = state_text
+        named["block_file"] = str(path)
     return agents
 
 
@@ -401,7 +387,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
         raise InstallFault(
             f"the apply failed ({type(error).__name__}: {error}); "
             "every file of the run was restored"
-        ) from None
+        ) from error
     return {"run": run.name if run.items else None, "agents": results}
 
 
@@ -415,7 +401,7 @@ def uninstall(state: Path) -> dict:
     runs = _runs(state)
     if not runs:
         raise InstallFault(f"no installation run is recorded under {state / 'install'}")
-    files, kept = [], []
+    files = []
     for run in reversed(runs):
         manifest_path = run / "manifest.json"
         try:
@@ -423,7 +409,6 @@ def uninstall(state: Path) -> dict:
             if not (isinstance(manifest, dict) and isinstance(manifest.get("items"), list)):
                 raise ValueError("the manifest has no list of items")
         except (OSError, ValueError) as error:
-            kept.append(run.name)
             files.append({"file": str(manifest_path), "status": f"interrupted: {error}"})
             continue
         drift = False
@@ -442,22 +427,21 @@ def uninstall(state: Path) -> dict:
                 )
                 continue
             files.append(result)
-            if result["status"] in ("mismatch", "missing"):
+            if result["status"] == "mismatch":
                 drift = True
-        if drift:
-            kept.append(run.name)
-        elif run.exists():
+        if not drift and run.exists():
             shutil.rmtree(run)
-    return {"runs": [path.name for path in runs], "files": files}
+    return {"runs": [path.name for path in runs if path.exists()], "files": files}
 
 
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if not path.exists():
         if item["before_exists"]:
             atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
-            return {"file": str(path), "status": "restored"}
-        return {"file": str(path), "status": "missing"}
+        return {"file": str(path), "status": "restored"}
     current = sha256(path.read_bytes())
+    if item["before_exists"] and current == item["before_sha256"]:
+        return {"file": str(path), "status": "restored"}
     if item.get("after_sha256") and current == item["after_sha256"]:
         if item["before_exists"]:
             atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
@@ -469,7 +453,7 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
                 "before_sha256": item["before_sha256"],
                 "now_sha256": digest,
             }
-        path.unlink(missing_ok=True)
+        remove_created(path)
         return {"file": str(path), "status": "restored"}
     if item["kind"] == "hooks":
         document = _without_entries(copy.deepcopy(_read_json(path)), item["agent"], item["added"])
@@ -491,7 +475,7 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if item["before_exists"] and digest == item["before_sha256"]:
         return {"file": str(path), "status": "restored"}
     if not item["before_exists"] and text.strip() == "":
-        path.unlink(missing_ok=True)
+        remove_created(path)
         return {"file": str(path), "status": "restored"}
     return {
         "file": str(path),

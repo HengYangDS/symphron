@@ -41,9 +41,10 @@ class Unread(Exception):
 
 
 def fix(agent: str, states: dict[str, str]) -> str | None:
-    """The step the person takes when an entry waits on them, or None."""
+    """The step the person takes when an entry waits on them, or None. Only the status tokens
+    before any `unread:` reason are read, so free text in a reason cannot look like a status."""
     waiting, step = FIXES[agent]
-    parts = {part for state in states.values() for part in state.split("/")}
+    parts = {part for state in states.values() for part in state.split("unread:", 1)[0].split("/")}
     return step if parts & waiting else None
 
 
@@ -71,13 +72,21 @@ def _codex_states(reply: object, source: Path, events: list[str], command: str) 
             event = names.get(hook["eventName"])
             if event is None or hook.get("command") != command:
                 continue
-            if os.path.realpath(hook["sourcePath"]) != os.path.realpath(source):
+            try:
+                same = os.path.realpath(hook["sourcePath"]) == os.path.realpath(source)
+            except ValueError, OSError:
+                raise Unread("unexpected reply") from None
+            if not same:
                 continue
             status = hook["trustStatus"]
             if status not in STATUSES:
                 status = f"unread: unknown trust status {status!r}"
             found[event].add(status if hook["enabled"] else "disabled")
-    return {event: "/".join(sorted(states)) or "not listed" for event, states in found.items()}
+    return {
+        event: "/".join(sorted(states, key=lambda state: (state.startswith("unread:"), state)))
+        or "not listed"
+        for event, states in found.items()
+    }
 
 
 def _known_shape(hook: object) -> bool:
