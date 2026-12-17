@@ -101,6 +101,17 @@ class Command(InstallCase):
         self.assertIn(after_hash, line)
         self.assertNotEqual(before_hash, after_hash)
 
+    def test_the_uninstall_text_marks_an_absent_before_hash_as_absent(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        path = self.home / CODEX_AGENTS
+        path.write_text("My notes.\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        text = self.run_command("install", "--uninstall")
+        line = next(
+            line for line in text.splitlines() if "AGENTS.md" in line and "mismatch" in line
+        )
+        self.assertIn("before absent;", line)
+        self.assertNotIn("None", line)
+
     def test_the_check_text_names_the_hashes_of_a_reply_form_that_differs(self):
         apply(self.home, self.state, reply_form=self.reply())
         changed = self.reply("Speak differently.\n")

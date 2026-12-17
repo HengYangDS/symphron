@@ -460,7 +460,7 @@ def _install_lines(operation: str, report: dict) -> str:
     elif operation == "uninstall":
         for item in report.get("files", []):
             hashes = (
-                f" (before {item['before_sha256']}; now {item['now_sha256']})"
+                f" (before {item['before_sha256'] or 'absent'}; now {item['now_sha256']})"
                 if "now_sha256" in item
                 else ""
             )

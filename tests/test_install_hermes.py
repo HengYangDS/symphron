@@ -253,6 +253,33 @@ class HermesHooks(unittest.TestCase):
         self.assertNotIn("post_llm_call:", text)
         self.assertIn("timeout: 360", text)
 
+    def test_the_uninstall_after_a_drift_removes_a_comment_indented_under_our_entry(self):
+        apply(self.home, self.state)
+        drifted = APPLIED.replace(
+            "      timeout: 15\n  output_spill:",
+            "      timeout: 15\n      # note about ours\n  output_spill:",
+        ).replace("timeout: 180", "timeout: 360")
+        self.write(drifted)
+        uninstall(self.state)
+        text = self.text()
+        self.assertNotIn("# note about ours", text)
+        self.assertNotIn(OURS, text)
+        self.assertIn("other-tool pre", text)
+        self.assertIn("timeout: 360", text)
+
+    def test_a_new_event_lands_after_a_comment_trailing_the_last_item(self):
+        original = (
+            "hooks:\n  pre_llm_call:\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n"
+            "      # note about pre\n"
+        )
+        self.write(original)
+        apply(self.home, self.state)
+        text = self.text()
+        self.assertLess(text.index("# note about pre"), text.index("post_llm_call:"))
+        uninstall(self.state)
+        self.assertEqual(self.text(), original)
+
     def test_the_uninstall_after_a_drift_leaves_no_hooks_key_it_created(self):
         original = "model:\n  default: invented\n"
         self.write(original)

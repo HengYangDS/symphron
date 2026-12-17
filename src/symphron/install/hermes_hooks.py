@@ -146,6 +146,15 @@ def _items(
             spans.append((index, index + 1))
             continue
         raise InstallFault(f"{path}'s `{event}` is not a block list")
+    for position, (start, last) in enumerate(spans):
+        limit = spans[position + 1][0] if position + 1 < len(spans) else stop
+        while (
+            last < limit
+            and lines[last].lstrip(" ").startswith("#")
+            and len(lines[last]) - len(lines[last].lstrip(" ")) > len(ITEM_INDENT)
+        ):
+            last += 1
+        spans[position] = (start, last)
     return spans
 
 
@@ -298,8 +307,8 @@ def with_entries(
             lines[at:at] = entry
         else:
             at = end
-            while at > begin and _ignorable(lines[at - 1]):
-                at -= 1
+            while at < len(lines) and _ignorable(lines[at]) and lines[at].startswith(ITEM_INDENT):
+                at += 1
             lines[at:at] = [f"{EVENT_INDENT}{event}:", *entry]
             created.append(event)
     return ("\n".join(lines), added, created, False)
