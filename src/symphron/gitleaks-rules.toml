@@ -1,0 +1,4 @@
+# The secret scanner's own default rules, pinned for every scan this product runs: a configuration
+# in the working directory or named by the environment must not change what is found.
+[extend]
+useDefault = true

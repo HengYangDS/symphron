@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- Secrets no longer leave in clear: the judge reads the stored words entry (its redacted text,
+  hash and question) and redacts the previous agent turn before sending it; a control reply's
+  question is scanned with its text; the scanner runs with a configuration packaged with the
+  product from a private empty directory, ignores allow comments, and applies every secret any
+  batch of a store reports to every text it scanned.
+- A stored redacted message or question stored again is matched through its redaction marks and
+  not scanned again, so a re-store no longer stops with `RewrittenWords`.
+- A Codex reading place keeps a completed item's identifier and time only, so no cursor holds
+  raw message text.
+- A text block holding many reminder blocks followed by typed words is matched in time linear in
+  the number of blocks instead of backtracking, so one message no longer stalls the update.
+- A Codex message mentioning the question-control wrapper tag inside other text is returned as
+  the person's text instead of stopping every later read of the log.
 - `record init` and `record extend` keep a `config.toml` kept as a symbolic link and write the
   file it points to, and keep the file's permission bits; before, they replaced the link with a
   regular copy. A configuration the product creates is readable only by its owner.

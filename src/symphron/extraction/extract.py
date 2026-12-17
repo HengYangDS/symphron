@@ -55,7 +55,7 @@ class ClaudeCodeWords:
         criteria = _criteria("claude-code")
         tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
         self.criteria, self.result = criteria, result
-        self.reminder = re.compile(rf"\s*(?:<({tags})>.*?</\1>\s*)+", re.S)
+        self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.S)
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.generated = set(criteria["generated_turn_origins"])
         self.prefixes = tuple(criteria["other_prefixes"])

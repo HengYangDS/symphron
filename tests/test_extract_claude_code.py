@@ -78,6 +78,29 @@ class ExtractClaudeCode(unittest.TestCase):
             [(m.source, m.text) for m in result.messages], [("own", "Start the three cards.")]
         )
 
+    def test_many_reminder_blocks_before_typed_words_finish_quickly(self):
+        import time
+
+        blocks = [
+            *[
+                {"type": "text", "text": "<system-reminder>reminder</system-reminder>\n"}
+                for _ in range(24)
+            ],
+            {"type": "text", "text": "typed words"},
+        ]
+        started = time.monotonic()
+        result = self.run_on([user(blocks, "u-2", origin={"kind": "human"})])
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual([m.text for m in result.messages], ["typed words"])
+
+        mixed = "<system-reminder>reminder</system-reminder>\n" * 24 + "typed words"
+        started = time.monotonic()
+        kept = self.run_on(
+            [user([{"type": "text", "text": mixed}], "u-3", origin={"kind": "human"})]
+        )
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual([m.text for m in kept.messages], [mixed])
+
     def test_message_from_another_session_is_relayed_with_its_sender(self):
         origin = {
             "kind": "peer",

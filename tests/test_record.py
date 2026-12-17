@@ -380,9 +380,8 @@ class Redaction(unittest.TestCase):
             self.assertEqual(
                 store_words(self.path, batch + [message("one more", record="rec-3")]), (1, 2)
             )
-        self.assertEqual(
-            scanned.call_args.args[0], ["one more", f"token {TOKEN}"]
-        )  # what is new goes first; a stored redacted one is scanned again, never by its hash
+        # a stored redacted message is matched through its marks and never scanned again
+        self.assertEqual(scanned.call_args.args[0], ["one more"])
 
     def test_several_texts_are_scanned_in_one_run(self):
         from unittest import mock

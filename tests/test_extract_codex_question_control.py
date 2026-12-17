@@ -107,6 +107,16 @@ class QuestionControl(CodexCase):
         self.assertEqual(result.messages, [])
         self.assertEqual(result.left_out, {"no answer": 1})
 
+    def test_a_message_that_mentions_the_wrapper_tag_is_pending_text(self):
+        typed = "I saw <send_user_message_question_reply> in the log."
+
+        result = self.run_on([meta(), turn("composer"), *said(typed, "i-62")])
+
+        self.assertEqual(
+            [(m.source, m.question, m.text) for m in result.messages],
+            [("pending", None, typed)],
+        )
+
     def test_a_wrapper_without_its_closing_tag_stops_the_run(self):
         reply = "<send_user_message_question_reply>\n[]"
 

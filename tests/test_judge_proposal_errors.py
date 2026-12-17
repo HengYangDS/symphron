@@ -15,7 +15,7 @@ from symphron.delivery import hook as hook_module
 from symphron.delivery import judge as judge_module
 from symphron.delivery import session_state
 from symphron.extraction import Message
-from symphron.record import entries
+from symphron.record import entries, store_words
 from symphron.record import record as record_module
 
 SESSION = judge_tests.SESSION
@@ -93,6 +93,7 @@ class ProposalErrors(judge_tests.JudgeCase):
             "2031-01-02T03:04:05.000Z",
             "typed",
         )
+        store_words(self.ledgers / "words.jsonl", [message])
         record = {"name": "invented", "ledgers": self.ledgers}
         deadline = time.monotonic() + 10
         first = judge_module.propose(

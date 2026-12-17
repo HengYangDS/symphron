@@ -7,13 +7,21 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
 from .. import reading
 from ..extraction import Message, claude_code_previous_message, conventions
-from ..record import JudgeFault, RewrittenWords, answer_text, append, entries
+from ..record import (
+    JudgeFault,
+    RewrittenWords,
+    answer_text,
+    append,
+    entries,
+    redact_texts,
+    word_matches,
+)
 from ..record.config import judge as judge_settings
 
 AGREEMENT = ("confirm", "reject", "no_change")
@@ -44,6 +52,30 @@ def _held(ledgers: Path, name: str, stored: tuple[dict, ...] | None):
         return stored
     path = ledgers / name
     return entries(path) if path.exists() else ()
+
+
+def message_from_word(word: dict) -> Message | None:
+    """The stored word as the judge's message; None when it lacks a field the judge needs."""
+    names = ("source", "text", "sha256", "agent", "session", "message_id", "timestamp", "evidence")
+    if not all(isinstance(word.get(name), str) for name in names):
+        return None
+    return Message(
+        *[word[name] for name in names],
+        sender=word.get("sender"),
+        control=word.get("control"),
+        question=word.get("question"),
+        asked_in=word.get("asked_in"),
+    )
+
+
+def stored_word(ledgers: Path, message: Message, read: Ledgers = Ledgers()) -> Message | None:
+    """The message the words ledger kept for `message`: the same message, or its redacted form,
+    built from the stored entry so the judge never sees text the store redacted."""
+    fields = {name: value for name, value in asdict(message).items() if value is not None}
+    for entry in _held(ledgers, "words.jsonl", read.words):
+        if word_matches(entry, fields):
+            return message_from_word(entry)
+    return None
 
 
 def proposal_key(entry: dict) -> tuple:
@@ -137,6 +169,7 @@ def _payload(
     message: Message,
     transcript: Path | None,
     read: Ledgers = Ledgers(),
+    deadline: float | None = None,
 ) -> dict:
     rules = conventions()
     previous = (
@@ -148,7 +181,9 @@ def _payload(
     )
     context = {}
     if previous:
-        context["previous_agent_message"] = previous
+        scanned = redact_texts([previous], deadline)
+        if scanned:
+            context["previous_agent_message"] = scanned[0][0]
     if message.source == "control" and message.question:
         context["answered_question"] = message.question
     record_part: dict = {"items": []}
@@ -275,7 +310,7 @@ def judge_message(
     if settings is None:
         return None
     try:
-        payload = _payload(record, session, message, transcript, read)
+        payload = _payload(record, session, message, transcript, read, deadline)
     except Exception as error:  # never let building the input block the caller
         return abstain(f"input cannot be built ({type(error).__name__}: {error})")
     if limit is None:
@@ -329,7 +364,9 @@ def propose(
     # (consistent with the sub-question ordering in the form reply).
     last_key = (messages[-1].message_id, messages[-1].timestamp, messages[-1].source)
     group = [m for m in messages if (m.message_id, m.timestamp, m.source) == last_key]
-    message = group[-1]
+    message = stored_word(record["ledgers"], group[-1], read)
+    if message is None:
+        return None  # no stored message to judge
     answer = judge_message(
         home,
         record,

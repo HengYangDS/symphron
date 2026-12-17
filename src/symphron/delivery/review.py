@@ -14,10 +14,10 @@ from pathlib import Path
 
 from symphron import reading
 
-from ..extraction import Message, conventions
+from ..extraction import conventions
 from ..record import BodyFault, RewrittenWords, append, collapse, entries, parse_body
 from ..record.registry import STAMP
-from .judge import answer_entry, judge_message, rejudge_key
+from .judge import answer_entry, judge_message, message_from_word, rejudge_key
 
 _DIGITS = re.compile(r"(\d*)(e?)", flags=re.IGNORECASE)
 _HELP = (
@@ -101,20 +101,6 @@ def _transcripts(ledgers: Path) -> dict[str, Path]:
     return found
 
 
-def _message(word: dict) -> Message | None:
-    """The stored word as the judge's message; None when it lacks a field the judge needs."""
-    names = ("source", "text", "sha256", "agent", "session", "message_id", "timestamp", "evidence")
-    if not all(isinstance(word.get(name), str) for name in names):
-        return None
-    return Message(
-        *[word[name] for name in names],
-        sender=word.get("sender"),
-        control=word.get("control"),
-        question=word.get("question"),
-        asked_in=word.get("asked_in"),
-    )
-
-
 def _outcome(answer: dict) -> str:
     if answer.get("kind") == "ambiguous":
         return f"abstain: {answer.get('abstain_reason') or 'no reason given'}"
@@ -147,7 +133,7 @@ def rejudge(record: dict, home: Path, now: str) -> int:
     for identity in todo:
         entry = latest[identity]
         word = words.get(identity)
-        message = _message(word) if word is not None else None
+        message = message_from_word(word) if word is not None else None
         if message is None:
             print("  skipped: the stored words cannot name the message")
             continue
