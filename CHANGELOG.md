@@ -22,6 +22,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   the number of blocks instead of backtracking, so one message no longer stalls the update.
 - A Codex message mentioning the question-control wrapper tag inside other text is returned as
   the person's text instead of stopping every later read of the log.
+- Records whose names or ledgers folders differ only in letter case are refused, and a path that
+  exists takes the letter case the disk spells it with, so a scope typed in another case matches
+  the directory the hook reports.
+- The turn-end judge takes the session's latest own or control message from the words ledger: a
+  message stored by another session's turn end is judged at its own session's Stop, and a message
+  that already has a proposal entry no longer runs the sidecar again.
+- The judge's context finds a message stored from an attachment record by its record id alone,
+  and stops with no context when the update's deadline passes instead of reading on.
+- A judge answer whose `kind` is not a string is stored as an abstention instead of failing the
+  proposal.
+- A form answer that is not a string stops the extraction with `UnknownFormat` naming the record
+  instead of storing its Python text as the person's words; text answers are stored as typed.
+- A failed install rollback keeps the run directory and its `before-*` backups in place until the
+  restore succeeds, and its fault names the paths that could not be restored.
+- `install --check` names another tool's hook entry by the program it runs, read with the shell's
+  quoting rules, and otherwise by the variable name its first word sets or `a command`; it no
+  longer prints a token's value, the later words of a quoted path, a word of an unparsable
+  quoted value, or a shell expression.
 - `record init` and `record extend` keep a `config.toml` kept as a symbolic link and write the
   file it points to, and keep the file's permission bits; before, they replaced the link with a
   regular copy. A configuration the product creates is readable only by its owner.

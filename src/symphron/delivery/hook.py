@@ -383,22 +383,14 @@ def handle(
             update_deadline = time.monotonic() + _update_limit()
 
             def judge(fresh: list, read: Ledgers) -> dict | None:
-                """Judge the person's latest message the update stored; a proposal that cannot be
-                stored joins the update's status."""
-                people = [
-                    message
-                    for message in fresh
-                    if message.agent == "claude-code"
-                    and message.session == session
-                    and message.source in ("own", "control")
-                ]
-                if not people:
-                    return None
+                """Judge the session's latest own or control message in the words ledger, whether
+                or not this update stored it; a proposal that cannot be stored joins the update's
+                status."""
                 # the judge shares what is left of the update's own budget; whatever it raises
                 # is the proposal's failure, not the update's, whose ledgers are already stored
                 try:
                     failure = propose(
-                        home, record, session, people, Path(transcript), update_deadline, now, read
+                        home, record, session, Path(transcript), update_deadline, now, read
                     )
                 except Exception as error:
                     failure = f"{type(error).__name__}: {error}"[:300]

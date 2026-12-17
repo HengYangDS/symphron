@@ -9,6 +9,7 @@ from the start made the cost grow with the session and used up the hook's time."
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 from .. import reading
@@ -60,11 +61,15 @@ def _shown(record: dict, unshown: set, synthetic: set, controls: dict) -> str | 
     return "\n".join(parts) if parts else None
 
 
-def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
+def _previous(
+    transcript: Path, message_id: str, limit: int, deadline: float | None = None
+) -> str | None:
     criteria = _criteria("claude-code")
     unshown = set(criteria["assistant"]["unshown_flags"])
     synthetic = set(criteria["assistant"]["unshown_models"])
     controls = {c["tool"]: c for c in criteria["control"]}
+    if deadline is not None and time.monotonic() >= deadline:
+        return None
     try:
         handle = open(transcript, "rb")  # noqa: SIM115 - opened first so that a missing file is one branch
     except OSError:
@@ -72,6 +77,8 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
     found = False
     with handle:
         for line in _lines_from_the_end(handle):
+            if deadline is not None and time.monotonic() >= deadline:
+                return None  # past the time it may take: no context rather than a late turn
             if not line.strip():
                 continue
             try:
@@ -81,7 +88,9 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
             if not isinstance(record, dict):
                 continue
             if not found:
-                found = record.get("type") == "user" and record.get("uuid") == message_id
+                # a message sent while the agent worked is stored from an attachment record, so
+                # the id alone names the message whatever the record's type
+                found = record.get("uuid") == message_id
                 continue
             if record.get("type") == "assistant":
                 shown = _shown(record, unshown, synthetic, controls)
@@ -90,7 +99,10 @@ def _previous(transcript: Path, message_id: str, limit: int) -> str | None:
     return None
 
 
-def claude_code_previous_message(transcript: Path, message_id: str, limit: int) -> str | None:
+def claude_code_previous_message(
+    transcript: Path, message_id: str, limit: int, deadline: float | None = None
+) -> str | None:
     """The last assistant turn before the message `message_id`, cut to `limit` characters; None
-    when the transcript does not hold the message or no assistant turn precedes it."""
-    return _previous(transcript, message_id, limit)
+    when the transcript does not hold the message, no assistant turn precedes it, or `deadline`
+    (a `time.monotonic()` value) has passed."""
+    return _previous(transcript, message_id, limit, deadline)

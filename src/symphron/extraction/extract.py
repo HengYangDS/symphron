@@ -199,9 +199,13 @@ class ClaudeCodeWords:
                 None,
             )
             tool = self.asked.get(call) if call else None
-            answers = {
-                question: str(answer) for question, answer in answers.items() if str(answer).strip()
-            }
+            for question, answer in answers.items():
+                if not isinstance(answer, str):
+                    raise UnknownFormat(
+                        f"record {record.get('uuid')!r} answers {question!r} with "
+                        f"{type(answer).__name__}, not text"
+                    )
+            answers = {question: answer for question, answer in answers.items() if answer.strip()}
             if tool is None or not answers:
                 _leave_out(
                     result,

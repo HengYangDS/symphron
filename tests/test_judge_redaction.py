@@ -85,7 +85,7 @@ class RedactedJudge(judge_tests.JudgeCase):
 
     def test_a_message_not_in_the_words_ledger_is_not_judged(self):
         text = "Keep the public API unchanged."
-        message = Message(
+        Message(
             "own",
             text,
             hashlib.sha256(text.encode("utf-8")).hexdigest(),
@@ -99,7 +99,6 @@ class RedactedJudge(judge_tests.JudgeCase):
             self.home,
             {"name": "invented", "ledgers": self.ledgers},
             SESSION,
-            [message],
             self.transcript,
             time.monotonic() + 10,
             "2031-01-02T00:00:00Z",
@@ -129,15 +128,14 @@ class RedactedJudge(judge_tests.JudgeCase):
             )
             for index, (token, answer) in enumerate(zip((TOKEN, other), ("yes", "no"), strict=True))
         ]
-        store_words(self.ledgers / "words.jsonl", messages)
         record = {"name": "invented", "ledgers": self.ledgers}
         for message in messages:
+            store_words(self.ledgers / "words.jsonl", [message])
             self.assertIsNone(
                 judge_module.propose(
                     self.home,
                     record,
                     SESSION,
-                    [message],
                     self.transcript,
                     time.monotonic() + 10,
                     "2031-01-02T00:00:00Z",

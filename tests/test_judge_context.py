@@ -4,6 +4,7 @@ only the part of the file after that turn."""
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -60,7 +61,7 @@ class PreviousTurnFromTheEnd(unittest.TestCase):
         lines = [json.dumps(r, ensure_ascii=False) for r in earlier + records]
         self.transcript.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    def previous(self, message_id, limit=4000):
+    def previous(self, message_id, limit=4000, deadline=None):
         def counting_open(path, mode="r", *args, **kwargs):
             handle = Counting(open(path, mode, *args, **kwargs))  # noqa: SIM115 - the code under test closes it
             self.opened.append(handle)
@@ -70,7 +71,9 @@ class PreviousTurnFromTheEnd(unittest.TestCase):
             mock.patch.object(context, "BLOCK", BLOCK),
             mock.patch.object(context, "open", counting_open, create=True),
         ):
-            return claude_code_previous_message(self.transcript, message_id, limit)
+            if deadline is None:
+                return claude_code_previous_message(self.transcript, message_id, limit)
+            return claude_code_previous_message(self.transcript, message_id, limit, deadline)
 
     def test_only_the_end_of_a_long_transcript_is_read(self):
         self.write(
@@ -210,6 +213,34 @@ class PreviousTurnFromTheEnd(unittest.TestCase):
             ]
         )
         self.assertEqual(self.previous("u-dup"), "Second turn.")
+
+    def test_a_message_stored_from_an_attachment_record_finds_the_turn_before_it(self):
+        queued = {
+            "type": "attachment",
+            "uuid": "u-queued",
+            "sessionId": "s",
+            "timestamp": "2031-01-02T03:04:06.000Z",
+            "attachment": {
+                "type": "queued_command",
+                "prompt": "No, stop and use the old API.",
+                "origin": {"kind": "human"},
+            },
+        }
+        self.write([assistant("a-1", text("Using the new API.")), queued])
+        self.assertEqual(self.previous("u-queued"), "Using the new API.")
+
+    def test_a_deadline_already_passed_reads_nothing(self):
+        self.write([assistant("a-1", text("A turn.")), user("A message.", "u-1")])
+        self.assertIsNone(self.previous("u-1", deadline=time.monotonic() - 1))
+        self.assertEqual(sum(handle.read_bytes for handle in self.opened), 0)
+
+    def test_a_deadline_passing_during_the_scan_stops_it_without_context(self):
+        self.write([assistant("a-1", text("A turn. " + "x" * 5000)), user("A message.", "u-1")])
+        moments = iter([0.0, 100.0, *([100.0] * 100)])
+        with mock.patch.object(context.time, "monotonic", side_effect=lambda: next(moments)):
+            result = self.previous("u-1", deadline=50.0)
+        self.assertIsNone(result)
+        self.assertLessEqual(sum(handle.read_bytes for handle in self.opened), BLOCK)
 
 
 if __name__ == "__main__":
