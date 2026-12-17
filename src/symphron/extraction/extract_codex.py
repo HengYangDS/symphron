@@ -291,15 +291,28 @@ class _CodexWalk:
             for problem in (problem for problem, holds in problems.items() if holds):
                 raise UnknownFormat(f"completed user message {found!r} {problem}")
             self.item_ids.add(found)
+            turn = payload.get("turn_id")
             text = _joined_text(parts)
-            self.completed.setdefault(payload.get("turn_id"), []).append(
-                {
-                    "id": found,
-                    "text": text,
-                    "timestamp": record.get("timestamp", ""),
-                    "sha256": _fingerprint(text),
-                }
-            )
+            sha = _fingerprint(text)
+            waiting = self.awaiting.get(turn)
+            if waiting:
+                if waiting[0] != sha:
+                    raise UnknownFormat(
+                        f"turn {turn}: completed user message {found} matches no message "
+                        "handed to the model as the user's text"
+                    )
+                waiting.pop(0)
+                if not waiting:
+                    del self.awaiting[turn]
+            else:
+                self.completed.setdefault(turn, []).append(
+                    {
+                        "id": found,
+                        "text": text,
+                        "timestamp": record.get("timestamp", ""),
+                        "sha256": sha,
+                    }
+                )
 
     def finish(self, *, whole: bool) -> list[Message]:
         """Return the messages of the lines this read took in, pairing each message of the user's
@@ -307,20 +320,6 @@ class _CodexWalk:
         for a later read; a whole read stops on one that never matches, because the message it
         belonged to was already returned and is never rewritten."""
         agent, parent = self.agent, self.parent
-        # messages returned in earlier reads take their completed items first, in their order
-        for turn, waiting in list(self.awaiting.items()):
-            done = self.completed.get(turn, [])
-            still = []
-            for sha in waiting:
-                index = next(
-                    (number for number, item in enumerate(done) if item.get("sha256") == sha),
-                    None,
-                )
-                if index is None:
-                    still.append(sha)
-                else:
-                    done.pop(index)
-            self.awaiting[turn] = still
         for message in self.said:
             turn, final = message["turn"], None
             if message["kind"] in self.paired:
@@ -386,13 +385,6 @@ class _CodexWalk:
                 unique=kept["id"],
             )
         self.said = []
-        for turn, waiting in self.awaiting.items():
-            done = self.completed.get(turn, [])
-            if waiting and done:
-                raise UnknownFormat(
-                    f"turn {turn}: completed user message {done[0]['id']} matches no message "
-                    "handed to the model as the user's text"
-                )
         self.completed = {turn: items for turn, items in self.completed.items() if items}
         self.awaiting = {turn: waits for turn, waits in self.awaiting.items() if waits}
         if whole:

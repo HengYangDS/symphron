@@ -386,6 +386,22 @@ class SecondReview(unittest.TestCase):
         self.assertIn("第一句。 […]", text)
         self.assertNotIn("第二句", text)
 
+    def test_a_chinese_reading_with_one_sentence_is_not_marked_cut(self):
+        text = self.run_projection(
+            "### D-1 · decision · active\n\n- Reading: 可以加新字段。\n"
+        ).text
+        self.assertIn("可以加新字段。", text)
+        self.assertNotIn(" […]", text)
+
+    def test_a_full_stop_before_a_closing_quote_or_bracket_is_not_a_sentence_end(self):
+        for reading in ("他说：「走。」", "（见前条。）"):
+            with self.subTest(reading=reading):
+                text = self.run_projection(
+                    f"### D-1 · decision · active\n\n- Reading: {reading}\n"
+                ).text
+                self.assertIn(reading, text)
+                self.assertNotIn(" […]", text)
+
     def test_a_readings_entry_without_its_fields(self):
         append(self.ledgers.readings, [{}])
         with self.assertRaises(StateFault):

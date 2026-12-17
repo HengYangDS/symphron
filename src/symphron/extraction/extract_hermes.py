@@ -307,11 +307,12 @@ def _said(
     *,
     session: str | None = None,
     through: int = 0,
+    prior: set[str] | None = None,
 ) -> None:
     """Return the one message each group of copies states, where it was first said. `wanted` limits
     this to the groups whose returned copy is one of these rows; None returns every group. A
-    group whose copy was already returned by `session` counts its new rows as another stored
-    copy, not as the message again."""
+    group whose copy was already returned by `session` (its uid in `prior`) counts its new rows
+    as another stored copy, not as the message again."""
     agent = criteria["agent"]
     for copies in _groups(events, sessions).values():
         if len({copy["content"].strip() for copy in copies}) > 1:
@@ -323,16 +324,12 @@ def _said(
         kept = [copy for copy in copies if copy["session"] == holder]
         standing = [copy for copy in kept if copy["standing"]]
         chosen = (standing or kept)[-1]
-        if wanted is not None and chosen["row"] not in wanted:
-            continue
-        if (
-            session is not None
-            and holder == session
-            and any(copy["row"] <= through for copy in kept)
-        ):
+        if session is not None and holder == session and chosen["uid"] in (prior or ()):
             for copy in kept:
                 if copy["row"] > through:
                     _leave_out(result, "another stored copy of the same message")
+            continue
+        if wanted is not None and chosen["row"] not in wanted:
             continue
         for copy in copies:
             if copy["session"] != holder:
@@ -402,6 +399,29 @@ def extract_hermes(path: Path) -> Extraction:
     return result
 
 
+def _copies(db: sqlite3.Connection, chain: list[str], uids: list[str]) -> list:
+    """The rows of `uids` in the chain of sessions, bound in chunks within SQLite's variable
+    limit and merged by row id."""
+    copies: list = []
+    for start in range(0, len(chain), 500):
+        sessions_chunk = chain[start : start + 500]
+        batch = 999 - len(sessions_chunk)
+        for first in range(0, len(uids), batch):
+            chunk = uids[first : first + batch]
+            copies.extend(
+                db.execute(
+                    "SELECT * FROM messages WHERE session_id IN ("
+                    + ", ".join("?" * len(sessions_chunk))
+                    + ") AND message_uid IN ("
+                    + ", ".join("?" * len(chunk))
+                    + ") ORDER BY id",
+                    (*sessions_chunk, *chunk),
+                ).fetchall()
+            )
+    copies.sort(key=lambda row: row["id"])
+    return copies
+
+
 def _rows_until(db: sqlite3.Connection, session: str, through: int, deadline: float | None):
     """The rows a read takes now and how many it leaves. The rows are streamed, and past
     `deadline` (a `time.monotonic()` value) a read stops where the message changes, so that a
@@ -458,23 +478,14 @@ def read_hermes(
                 if isinstance(row["message_uid"], str) and row["message_uid"]
             }
         )
-        copies = []
-        batch = max(1, 999 - len(chain))
-        for start in range(0, len(uids), batch) if chain else ():
-            chunk = uids[start : start + batch]
-            copies.extend(
-                db.execute(
-                    "SELECT * FROM messages WHERE session_id IN ("
-                    + ", ".join("?" * len(chain))
-                    + ") AND message_uid IN ("
-                    + ", ".join("?" * len(chunk))
-                    + ") ORDER BY id",
-                    (*chain, *chunk),
-                ).fetchall()
-            )
-        copies.sort(key=lambda row: row["id"])
+        copies = _copies(db, chain, uids)
     finally:
         db.close()
+    prior = {
+        row["message_uid"]
+        for row in copies
+        if row["session_id"] == session and row["id"] <= through
+    }
     # a new row with no uid is not one of the copies asked for, and the whole read stops on it or
     # leaves it out; it is handed over at the end, so that this read does the same
     stray = [
@@ -489,6 +500,7 @@ def read_hermes(
         set(new),
         session=session,
         through=through,
+        prior=prior,
     )
     place = {"through": max(new, default=through)}
     return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)

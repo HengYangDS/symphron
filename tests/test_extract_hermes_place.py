@@ -13,13 +13,35 @@ from hermes_store import SESSION, append, clarify, response, session, store
 from symphron.extraction import UnknownFormat, extract_hermes, read_hermes
 
 
+class _Cursor:
+    """A cursor that records how many rows each fetchall returns."""
+
+    def __init__(self, inner, sizes):
+        self._inner, self._sizes = inner, sizes
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._inner)
+
+    def fetchall(self):
+        rows = self._inner.fetchall()
+        self._sizes.append(len(rows))
+        return rows
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
 class _Proxy:
-    """A connection that records every statement and refuses more bound values than an old
-    SQLite build allows."""
+    """A connection that records every statement and fetchall size, and refuses more bound
+    values than an old SQLite build allows."""
 
     def __init__(self, inner):
         object.__setattr__(self, "_inner", inner)
         object.__setattr__(self, "_statements", [])
+        object.__setattr__(self, "_fetchall_sizes", [])
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -31,7 +53,7 @@ class _Proxy:
         self._statements.append(sql)
         if len(params) > 999:
             raise sqlite3.OperationalError("too many SQL variables")
-        return self._inner.execute(sql, params)
+        return _Cursor(self._inner.execute(sql, params), self._fetchall_sizes)
 
 
 class ReadFromAPlace(unittest.TestCase):
@@ -196,6 +218,66 @@ class ReadFromAPlace(unittest.TestCase):
         second = read_hermes(path, SESSION, first.place)
         self.assertEqual(second.messages, [])
         self.assertEqual(second.place["through"], 2)
+
+    def test_a_new_copy_after_the_old_row_was_marked_observed_is_not_returned_again(self):
+        path = self.build([session()], [{"content": "Rename the module.", "message_uid": "uid-a"}])
+        first = read_hermes(path, SESSION)
+        self.assertEqual([m.text for m in first.messages], ["Rename the module."])
+
+        db = sqlite3.connect(path)
+        try:
+            db.execute("UPDATE messages SET observed = 1, active = 0")
+            db.commit()
+        finally:
+            db.close()
+        append(path, [{"content": "Rename the module.", "message_uid": "uid-a", "active": 1}])
+        second = read_hermes(path, SESSION, first.place)
+        self.assertEqual(second.messages, [])
+        self.assertEqual(second.place["through"], 2)
+
+    def test_a_read_past_its_deadline_does_not_fetch_the_rows_it_leaves(self):
+        path = self.build(
+            [session()], [{"content": "One."}, {"content": "Two."}, {"content": "Three."}]
+        )
+        real_connect = sqlite3.connect
+        connections = []
+
+        def connect(*args, **named):
+            proxy = _Proxy(real_connect(*args, **named))
+            connections.append(proxy)
+            return proxy
+
+        with mock.patch.object(sqlite3, "connect", connect):
+            first = read_hermes(path, SESSION, deadline=0.0)
+
+        self.assertEqual([m.text for m in first.messages], ["One."])
+        self.assertTrue(connections)
+        for proxy in connections:
+            self.assertTrue(all(size <= 1 for size in proxy._fetchall_sizes))
+
+    def test_a_deep_branch_chain_binds_within_the_variable_limit(self):
+        sessions = [session()]
+        parent = SESSION
+        for number in range(1000):
+            sid = f"sess-{number}"
+            sessions.append(
+                session(session_id=sid, model_config=json.dumps({"_branched_from": parent}))
+            )
+            parent = sid
+        path = self.build(sessions, [{"session_id": parent, "content": "Deep."}])
+        real_connect = sqlite3.connect
+        connections = []
+
+        def connect(*args, **named):
+            proxy = _Proxy(real_connect(*args, **named))
+            connections.append(proxy)
+            return proxy
+
+        with mock.patch.object(sqlite3, "connect", connect):
+            read = read_hermes(path, parent)
+
+        self.assertEqual([m.text for m in read.messages], ["Deep."])
+        self.assertTrue(connections)
 
     def test_a_file_that_is_not_a_database_stops_the_read_with_unknown_format(self):
         path = Path(self.folder.name) / "state.db"

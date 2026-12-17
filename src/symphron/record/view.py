@@ -263,9 +263,16 @@ def _excerpt(quotes: list[str], limit: int) -> str:
 
 def _sentence(text: str, limit: int) -> str:
     """The first sentence; a cut, at the sentence end or at the limit, is marked."""
-    parts = re.split(r"(?<=。)(?!$)|(?<=\.)\s+", text.strip(), maxsplit=1)
-    first = parts[0] if len(parts[0]) <= limit else parts[0][: limit - 3] + "[…]"
-    return first + " […]" if len(parts) > 1 and not first.endswith("[…]") else first
+    stripped = text.strip()
+    end = re.search(r"。+[」』）)\]】》〉”’\"']*|(?<=\.)\s+", stripped)
+    cut = None
+    if end is not None:
+        cut = end.start() if end.group(0)[0].isspace() else end.end()
+    first = stripped if cut is None else stripped[:cut]
+    more = cut is not None and bool(stripped[cut:].strip())
+    if len(first) > limit:
+        first = first[: limit - 3] + "[…]"
+    return first + " […]" if more and not first.endswith("[…]") else first
 
 
 def project(
