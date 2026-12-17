@@ -331,9 +331,18 @@ class Words(unittest.TestCase):
         self.assertEqual(entry["kind"], "words")
 
     def test_a_hash_that_does_not_match_the_text_is_refused(self):
-        with self.assertRaises(ValueError):
+        from symphron.record import StateFault
+
+        with self.assertRaises(StateFault):
             store_words(self.path, [message(sha256="0" * 64)])
         self.assertFalse(self.path.exists())
+
+    def test_a_missing_ledger_with_a_head_naming_a_last_line_is_a_fault(self):
+        from symphron.record import record
+
+        record._write_head(self.path, 0, "0" * 64)
+        with self.assertRaises(LedgerFault):
+            verify(self.path)
 
 
 # An invented token in the shape of a GitHub personal access token; it grants nothing.

@@ -34,10 +34,41 @@ writes no question log for the session.
 - **WHEN** standard input is not a JSON object or names no event
 - **THEN** the hook prints nothing and exits successfully
 
+### Requirement: The Claude Code hook never blocks a turn and never hides a failure
+
+The Claude Code hook SHALL exit without blocking the agent on any failure, and SHALL put a failure
+of the projection in front of the agent in place of the projection.
+
+#### Scenario: The projection fails
+
+- **WHEN** the projection cannot be made, for example because the body is missing
+- **THEN** the hook returns a short context naming the failure and the body's path, and exits
+  successfully
+
+#### Scenario: The hook itself fails
+
+- **WHEN** the hook fails before it can project, for example because its package cannot be imported
+- **THEN** on a prompt or a session start it returns a short context naming the failure, at the
+  end of a turn it prints nothing, and it exits successfully
+
+#### Scenario: The payload cannot be read
+
+- **WHEN** the hook's input is not a payload it can read, is nested too deeply to parse, or names
+  a session or start source that is not plain text
+- **THEN** it prints nothing and exits successfully
+
+#### Scenario: The command cannot run
+
+- **WHEN** the `symphron` command is missing or fails before it can answer, on a prompt, a
+  session start or the end of a turn
+- **THEN** the client's own report of the failed hook is the only signal: symphron writes no
+  projection and no delivery line, and the turn is not blocked
+
 ### Requirement: An abstention is stored in place of a failed answer
 
 The judge wait SHALL not exceed the update's remaining time. When the sidecar is still running at
-its time limit, the sidecar and every process it started SHALL be stopped. Every failure SHALL be
+its time limit, the sidecar and every process it started in its process group SHALL be stopped.
+Every failure SHALL be
 stored as an abstention naming its reason without blocking the turn. An agreement answer SHALL be
 stored only when the record's agree list matches the whole message and a restatement is stored.
 
@@ -77,8 +108,8 @@ stored only when the record's agree list matches the whole message and a restate
 
 - **WHEN** the sidecar has not answered by the smaller of its configured time and the update's
   remaining time
-- **THEN** the sidecar and every process it started are stopped, an abstention entry naming the
-  deadline is appended, and the hook exits successfully
+- **THEN** the sidecar and the processes it started in its process group are stopped, an
+  abstention entry naming the deadline is appended, and the hook exits successfully
 
 #### Scenario: The judge configuration cannot be used
 

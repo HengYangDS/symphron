@@ -30,7 +30,9 @@ per-session ledger rereads).
 2. **The sidecar's deadline (finding 12).** `judge._run` starts the command in a new session
    (`start_new_session=True`) and, on `TimeoutExpired`, kills its process group with `os.killpg`
    and reaps it with a second `communicate()`. A wrapper script that started a model keeps nothing
-   after the deadline.
+   after the deadline. The kill stops the sidecar and the processes in its process group; a
+   process that starts a session of its own (`setsid`) leaves the group, and the requirement says
+   "in its process group" rather than claiming every descendant.
 3. **The delivery log (finding 13).** `hook._context` writes a `deliveries.jsonl` line only when
    the projection was made. A failed projection returns the failure context and logs nothing, as
    the Hermes and Codex spec scenarios already state; the `ok` key goes with the line it stood
@@ -39,30 +41,41 @@ per-session ledger rereads).
    configuration text and passes it to `records(home, today, text=joined)` before creating the
    ledgers folder or writing any file; the record it returns is the one it reports. The hand
    `overlap()` (`config.py`), the duplicate-name check and the sessions loop are deleted because
-   `records()` covers them; its messages still name the overlap for the tests.
+   `records()` covers them; its messages still name the overlap for the tests. `records()` also
+   refuses a session or conversation an in-force record holds when the new record has already
+   ended, as the hand check did, and `declare` reports an unreadable `config.toml` as a
+   `RecordFault` instead of letting `OSError` or `UnicodeDecodeError` escape.
 5. **Stores apply the state check (finding 15).** `state._checked` becomes `checked_rows`, shared;
    `store_words` runs its new entries through it with the words field list before scanning, and
    `store_questions` does the same with the question-log field list. Both import it inside the
    function, as `store_questions` already imports from `symphron.record`. `store_readings` already
-   validates through `reading_entry`.
-6. **Installer faults (finding 16).** `_states` and `_held_as_declared` pass the event value
-   through `_commands`, so a `null` or other non-list event raises `InstallFault`, which `plan`
-   and `check` already turn into a refused or unreadable report and `apply` reports per agent.
-   `apply` restores on any `Exception`, wrapping it as `InstallFault` after rollback. `uninstall`
-   reports a malformed manifest or an item that raises, and goes on with the other items.
+   validates through `reading_entry`. The separate hash precheck in `store_words`, which raised
+   `ValueError`, is deleted, so a wrong hash is refused by the shared check as `StateFault` like
+   every other bad entry.
+6. **Installer faults (finding 16).** `_hook_events` reads the document's `hooks` object once and
+   passes every event, Symphron's own or another tool's, through `_commands`, so a `null` or other
+   non-list event raises `InstallFault`; `plan` refuses the file, `check` reports its entries
+   unreadable and `apply` reports it refused and writes nothing into it. `apply` restores on any
+   `BaseException`, re-raises an interrupt, and wraps any other error as `InstallFault` with "the
+   apply failed". `uninstall` reports a malformed manifest or an item that raises, and goes on
+   with the other items.
 7. **Linear projection fit (finding 17).** `view.project` keeps a running total of the kept
    items' line weights; shortening an item subtracts the difference and cutting one subtracts its
-   weight, so `size()` no longer sums over the whole list. The header stays recomputed because
-   its digits change. A test projects three thousand items and asserts a bound well under the
-   hook timeout.
+   weight, so `size()` no longer sums over the whole list. Cut items are recorded by id in a set
+   and the kept list is built once at the end, so cutting is linear too. The header stays
+   recomputed because its digits change. Tests project three thousand decision items and nine
+   thousand cuttable constraint items and assert a bound well under the hook timeout.
 8. **The old Claude Code plugin (finding 18).** `adapters/claude-code` predates the installer's
    hook entries; keeping both lets the same hooks be registered twice. The three files and the
    tests that read them (`Plugin` in `tests/test_hook.py`, the plugin timeout test in
-   `tests/test_ledger_sessions.py`) are removed. The repository-rule amount of work is small
-   enough to take the report's fix as written.
+   `tests/test_ledger_sessions.py`) are removed. The plugin's shell wrapper was the only place
+   that printed "symphron could not run" when the command was missing; the delivery requirement's
+   "command cannot run" scenario now says the client's own failed-hook report is the only signal
+   and symphron writes nothing.
 9. **Ignored flags (finding 19).** `record extend` refuses `--body`; `proposals review` refuses
-   `--stats` and `--accepted`. Both exit 2 with the usage on standard error. The parsers stay as
-   they are; the two missing refusals are the defect.
+   `--stats` and `--accepted`; `install` refuses `--output-style` outside `--check` and
+   `--reply-form` with `--uninstall`. All exit 2 with the usage on standard error. The parsers
+   stay as they are; the missing refusals are the defect.
 10. **Dead code (finding 20).** `install/__init__.py` keeps the five names its consumers import
     (`installer.apply`, `uninstall`, `check`, `plan`, `InstallFault`; tests import `apply`,
     `check`, `plan`, `uninstall`, `InstallFault`); the rest leave `__all__` and the module.
@@ -81,15 +94,24 @@ per-session ledger rereads).
 - Killing the sidecar's process group sends `SIGKILL`. A sidecar that needs cleanup on timeout
   gets none; the alternative is a process that outlives the hook's time budget.
 - `start_new_session=True` works on POSIX hosts; the repository targets macOS and Linux.
+- With the plugin gone, a missing `symphron` command relies on the client showing its own hook
+  failure; the installed entry does not print a fallback line. A sidecar that calls `setsid` can
+  leave the killed process group.
+- The projection time bounds (1.0 s for three thousand and nine thousand items) are wall-clock
+  checks; on the measured host the new code takes about 0.1 s and 0.2 s, and the old code takes
+  over a second.
 
 ## Verification
 
 `PYTHONPATH=src python3.14 -m unittest discover -s tests` passes with new tests in
 `tests/test_judge_proposals.py` (the sidecar's child dies at the deadline), `tests/test_hook.py`,
 `tests/test_hook_hermes.py`, `tests/test_hook_codex.py` (no delivery logged when the projection
-fails), `tests/test_record_declare.py` (a refused init leaves the configuration and note
-untouched), `tests/test_cli_refusals.py` (`record extend --body` and `proposals review --stats`
-exit 2), `tests/test_record_secrets.py` (stores refuse times without a zone and missing fields),
+fails), `tests/test_record_declare.py` (a refused init leaves the configuration and note untouched, an
+in-force session is refused for an ended record, an unreadable configuration is reported),
+`tests/test_cli_refusals.py` (`record extend --body`, `proposals review --stats` and the
+operation-inapplicable `install` flags exit 2), `tests/test_record_secrets.py` (stores refuse times without a zone and missing fields),
 `tests/test_install_safety.py` (a null event is a fault, any exception rolls back, an uninstall
-item error is reported), and `tests/test_view.py` (a three-thousand-item projection within the
+item error is reported), `tests/test_record.py` (a wrong hash raises `StateFault`, a corrupt
+zero-line head is a fault), `tests/test_hook_hermes.py` and `tests/test_hook_codex.py` (no
+question log), and `tests/test_view.py` (three- and nine-thousand-item projections within the
 bound). `openspec validate --all --strict` passes.

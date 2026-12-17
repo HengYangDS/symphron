@@ -63,13 +63,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   that entry and is not a failure.
 - The JSON depth check in `reading.loads` matches whole strings, so escaped quotes, brackets after
   an unterminated string and a trailing backslash no longer miscount.
-- A judge sidecar that passes its time limit now takes every process it started with it: the
-  sidecar runs in its own session and the group is killed at the deadline.
+- A judge sidecar that passes its time limit now takes its process group with it: the sidecar
+  runs in its own session and the whole group is killed at the deadline.
 - A failed projection no longer writes a line to `deliveries.jsonl`; the log records only
   deliveries, and its entries no longer carry an `ok` key.
 - `record init` checks the complete configuration it would write before writing anything: a name
   whose ledgers folder another record already names is refused with both records named, leaving
-  `config.toml` and the existing adoption note unchanged.
+  `config.toml` and the existing adoption note unchanged; a session or conversation a record in
+  force serves is refused even when the new record has already ended.
 - The words and question stores refuse an entry the state computation refuses (a time without a
   zone, a missing field, a wrong hash) with `StateFault` before writing any line.
 - `install`, `install --check` and `install --apply` report a hook event that is not a list as a
@@ -77,9 +78,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   run on any exception; an uninstall reports a malformed manifest or a failing item and goes on
   with the others.
 - Fitting the projection to its budget is linear in the number of items: each item's line weight
-  stays in a running total, so a body of three thousand items projects in about a tenth of a
-  second instead of over a second.
-- `record extend` refuses `--body`, and `proposals review` refuses `--stats` and `--accepted`,
+  stays in a running total and cut items are tracked by id, so a body of three thousand items
+  projects in about a tenth of a second instead of over a second.
+- `record extend` refuses `--body`, `proposals review` refuses `--stats` and `--accepted`, and
+  `install` refuses `--output-style` outside `--check` and `--reply-form` with `--uninstall`,
   with the usage and exit status 2 instead of ignoring the flag.
 
 ### Changed

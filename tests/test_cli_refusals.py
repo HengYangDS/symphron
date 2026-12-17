@@ -69,6 +69,17 @@ class RefusedFlags(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("usage:", out)
 
+    def test_install_refuses_flags_its_operation_does_not_take(self):
+        for arguments in (
+            ("install", "--output-style", "style.md"),
+            ("install", "--apply", "--output-style", "style.md"),
+            ("install", "--uninstall", "--reply-form", "form.md"),
+        ):
+            with self.subTest(arguments=arguments):
+                code, out = self.run_cli(*arguments)
+                self.assertEqual(code, 2)
+                self.assertIn("usage:", out)
+
 
 if __name__ == "__main__":
     unittest.main()

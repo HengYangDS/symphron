@@ -139,6 +139,7 @@ class CodexHook(unittest.TestCase):
             (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
         )
         self.assertEqual(status["state"], "done")
+        self.assertFalse((self.ledgers / "questions.jsonl").exists())
 
     def test_a_payload_without_an_event_prints_nothing(self):
         self.assertIsNone(handle_codex({"session_id": SESSION}, self.home))

@@ -410,14 +410,16 @@ def project(
             total -= weights[(item.id, True)] - weights[(item.id, False)]
             if size(len(kept), total, shortened, 0) <= budget:
                 break
-    cut = 0
+    cut, remaining, cut_ids = 0, len(kept), set()
     for item in reversed(by_keep):
-        if size(len(kept), total, shortened, cut) <= budget:
+        if size(remaining, total, shortened, cut) <= budget:
             break
         if item.level not in rules["never_cut"]:
-            kept.remove(item)
+            cut_ids.add(item.id)
+            remaining -= 1
             total -= weights[(item.id, item.id not in no_reading)]
             cut += 1
+    kept = [item for item in kept if item.id not in cut_ids]
     shortened = len([i for i in kept if i.id in no_reading])
     output = render(kept, no_reading, shortened, cut, False)
     exceeded = len(output) > budget
