@@ -187,7 +187,7 @@ class BodyDefects(Case):
     def test_a_plan_naming_an_identifier_that_only_starts_alike_is_listed(self):
         (self.root / "notes").mkdir()
         (self.root / "notes" / "plan.md").write_text(
-            "T-1A and T-1_old ship it.\n", encoding="utf-8"
+            "T-1A, T-1_old and X-T-1 ship it.\n", encoding="utf-8"
         )
         self.body.write_text(
             "### T-1 · task · active\n\n- Words: 「Ship it.」\n- Carrier: notes/plan.md\n"

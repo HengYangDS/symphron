@@ -117,10 +117,14 @@ def _deliveries(record: dict) -> dict:
         if isinstance(agent, str) and agent:
             agents.add(agent)
         if isinstance(entry.get("at"), str):
-            at = local_time(entry["at"])
+            at = entry["at"]
             size = entry.get("chars")
             chars = size if isinstance(size, int) else None
-    return {"at": at, "chars": chars, "agents": ", ".join(sorted(agents))}
+    return {
+        "at": local_time(at) if at is not None else None,
+        "chars": chars,
+        "agents": ", ".join(sorted(agents)),
+    }
 
 
 def _update_state(record: dict) -> str:
@@ -281,11 +285,9 @@ def declare(
     for record in records(home, today, before):
         if record["until"] < today:
             continue
-        for kind, ids, field in (
-            ("session", sessions, "sessions"),
-            ("conversation", conversations, "conversations"),
-        ):
-            shared = sorted(set(ids) & set(record[field]))
+        listed = set(record["sessions"]) | set(record["conversations"])
+        for kind, ids in (("session", sessions), ("conversation", conversations)):
+            shared = sorted(set(ids) & listed)
             if shared:
                 raise RecordFault(
                     f"record {record['name']!r} already serves {', '.join(shared)}, and one "
