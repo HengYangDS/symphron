@@ -169,7 +169,12 @@ The extraction SHALL return a user-role message whose stated content kinds are e
 
 ### Requirement: A reply given through Codex's question control is a control reply
 
-The extraction SHALL return a message of the user's text whose whole text is the client's question-control wrapper as one control reply per question answered, each with the tool that asked, the question and the answer, and SHALL stop on a wrapper in any other form. The trigger of the turn SHALL be kept as a clue; it does not by itself make a message a reply, because a person can type in the turn a reply started.
+The extraction SHALL return a message of the user's text that starts with the client's
+question-control wrapper's opening tag and whose whole text is the wrapper as one control reply
+per question answered, each with its asking tool, question and answer. A text that starts with
+the opening tag and is no complete wrapper SHALL stop the run; a text holding the tag inside other
+text SHALL be returned as the person's text. The turn's trigger is a clue only, not what makes a
+message a reply.
 
 #### Scenario: Two questions answered in one message
 
@@ -193,8 +198,15 @@ The extraction SHALL return a message of the user's text whose whole text is the
 
 #### Scenario: The wrapper in another form
 
-- **WHEN** a message holds the wrapper without its closing tag, around no JSON array, or with an item that is not a call, a question and an answer
+- **WHEN** a message's text starts with the wrapper's opening tag and lacks its closing tag, holds
+  no JSON array after the tag, or holds an item that is not a call, a question and an answer
 - **THEN** extraction stops with an error
+
+#### Scenario: A message that mentions the wrapper tag
+
+- **WHEN** a message's text holds the wrapper's opening tag or a complete wrapper inside other
+  text, not at its start
+- **THEN** it is returned as the person's text, not as a reply
 
 ### Requirement: An extraction counts what it leaves out, by reason
 
@@ -556,6 +568,13 @@ The extraction SHALL return each message with its text unchanged, a SHA-256 hash
 - **WHEN** a person's message is stored after a reminder block the client added
 - **THEN** the returned text is exactly what the person sent, without the reminder block
 
+#### Scenario: Many reminder blocks before typed words
+
+- **WHEN** a person's message holds many reminder blocks the client added, as blocks of their own
+  or at the front of one text block, followed by the person's typed words
+- **THEN** the extraction finishes in time that does not grow with the number of blocks; blocks
+  holding only reminders are dropped, and a text block holding more than reminders keeps its text
+
 ### Requirement: A control reply is recorded with its question
 
 The extraction SHALL return a reply given through a question control together with the question it answers. Buttons whose call was refused before it ran were never shown, so they answer nothing.
@@ -651,7 +670,11 @@ person's words. An origin kind the criteria do not name SHALL still stop the run
 
 ### Requirement: A session record is read from where the previous read stopped
 
-A read of a session record SHALL accept the place a previous read stopped and return only what is new from there, together with the place this read stopped. For a log the place SHALL hold the byte after the last whole line read, that line's length and hash, and the state the agent's extraction carries across reads; for a store it SHALL hold the last row read of the session.
+A read of a session record SHALL accept the place a previous read stopped and return only what is
+new from there, together with the place this read stopped. For a log the place SHALL hold the byte
+after the last whole line read, that line's length and hash, and the state the agent's extraction
+carries across reads; a Codex completed item the place carries SHALL hold its identifier and time
+only; for a store it SHALL hold the last row read of the session.
 
 #### Scenario: A log that grew
 
@@ -681,4 +704,6 @@ A read of a session record SHALL accept the place a previous read stopped and re
 #### Scenario: A Codex message completed after it was returned
 
 - **WHEN** a completed item arrives for a message an earlier read already returned
-- **THEN** no message is returned for it, the item waits in the place, and the read goes on, because a read that stopped would fail every later read of the same bytes
+- **THEN** no message is returned for it, the item waits in the place as its identifier and time
+  without its text, and the read goes on, because a read that stopped would fail every later read
+  of the same bytes
