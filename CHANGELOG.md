@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
 ### Fixed
 
 - Secrets no longer leave in clear: the judge reads the stored words entry (its redacted text,
