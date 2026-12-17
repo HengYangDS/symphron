@@ -252,7 +252,7 @@ def declare(
     chosen = name or path.stem
     if not NAME.fullmatch(chosen):
         raise RecordFault(f"`--name` must be letters, digits, '.', '_' or '-' (found {chosen!r})")
-    if any(record["name"] == chosen for record in declared):
+    if any(record["name"].casefold() == chosen.casefold() for record in declared):
         raise RecordFault(f"a record named {chosen!r} is already declared")
     if until is None:
         raise RecordFault("`record init` needs `--until`, the date the record stops being in force")

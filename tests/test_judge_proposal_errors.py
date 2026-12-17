@@ -97,25 +97,15 @@ class ProposalErrors(judge_tests.JudgeCase):
         record = {"name": "invented", "ledgers": self.ledgers}
         deadline = time.monotonic() + 10
         first = judge_module.propose(
-            self.home,
-            record,
-            SESSION,
-            [message],
-            self.transcript,
-            deadline,
-            "2031-01-02T00:00:00Z",
+            self.home, record, SESSION, self.transcript, deadline, "2031-01-02T00:00:00Z"
         )
         second = judge_module.propose(
-            self.home,
-            record,
-            SESSION,
-            [message],
-            self.transcript,
-            deadline,
-            "2031-01-02T00:00:01Z",
+            self.home, record, SESSION, self.transcript, deadline, "2031-01-02T00:00:01Z"
         )
         self.assertEqual((first, second), (None, None))
         self.assertEqual(len(self.proposals()), 1)
+        calls = (self.bin / "calls").read_text(encoding="utf-8").count("call")
+        self.assertEqual(calls, 1)
 
     def test_a_failed_proposal_is_stated_when_the_update_failed_too(self):
         status = self.ledgers / "status" / f"{SESSION}.json"

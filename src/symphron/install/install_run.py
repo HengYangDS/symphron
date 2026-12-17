@@ -98,7 +98,7 @@ class Run:
                     errors.append(str(path))
             except OSError as error:
                 errors.append(f"{item['file']} ({error})")
-        if self.root.exists():
-            shutil.rmtree(self.root)
         if errors:
             raise InstallFault(f"the run could not be restored at: {', '.join(errors)}")
+        if self.root.exists():
+            shutil.rmtree(self.root)

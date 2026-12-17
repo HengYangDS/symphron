@@ -6,6 +6,7 @@ file."""
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import os
 import re
 import tomllib
@@ -26,9 +27,23 @@ def path_of(home: Path) -> Path:
 
 
 def real(value: str) -> Path:
-    """An absolute path with its symbolic links resolved, so that two spellings of one place
-    compare and contain alike."""
-    return Path(os.path.realpath(Path(value).expanduser()))
+    """An absolute path with its symbolic links resolved and its letter case as the disk spells
+    it, so that two spellings of one place compare and contain alike."""
+    resolved = Path(os.path.realpath(Path(value).expanduser()))
+    try:
+        handle = os.open(resolved, os.O_RDONLY)
+    except OSError:
+        return resolved
+    try:
+        if hasattr(fcntl, "F_GETPATH"):
+            spelled = fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")
+            if spelled:
+                return Path(os.fsdecode(spelled))
+    except OSError:
+        pass
+    finally:
+        os.close(handle)
+    return resolved
 
 
 def _absolute(value, name: str, field: str) -> Path:
@@ -95,7 +110,7 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                 f"{path}: a record needs `name`, a plain name of letters, digits, '.', '_' or '-' "
                 f"(found {name!r})"
             )
-        if any(record["name"] == name for record in found):
+        if any(record["name"].casefold() == name.casefold() for record in found):
             raise ConfigFault(f"{path}: two records are named {name!r}")
         sessions = table.get("sessions")
         if sessions is not None and not (
@@ -146,7 +161,10 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
             if "ledgers" in table
             else home.absolute() / "records" / name,
         }
-        shared = ledgers_of.setdefault(os.path.realpath(record["ledgers"]), name)
+        # the default ledgers path can itself pass through a symlink, so both spellings
+        # are compared as the disk resolves them
+        held = str(real(record["ledgers"])).casefold()
+        shared = ledgers_of.setdefault(held, name)
         if shared != name:
             raise ConfigFault(
                 f"records {shared!r} and {name!r} share the ledgers {record['ledgers']}"

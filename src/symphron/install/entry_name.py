@@ -1,10 +1,12 @@
 """Naming a hook entry by the program it runs. An entry's command can be a whole shell line, a
 thousand characters long and not the check's to print, so it is named by the first program in it
-and nothing else. An entry the check cannot name by a program is named by its own first word."""
+and nothing else. An entry the check cannot name by a program is named by the variable its first
+token sets, when it sets one, and otherwise `a command`."""
 
 from __future__ import annotations
 
 import re
+import shlex
 
 # The words a shell line carries that are not the program it runs.
 KEYWORDS = frozenset(
@@ -51,9 +53,13 @@ PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
 
 
 def program(command: str) -> str:
-    """The name of the first program a hook entry runs, as its last path segment."""
-    tokens = command.split()
-    for token in tokens:
+    """The name of the first program a hook entry runs, as its last path segment, without the rest
+    of any token."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = None
+    for token in tokens or ():
         if token in KEYWORDS or token.startswith("-"):
             continue
         head = token.strip("'\"")
@@ -63,4 +69,11 @@ def program(command: str) -> str:
         name = head.replace("\\", "/").rsplit("/", 1)[-1]
         if PROGRAM.fullmatch(name):
             return name[:80]
-    return (tokens[0] if tokens else "")[:80]
+    # a line whose quoting cannot be parsed names no program: its words may belong to a quoted
+    # value, so only the variable its very first word sets can be named
+    first = tokens[:1] if tokens else command.split()[:1]
+    if first:
+        before, equals, _ = first[0].strip("'\"").partition("=")
+        if equals and before.isidentifier():
+            return before[:80]
+    return "a command"

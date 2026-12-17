@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -20,7 +20,6 @@ from ..record import (
     append,
     entries,
     redact_texts,
-    word_matches,
 )
 from ..record.config import judge as judge_settings
 
@@ -51,7 +50,7 @@ def _held(ledgers: Path, name: str, stored: tuple[dict, ...] | None):
     if stored is not None:
         return stored
     path = ledgers / name
-    return entries(path) if path.exists() else ()
+    return tuple(entries(path)) if path.exists() else ()
 
 
 def message_from_word(word: dict) -> Message | None:
@@ -67,16 +66,6 @@ def message_from_word(word: dict) -> Message | None:
         asked_in=word.get("asked_in"),
         index=word.get("index"),
     )
-
-
-def stored_word(ledgers: Path, message: Message, read: Ledgers = Ledgers()) -> Message | None:
-    """The message the words ledger kept for `message`: the same message, or its redacted form,
-    built from the stored entry so the judge never sees text the store redacted."""
-    fields = {name: value for name, value in asdict(message).items() if value is not None}
-    for entry in _held(ledgers, "words.jsonl", read.words):
-        if word_matches(entry, fields):
-            return message_from_word(entry)
-    return None
 
 
 def proposal_key(entry: dict) -> tuple:
@@ -179,7 +168,7 @@ def _payload(
     rules = conventions()
     previous = (
         claude_code_previous_message(
-            transcript, message.message_id, rules["judge"]["context_limit"]
+            transcript, message.message_id, rules["judge"]["context_limit"], deadline
         )
         if transcript is not None
         else None
@@ -229,7 +218,7 @@ def _answer_from(raw) -> dict:
     if not isinstance(raw, dict):
         return abstain("output is not a JSON object")
     kind = raw.get("kind")
-    if kind not in _KINDS:
+    if not isinstance(kind, str) or kind not in _KINDS:
         return abstain(f"unknown kind {kind!r}")
     reply = {
         key: raw.get(key)
@@ -347,32 +336,68 @@ def answer_entry(kind: str, record: dict, message: Message, now: str, answer: di
     }
 
 
+def _already_proposed(ledgers: Path, key: tuple) -> bool:
+    path = ledgers / "proposals.jsonl"
+    if not path.exists():
+        return False
+    return any(
+        entry.get("kind") == "proposal"
+        and all(name in entry for name in ("agent", "session", "message_id", "time"))
+        and proposal_key(entry) == key
+        for entry in entries(path)
+    )
+
+
 def propose(
     home: Path,
     record: dict,
     session: str,
-    messages: list[Message],
     transcript: Path,
     deadline: float,
     now: str,
     read: Ledgers = Ledgers(),
 ) -> str | None:
-    """Judge the latest own or control message stored in this update and append one entry to the
-    record's proposals ledger. Without a configured judge nothing is written; every failure is an
-    abstention entry with its reason. A message that already has its entry keeps it and is not a
-    failure. `read` holds the ledgers the update stored to. Returns None when nothing failed, else
-    the error that stopped the entry."""
-    if not messages:
+    """Judge the session's latest own or control message in the words ledger and append one entry
+    to the record's proposals ledger. Without a configured judge nothing is written; every failure
+    is an abstention entry with its reason. A message that already has its proposal entry keeps it
+    and the sidecar is not run again. `read` holds the ledgers the update stored to. Returns None
+    when nothing failed, else the error that stopped the entry."""
+    # the ledger holds the redacted words; for a form answer store_words wrote one entry per
+    # sub-question, so the last one of the session's own or control entries is its latest message
+    ledger = record["ledgers"]
+    latest = next(
+        (
+            word
+            for word in reversed(_held(ledger, "words.jsonl", read.words))
+            if isinstance(word, dict)
+            and word.get("agent") == "claude-code"
+            and word.get("session") == session
+            and word.get("source") in ("own", "control")
+        ),
+        None,
+    )
+    if latest is None:
         return None
-    # For a form answer, store_words produces one Message per sub-question (all with the same
-    # message_id and timestamp). Take the last group by (message_id, timestamp, source) so the
-    # entry sent to the sidecar is the latest message, and within that group take the last item
-    # (consistent with the sub-question ordering in the form reply).
-    last_key = (messages[-1].message_id, messages[-1].timestamp, messages[-1].source)
-    group = [m for m in messages if (m.message_id, m.timestamp, m.source) == last_key]
-    message = stored_word(record["ledgers"], group[-1], read)
+    message = message_from_word(latest)
     if message is None:
-        return None  # no stored message to judge
+        missing = [
+            name
+            for name in (
+                "source",
+                "text",
+                "sha256",
+                "agent",
+                "session",
+                "message_id",
+                "timestamp",
+                "evidence",
+            )
+            if not isinstance(latest.get(name), str)
+        ]
+        raise ValueError(f"the latest stored word of session {session} lacks {', '.join(missing)}")
+    key = proposal_key(answer_entry("proposal", record, message, now, {}))
+    if _already_proposed(ledger, key):
+        return None
     answer = judge_message(
         home,
         record,
@@ -386,7 +411,7 @@ def propose(
         return None
     try:
         append(
-            record["ledgers"] / "proposals.jsonl",
+            ledger / "proposals.jsonl",
             [answer_entry("proposal", record, message, now, answer)],
             key=proposal_key,
         )
