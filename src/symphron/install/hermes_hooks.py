@@ -62,16 +62,30 @@ def _check_block(block: list[str], path: Path) -> None:
             raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
 
 
+def _ignorable(line: str) -> bool:
+    """A blank line or a comment, which a new entry is placed before."""
+    return not line.strip() or line.lstrip().startswith("#")
+
+
 def _hooks_block(lines: list[str], path: Path) -> tuple[int, int]:
-    """The half-open range of the lines under the `hooks:` key, or (-1, -1) when it is absent."""
+    """The half-open range of the lines under the `hooks:` key, or (-1, -1) when it is absent.
+    Comments and blank lines at any indent are scanned past, but only an indented line of content
+    extends the block, so a comment that belongs to the next top-level key stays outside it."""
     key = _hooks_key(lines, path)
     if key < 0:
         return (-1, -1)
-    end = key + 1
-    while end < len(lines) and (not lines[end].strip() or lines[end][0] in " \t"):
-        end += 1
-    _check_block(lines[key + 1 : end], path)
-    return (key + 1, end)
+    last, scan = key + 1, key + 1
+    while scan < len(lines):
+        line = lines[scan]
+        if _ignorable(line):
+            scan += 1
+            continue
+        if line[0] not in " \t":
+            break
+        last = scan + 1
+        scan += 1
+    _check_block(lines[key + 1 : last], path)
+    return (key + 1, last)
 
 
 def _hook_spots(
@@ -87,7 +101,7 @@ def _hook_spots(
         if not rest or rest[0] in " \t#-":
             continue
         name, colon, tail = rest.partition(":")
-        name = name.strip()
+        name = name.strip().strip("'\"")
         if not colon or name not in events:
             continue
         if name in spots:
@@ -97,33 +111,83 @@ def _hook_spots(
 
 
 def _event_area(lines: list[str], begin: int, end: int, key: int) -> tuple[int, int]:
-    """The half-open range of the item lines under one event key."""
+    """The half-open range of the lines under one event key, up to the next line of content at the
+    event key's indent or above. Comments and blank lines at any indent are scanned past."""
     stop = key + 1
-    while stop < end and (not lines[stop].strip() or lines[stop].startswith(ITEM_INDENT)):
+    while stop < end:
+        line = lines[stop]
+        if _ignorable(line):
+            stop += 1
+            continue
+        if len(line) - len(line.lstrip(" ")) <= len(EVENT_INDENT):
+            break
         stop += 1
     return (key + 1, stop)
 
 
-def _owns(line: str, command: str) -> bool:
-    """Whether one YAML list line is Symphron's own delivery entry."""
-    body = line.strip()
-    if not body.startswith("- "):
-        return False
-    field = body[2:].strip()
-    if not field.startswith("command:"):
-        return False
-    value = field[len("command:") :].strip()
+def _items(
+    lines: list[str], first: int, stop: int, path: Path, event: str
+) -> list[tuple[int, int]]:
+    """The half-open line spans of one event's list items, refusing any content line that is
+    neither an item at the list's indent nor a continuation indented deeper."""
+    spans: list[tuple[int, int]] = []
+    for index in range(first, stop):
+        line = lines[index]
+        body = line.lstrip(" ")
+        if not body.strip() or body.startswith("#"):
+            continue
+        indent = len(line) - len(body)
+        if indent > len(ITEM_INDENT):
+            if not spans:
+                raise InstallFault(f"{path}'s `{event}` is not a block list")
+            spans[-1] = (spans[-1][0], index + 1)
+            continue
+        if indent == len(ITEM_INDENT) and (body.startswith("- ") or body.rstrip() == "-"):
+            spans.append((index, index + 1))
+            continue
+        raise InstallFault(f"{path}'s `{event}` is not a block list")
+    return spans
+
+
+def _item_fields(lines: list[str], first: int, last: int) -> list[str]:
+    """The top-level fields of one list item: the text after the dash, and the lines indented two
+    spaces past the dash."""
+    inline = lines[first][len(ITEM_INDENT) + 1 :].strip()
+    fields = [inline] if inline and not inline.startswith("#") else []
+    for line in lines[first + 1 : last]:
+        if not line.startswith(ITEM_INDENT + "  "):
+            continue
+        field = line[len(ITEM_INDENT) + 2 :]
+        if not field or field[0] in " \t#":
+            continue
+        fields.append(field)
+    return fields
+
+
+def _scalar(text: str) -> str | None:
+    """One YAML field's scalar value: quoted, bare up to a comment, or absent."""
+    value = text.strip()
+    if not value or value.startswith("#"):
+        return None
     if value[:1] in ("'", '"'):
         close = value.find(value[0], 1)
-        if close < 0:
-            return False
-        value = value[1:close]
-    else:
-        value = value.split(" #", 1)[0].strip()
-    return value == command
+        return value[1:close] if close > 0 else None
+    return value.split(" #", 1)[0].strip()
 
 
-def states(text: str, path: Path, events: dict, command: str) -> dict[str, str]:
+def _field(fields: list[str], name: str) -> str | None:
+    for field in fields:
+        key, colon, tail = field.partition(":")
+        if colon and key.strip().strip("'\"") == name:
+            return _scalar(tail)
+    return None
+
+
+def _span_command(lines: list[str], span: tuple[int, int]) -> str | None:
+    return _field(_item_fields(lines, *span), "command")
+
+
+def states(text: str, path: Path, events: dict, command: str, timeout: int) -> dict[str, str]:
     lines = _lines_of(text, path)
     report = {event: "missing" for event in events}
     begin, end = _hooks_block(lines, path)
@@ -133,33 +197,31 @@ def states(text: str, path: Path, events: dict, command: str) -> dict[str, str]:
         if tail and not tail.startswith("#"):
             raise InstallFault(f"{path}'s `{event}` is not a block list")
         first, stop = _event_area(lines, begin, end, key)
-        seen_item = False
-        for line in lines[first:stop]:
-            body = line.strip()
-            if not body or body.startswith("#"):
+        found = "missing"
+        for span in _items(lines, first, stop, path, event):
+            fields = _item_fields(lines, *span)
+            if _field(fields, "command") != command:
                 continue
-            if not line.startswith(ITEM_INDENT):
-                raise InstallFault(f"{path}'s `{event}` is not a block list")
-            item = line.startswith(ITEM_INDENT + "- ")
-            if not item and (not seen_item or len(line) - len(body) == len(ITEM_INDENT)):
-                raise InstallFault(f"{path}'s `{event}` is not a block list")
-            seen_item = seen_item or item
-            if item and _owns(line, command):
-                report[event] = "present"
+            if _field(fields, "timeout") == str(timeout):
+                found = "present"
                 break
+            found = "stale"
+        report[event] = found
     return report
 
 
-def _value(line: str) -> str | None:
-    """The command of one YAML list line, quoted or bare."""
-    field = line.strip()[2:].strip()
-    if not field.startswith("command:"):
-        return None
-    value = field[len("command:") :].strip()
-    if value[:1] in ("'", '"'):
-        close = value.find(value[0], 1)
-        return value[1:close] if close > 0 else None
-    return value.split(" #", 1)[0].strip()
+def _item_spans(lines: list[str], first: int, stop: int) -> list[tuple[int, int]]:
+    """Every list item at the list's indent in one event area, with its continuation lines."""
+    spans: list[tuple[int, int]] = []
+    for index in range(first, stop):
+        line = lines[index]
+        if line.startswith(ITEM_INDENT) and not line.startswith(ITEM_INDENT + " "):
+            body = line[len(ITEM_INDENT) :]
+            if body.startswith("- ") or body.rstrip() == "-":
+                spans.append((index, index + 1))
+        elif spans and line.startswith(ITEM_INDENT + " "):
+            spans[-1] = (spans[-1][0], index + 1)
+    return spans
 
 
 def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
@@ -179,17 +241,16 @@ def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
         if not rest or rest[0] in " \t#-":
             continue
         name, colon, _ = rest.partition(":")
-        if colon and name.strip():
-            spots.append((name.strip(), index))
+        name = name.strip().strip("'\"")
+        if colon and name:
+            spots.append((name, index))
     for event, key in spots:
         first, stop = _event_area(lines, begin, end, key)
-        names = {
-            entry_name.program(value)
-            for line in lines[first:stop]
-            if line.strip().startswith("- ")
-            and not _owns(line, command)
-            and (value := _value(line))
-        }
+        names = set()
+        for span in _item_spans(lines, first, stop):
+            value = _span_command(lines, span)
+            if value and value != command:
+                names.add(entry_name.program(value))
         if names:
             found[event] = ", ".join(sorted(names))
     return found
@@ -198,10 +259,10 @@ def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
 def with_entries(
     text: str, path: Path, events: dict, command: str, timeout: int
 ) -> tuple[str, list[str], list[str], bool]:
-    """The text with each missing event's entry added; returns the events added, the event keys the
-    edit created, and whether it created the `hooks:` block itself."""
-    found = states(text, path, events, command)
-    added = [event for event in events if found[event] == "missing"]
+    """The text with each missing or stale event's entry added or refreshed; returns the events
+    changed, the event keys the edit created, and whether it created the `hooks:` block itself."""
+    found = states(text, path, events, command, timeout)
+    added = [event for event in events if found[event] != "present"]
     if not added:
         return (text, [], [], False)
     lines = _lines_of(text, path)
@@ -220,13 +281,24 @@ def with_entries(
         spots = _hook_spots(lines, begin, end, path, events)
         if event in spots:
             first, stop = _event_area(lines, begin, end, spots[event][0])
+            own = [
+                span
+                for span in _items(lines, first, stop, path, event)
+                if _span_command(lines, span) == command
+            ]
+            if own:
+                at = own[0][0]
+                for start, last in reversed(own):
+                    del lines[start:last]
+                lines[at:at] = entry
+                continue
             at = stop
-            while at > first and lines[at - 1].strip() == "":
+            while at > first and _ignorable(lines[at - 1]):
                 at -= 1
             lines[at:at] = entry
         else:
             at = end
-            while at > begin and lines[at - 1].strip() == "":
+            while at > begin and _ignorable(lines[at - 1]):
                 at -= 1
             lines[at:at] = [f"{EVENT_INDENT}{event}:", *entry]
             created.append(event)
@@ -256,18 +328,16 @@ def without_entries(
             continue
         key = spots[event][0]
         first, stop = _event_area(lines, begin, end, key)
-        kept = []
-        index = first
-        while index < stop:
-            if _owns(lines[index], command):
-                index += 1
-                if index < stop and lines[index].startswith(ITEM_INDENT + "  timeout:"):
-                    index += 1
-                continue
-            kept.append(lines[index])
-            index += 1
-        lines[first:stop] = kept
-        if event in created and not any(line.strip() for line in kept):
+        own = [
+            span
+            for span in _items(lines, first, stop, path, event)
+            if _span_command(lines, span) == command
+        ]
+        removed = 0
+        for start, last in reversed(own):
+            removed += last - start
+            del lines[start:last]
+        if event in created and not any(line.strip() for line in lines[first : stop - removed]):
             lines.pop(key)
     if block:
         begin, end = _hooks_block(lines, path)

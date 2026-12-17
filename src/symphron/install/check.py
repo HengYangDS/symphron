@@ -18,6 +18,7 @@ from .install import (
     BLOCKS,
     END,
     ENTRIES,
+    TIMEOUT,
     _agent_entry,
     _block_state,
     _command,
@@ -50,24 +51,41 @@ def _digest(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _source_fix(source_file: Path | None) -> str:
+    """The fix for a reply-form source this run cannot compare with: not named, missing, or
+    unreadable."""
+    if source_file is None:
+        return (
+            "name the file with `--reply-form` and, for an output style, "
+            "`--output-style PATH`; nothing else compares it"
+        )
+    if not source_file.exists():
+        return f"the file {source_file} does not exist; name an existing file with `--reply-form`"
+    return f"the file {source_file} cannot be read as UTF-8 text; compare the block with it by hand"
+
+
 def _compared(
-    block: str | None, source: str | None, file: Path, source_file: Path | None = None
+    block: str | None,
+    source: str | None,
+    file: Path,
+    source_file: Path | None = None,
+    state: str = "absent",
 ) -> dict:
     """One carrier's block against the source it was copied from: matching, different with both
-    hashes, absent, or not verified with the file to compare by hand. A source that was named but
-    cannot be read is named in the fix, so the person is not left to guess which file failed."""
+    hashes, absent, or not verified with the file to compare by hand. A block the check cannot
+    read or that does not pair is not verified, and names the file."""
     if source is None:
-        if source_file is not None and source_file.exists():
-            fix = (
-                f"the file {source_file} cannot be read as UTF-8 text; compare the block with it "
-                "by hand"
-            )
+        return {
+            "state": "not verified",
+            "file": str(source_file or file),
+            "fix": _source_fix(source_file),
+        }
+    if state in ("broken", "unreadable"):
+        if state == "broken":
+            fix = f"the reply-form markers in {file} do not pair; compare the block by hand"
         else:
-            fix = (
-                "name the file with `--reply-form` and, for an output style, "
-                "`--output-style PATH`; nothing else compares it"
-            )
-        return {"state": "not verified", "file": str(source_file or file), "fix": fix}
+            fix = f"the file {file} cannot be read as UTF-8 text; compare the block by hand"
+        return {"state": "not verified", "file": str(file), "fix": fix}
     if block is None:
         return {"state": "absent", "file": str(file), "source": _digest(source.strip())}
     same = block.strip() == source.strip()
@@ -75,7 +93,7 @@ def _compared(
         "state": "matching" if same else "different",
         "file": str(file),
         "source": _digest(source.strip()),
-        "block": _digest(block),
+        "block": _digest(block.strip()),
     }
     return verdict
 
@@ -105,7 +123,7 @@ def check(
             style = "—"
             if spec.get("kind") == "yaml":
                 text = read_text(path)
-                entries = hermes_hooks.states(text, path, spec["events"], _command(agent))
+                entries = hermes_hooks.states(text, path, spec["events"], _command(agent), TIMEOUT)
                 other = hermes_hooks.other_commands(text, path, _command(agent))
             else:
                 document = _read_json(path)
@@ -129,27 +147,20 @@ def check(
         )
     for carrier, relative in BLOCKS.items():
         path = home / relative
-        try:
-            state_text = "absent" if not path.exists() else _block_state(read_text(path))
-            block = _block_text(read_text(path)) if path.exists() else None
-        except InstallFault:
-            state_text, block = "unreadable", None
-        named = next((a for a in agents if a["name"] == carrier), None)
-        verdict = _compared(block, source, path, reply_form)
-        if named is None:
-            agents.append(
-                _agent_entry(
-                    carrier,
-                    present=path.exists(),
-                    entries={},
-                    reply_form=state_text,
-                    reply_form_check=verdict,
-                )
-            )
+        if not path.exists():
+            state_text, block = "absent", None
         else:
-            named["reply_form"] = state_text
-            named["block_file"] = str(path)
-            named["reply_form_check"] = verdict
+            try:
+                carrier_text = read_text(path)
+                state_text = _block_state(carrier_text)
+                block = _block_text(carrier_text)
+            except InstallFault:
+                state_text, block = "unreadable", None
+        verdict = _compared(block, source, path, reply_form, state_text)
+        named = next(a for a in agents if a["name"] == carrier)
+        named["reply_form"] = state_text
+        named["block_file"] = str(path)
+        named["reply_form_check"] = verdict
     claude = next(a for a in agents if a["name"] == "claude-code")
     if output_style is None:
         claude["reply_form_check"] = {
@@ -160,20 +171,26 @@ def check(
                 "`--output-style PATH --reply-form PATH` to compare it"
             ),
         }
+    elif (style := _source(output_style)) is not None:
+        claude["reply_form_check"] = _compared(style, source, output_style, reply_form)
+    elif not output_style.exists():
+        claude["reply_form_check"] = {
+            "state": "not verified",
+            "file": str(output_style),
+            "fix": (
+                f"the file {output_style} does not exist; "
+                "name an existing file with `--output-style`"
+            ),
+        }
     else:
-        style = _source(output_style)
-        claude["reply_form_check"] = (
-            _compared(style, source, output_style, reply_form)
-            if style is not None
-            else {
-                "state": "not verified",
-                "file": str(output_style),
-                "fix": (
-                    f"the file {output_style} cannot be read as UTF-8 text; compare it by hand "
-                    "with the reply form"
-                ),
-            }
-        )
+        claude["reply_form_check"] = {
+            "state": "not verified",
+            "file": str(output_style),
+            "fix": (
+                f"the file {output_style} cannot be read as UTF-8 text; compare it by hand "
+                "with the reply form"
+            ),
+        }
     try:
         records = record_states(state)
     except RecordFault as fault:

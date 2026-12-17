@@ -18,6 +18,12 @@ def atomic_text(path: Path, text: str) -> None:
     atomic_bytes(path, text.encode("utf-8"))
 
 
+def remove_created(path: Path) -> None:
+    """Remove a file a run created, through a symbolic link it was written behind."""
+    target = path.resolve() if path.is_symlink() else path
+    target.unlink(missing_ok=True)
+
+
 def read_text(path: Path) -> str:
     try:
         return path.read_bytes().decode("utf-8")

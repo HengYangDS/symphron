@@ -2,10 +2,12 @@
 
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from install_case import CLAUDE, CODEX_AGENTS, CODEX_HOOKS, HERMES_SOUL, REPLY, InstallCase
 
-from symphron.install import InstallFault, apply, plan
+from symphron.install import InstallFault, apply, plan, uninstall
+from symphron.install import install as install_module
 
 
 class Install(InstallCase):
@@ -202,6 +204,100 @@ class Install(InstallCase):
         apply(self.home, self.state)
         self.assertFalse((self.home / HERMES_SOUL).exists())
         self.assertFalse((self.home / CODEX_AGENTS).exists())
+
+    def test_an_entry_with_another_timeout_is_reported_stale_and_refreshed(self):
+        document = self.read(CLAUDE)
+        document["hooks"]["UserPromptSubmit"] = [
+            {"hooks": [{"type": "command", "command": "symphron hook claude-code", "timeout": 1}]}
+        ]
+        self.write(CLAUDE, document)
+        report = plan(self.home)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["entries"]["UserPromptSubmit"], "stale")
+        apply(self.home, self.state)
+        entries = [
+            entry
+            for group in self.read(CLAUDE)["hooks"]["UserPromptSubmit"]
+            for entry in group.get("hooks", [])
+            if entry.get("command") == "symphron hook claude-code"
+        ]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["timeout"], install_module.TIMEOUT)
+
+    def test_an_entry_without_its_type_is_reported_stale_and_refreshed(self):
+        document = self.read(CLAUDE)
+        document["hooks"]["Stop"] = [
+            {"hooks": [{"command": "symphron hook claude-code", "timeout": install_module.TIMEOUT}]}
+        ]
+        self.write(CLAUDE, document)
+        report = plan(self.home)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["entries"]["Stop"], "stale")
+        apply(self.home, self.state)
+        entries = [
+            entry
+            for group in self.read(CLAUDE)["hooks"]["Stop"]
+            for entry in group.get("hooks", [])
+            if entry.get("command") == "symphron hook claude-code"
+        ]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["type"], "command")
+        self.assertEqual(entries[0]["timeout"], install_module.TIMEOUT)
+
+    def test_the_plan_reports_an_existing_carrier_without_a_block_as_would_write(self):
+        self.write(CODEX_AGENTS, "Existing instructions.\n")
+        report = plan(self.home, reply_form=self.reply())
+        states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
+        self.assertEqual(states["codex"], "would write")
+        self.assertEqual(states["hermes"], "would create")
+
+    def test_the_block_follows_one_blank_line_and_removal_leaves_no_residue(self):
+        self.write(CODEX_AGENTS, "Existing instructions.\n")
+        apply(self.home, self.state, reply_form=self.reply())
+        path = self.home / CODEX_AGENTS
+        self.assertEqual(
+            path.read_text(encoding="utf-8"),
+            "Existing instructions.\n\n<!-- symphron:reply-form:begin -->\n"
+            f"{REPLY.strip()}\n<!-- symphron:reply-form:end -->\n",
+        )
+        path.write_text(path.read_text(encoding="utf-8") + "\nMore text.\n", encoding="utf-8")
+        uninstall(self.state)
+        self.assertEqual(path.read_text(encoding="utf-8"), "Existing instructions.\nMore text.\n")
+
+    def test_a_failed_run_keeps_a_dangling_symbolic_link(self):
+        soul = self.home / HERMES_SOUL
+        soul.parent.mkdir()
+        target = Path(self.folder.name) / "dotfiles" / "SOUL.md"
+        target.parent.mkdir()
+        soul.symlink_to(target)
+        original = install_module.atomic_text
+
+        def failing(path, data):
+            if Path(path) == soul:
+                raise OSError("No space left on device")
+            return original(path, data)
+
+        with (
+            mock.patch.object(install_module, "atomic_text", side_effect=failing),
+            self.assertRaises(InstallFault),
+        ):
+            apply(self.home, self.state, reply_form=self.reply())
+        self.assertTrue(soul.is_symlink())
+        self.assertFalse(target.exists())
+        self.assertEqual(self.runs(), [])
+
+    def test_the_uninstall_of_a_created_file_behind_a_link_removes_its_target(self):
+        soul = self.home / HERMES_SOUL
+        soul.parent.mkdir()
+        target = Path(self.folder.name) / "dotfiles" / "SOUL.md"
+        target.parent.mkdir()
+        soul.symlink_to(target)
+        apply(self.home, self.state, reply_form=self.reply())
+        self.assertTrue(target.exists())
+        uninstall(self.state)
+        self.assertFalse(target.exists())
+        self.assertTrue(soul.is_symlink())
+        self.assertEqual(self.runs(), [])
 
 
 if __name__ == "__main__":

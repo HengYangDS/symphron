@@ -269,3 +269,99 @@ class HermesHooks(unittest.TestCase):
         apply(self.home, self.state)
         report = check(self.home, self.state)
         self.assertEqual(set(self.hermes(report)["entries"].values()), {"present"})
+
+    def test_a_comment_at_column_zero_does_not_end_the_hooks_block(self):
+        original = (
+            "hooks:\n# person note\n  pre_llm_call:\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n"
+        )
+        self.write(original)
+        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
+        apply(self.home, self.state)
+        text = self.text()
+        self.assertEqual(text.count(OURS), 2)
+        self.assertIn("post_llm_call:", text)
+        self.assertTrue(text.startswith(original))
+        uninstall(self.state)
+        self.assertEqual(self.text(), original)
+
+    def test_a_quoted_event_key_is_recognized(self):
+        original = (
+            'hooks:\n  "pre_llm_call":\n'
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n"
+        )
+        self.write(original)
+        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
+        apply(self.home, self.state)
+        self.assertEqual(self.text().count(OURS), 2)
+        self.assertIn('"pre_llm_call":', self.text())
+        uninstall(self.state)
+        self.assertEqual(self.text(), original)
+
+    def test_the_check_names_another_tool_under_a_quoted_event_key(self):
+        self.write("hooks:\n  \"pre_llm_call\":\n    - command: 'other-tool think'\n")
+        hermes = self.hermes(check(self.home, self.state))
+        self.assertEqual(hermes["other_entries"]["pre_llm_call"], "other-tool")
+
+    def test_an_entry_whose_command_is_not_first_is_present(self):
+        self.write(
+            "hooks:\n  pre_llm_call:\n    - timeout: 15\n      command: 'symphron hook hermes'\n"
+        )
+        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
+        apply(self.home, self.state)
+        self.assertEqual(self.text().count(OURS), 2)
+
+    def test_a_hand_edited_entry_whose_command_is_not_first_is_removed_whole(self):
+        self.write("hooks:\n  pre_llm_call:\n    - command: 'other-tool pre'\n      timeout: 3\n")
+        apply(self.home, self.state)
+        written = "    - command: 'symphron hook hermes'\n      timeout: 15\n"
+        edited = "    - timeout: 15\n      command: 'symphron hook hermes'\n      extra: kept-out\n"
+        text = self.text()
+        self.assertIn(written, text)
+        self.write(text.replace(written, edited, 1) + "terminal:\n  timeout: 9\n")
+        report = uninstall(self.state)
+        result = self.text()
+        self.assertNotIn(OURS, result)
+        self.assertNotIn("extra: kept-out", result)
+        self.assertNotIn("timeout: 15", result)
+        self.assertNotIn("post_llm_call:", result)
+        self.assertIn("other-tool pre", result)
+        self.assertTrue(result.endswith("terminal:\n  timeout: 9\n"))
+        self.assertTrue(any(item["status"] == "mismatch" for item in report["files"]))
+
+    def test_the_apply_refuses_a_list_at_another_indent(self):
+        original = "hooks:\n  pre_llm_call:\n   - command: 'other'\n"
+        self.write(original)
+        hermes = self.hermes(apply(self.home, self.state))
+        self.assertIn("refused", hermes["status"])
+        self.assertEqual(self.text(), original)
+
+    def test_the_apply_refuses_a_text_line_at_item_indent_with_trailing_space(self):
+        original = "hooks:\n  pre_llm_call:\n    - command: 'other'\n    text: x   \n"
+        self.write(original)
+        hermes = self.hermes(apply(self.home, self.state))
+        self.assertIn("refused", hermes["status"])
+        self.assertEqual(self.text(), original)
+
+    def test_an_entry_with_another_timeout_is_stale_and_refreshed(self):
+        original = (
+            "hooks:\n  pre_llm_call:\n"
+            "    - command: 'other-tool pre'\n      timeout: 3\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 1\n"
+        )
+        self.write(original)
+        hermes = self.hermes(plan(self.home))
+        self.assertEqual(hermes["entries"], {"pre_llm_call": "stale", "post_llm_call": "missing"})
+        apply(self.home, self.state)
+        text = self.text()
+        self.assertEqual(text.count(OURS), 2)
+        self.assertIn("other-tool pre", text)
+        self.assertNotIn("timeout: 1\n", text)
+        self.assertEqual(text.count("timeout: 15"), 2)
+        uninstall(self.state)
+        self.assertEqual(self.text(), original)
+
+    def test_an_entry_without_a_timeout_is_stale(self):
+        self.write("hooks:\n  pre_llm_call:\n    - command: 'symphron hook hermes'\n")
+        hermes = self.hermes(plan(self.home))
+        self.assertEqual(hermes["entries"]["pre_llm_call"], "stale")

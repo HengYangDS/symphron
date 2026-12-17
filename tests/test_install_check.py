@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from install_case import CLAUDE, REPLY, InstallCase
+from install_case import CLAUDE, CODEX_AGENTS, HERMES_SOUL, REPLY, InstallCase
 
 from symphron.install import apply, check
 
@@ -225,6 +225,69 @@ class Check(InstallCase):
         verdict = claude["reply_form_check"]
         self.assertEqual(verdict["state"], "different")
         self.assertEqual(verdict["file"], str(style))
+
+    def test_the_check_says_a_named_reply_form_does_not_exist(self):
+        apply(self.home, self.state)
+        missing = Path(self.folder.name) / "missing.md"
+        report = check(self.home, self.state, reply_form=missing)
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        verdict = codex["reply_form_check"]
+        self.assertEqual(verdict["state"], "not verified")
+        self.assertIn(f"the file {missing} does not exist", verdict["fix"])
+        self.assertNotIn("name the file with", verdict["fix"])
+
+    def test_an_output_style_that_does_not_exist_says_so(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        missing = Path(self.folder.name) / "no-style.md"
+        report = check(self.home, self.state, reply_form=self.reply(), output_style=missing)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        verdict = claude["reply_form_check"]
+        self.assertEqual(verdict["state"], "not verified")
+        self.assertIn(f"the file {missing} does not exist", verdict["fix"])
+
+    def test_a_broken_block_is_not_verified_and_names_the_file(self):
+        apply(self.home, self.state)
+        broken = self.write(CODEX_AGENTS, "<!-- symphron:reply-form:begin -->\nno end\n")
+        report = check(self.home, self.state, reply_form=self.reply())
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        self.assertEqual(codex["reply_form"], "broken")
+        verdict = codex["reply_form_check"]
+        self.assertEqual(verdict["state"], "not verified")
+        self.assertIn(str(broken), verdict["fix"])
+
+    def test_an_unreadable_carrier_is_not_verified_and_names_the_file(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        (self.home / HERMES_SOUL).write_bytes(b"\xff\xfe")
+        report = check(self.home, self.state, reply_form=self.reply())
+        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
+        self.assertEqual(hermes["reply_form"], "unreadable")
+        verdict = hermes["reply_form_check"]
+        self.assertEqual(verdict["state"], "not verified")
+        self.assertIn(str(self.home / HERMES_SOUL), verdict["fix"])
+
+    def test_a_matching_output_style_has_the_same_source_and_block_digests(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        style = Path(self.folder.name) / "style.md"
+        style.write_text(REPLY, encoding="utf-8")
+        report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        verdict = claude["reply_form_check"]
+        self.assertEqual(verdict["state"], "matching")
+        self.assertEqual(verdict["source"], verdict["block"])
+
+    def test_the_check_reads_each_carrier_once(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        original = Path.read_bytes
+        counts = {}
+
+        def counting(path):
+            counts[path] = counts.get(path, 0) + 1
+            return original(path)
+
+        with mock.patch.object(Path, "read_bytes", counting):
+            check(self.home, self.state, reply_form=self.reply())
+        for relative in (".codex/AGENTS.md", ".hermes/SOUL.md"):
+            self.assertEqual(counts.get(self.home / relative), 1)
 
 
 if __name__ == "__main__":

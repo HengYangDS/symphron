@@ -279,6 +279,34 @@ class Trust(unittest.TestCase):
         self.assertEqual(trust["Stop"], "unread: unknown trust status 'pending'")
         self.assertEqual(trust["UserPromptSubmit"], "trusted")
 
+    def test_an_unread_status_that_contains_a_waiting_word_needs_no_fix(self):
+        report = check(
+            self.home,
+            self.state,
+            codex=self.codex(hooks=self.symphron_hooks(stop="x/modified/y")),
+        )
+        codex = self.agent(report, "codex")
+        self.assertNotIn("trust_fix", codex)
+
+    def test_a_waiting_entry_beside_an_unread_one_still_names_the_fix(self):
+        hooks = [
+            *self.symphron_hooks()[:2],
+            listed_hook(self.source, "stop", "modified"),
+            listed_hook(self.source, "stop", "pending"),
+        ]
+        report = check(self.home, self.state, codex=self.codex(hooks=hooks))
+        codex = self.agent(report, "codex")
+        self.assertIn("`/hooks`", codex["trust_fix"])
+        self.assertEqual(codex["trust"]["Stop"], "modified/unread: unknown trust status 'pending'")
+
+    def test_a_source_path_that_realpath_refuses_is_unread(self):
+        for bad in ("/invented/\u0000/hooks.json", "/invented/\udfff/hooks.json"):
+            with self.subTest(path=bad):
+                hooks = [*self.symphron_hooks(), listed_hook(Path(bad), "stop")]
+                report = check(self.home, self.state, codex=self.codex(hooks=hooks))
+                trust = self.agent(report, "codex")["trust"]
+                self.assertEqual(set(trust.values()), {"unread: unexpected reply"})
+
     def test_a_silent_codex_is_stopped_at_the_deadline(self):
         executable = self.codex("silent")
         started = time.monotonic()
