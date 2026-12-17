@@ -91,7 +91,7 @@ The extraction SHALL accept one second session header only when it is the parent
 
 ### Requirement: A Codex user message is read from two records that agree
 
-The extraction SHALL take a user message from the message the client handed to the model. The completed user messages of a turn SHALL match, in order and with the same text, messages of that turn marked as the user's text; a completed message that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run.
+The extraction SHALL take a user message from the message the client handed to the model. A completed user message of a turn SHALL match a message of that turn marked as the user's text with the same text; one that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run, except that a continued read keeps an unmatched completed item in the place for a later message.
 
 #### Scenario: A message with no completed item
 
@@ -127,6 +127,21 @@ The extraction SHALL take a user message from the message the client handed to t
 
 - **WHEN** a message with no completed item and a completed message of another turn carry the same id
 - **THEN** extraction stops with an error naming that id
+
+#### Scenario: A turn whose messages and completed items are not in the same order
+
+- **WHEN** a turn's messages and its completed items hold the same texts in a different order
+- **THEN** each message is paired with the completed item of the same text
+
+#### Scenario: A completed item that arrives before its message in a continued read
+
+- **WHEN** a continued read holds a completed user message whose turn has no message waiting for it
+- **THEN** the item waits in the place without its text, and a later read holding the message returns it with the item's id and time
+
+#### Scenario: A carried item that matches no waiting message
+
+- **WHEN** a completed item arrives in a continued read while a message of its turn waits for its own item, and the item's text differs from that message's
+- **THEN** extraction stops with an error naming the completed item
 
 ### Requirement: The kind of a Codex user-role message decides whether it is a message
 
@@ -649,7 +664,9 @@ The extraction SHALL compare the prompt source a record states with the origin i
 
 ### Requirement: A client version outside the checked list is counted
 
-The extraction SHALL read the client version from each record that carries it and count one `unchecked_version` for each record whose version is not in the criteria's `checked_versions`. A version not in the list does not stop the run.
+The extraction SHALL read the client version from each record that carries it and count one
+`unchecked_version` for each record whose version is not in the criteria's `checked_versions`. A
+version not in the list does not stop the run.
 
 #### Scenario: A session record from a checked client version
 
@@ -658,8 +675,15 @@ The extraction SHALL read the client version from each record that carries it an
 
 #### Scenario: A session record from an unchecked client version
 
-- **WHEN** a system record carries a client version that is not in the criteria's `checked_versions`
+- **WHEN** a system record carries a client version that is not in the criteria's
+  `checked_versions`
 - **THEN** one `unchecked_version` is counted and extraction continues with the remaining records
+
+#### Scenario: A Codex session header from an unchecked client version
+
+- **WHEN** a Codex session header carries a client version that is not in the criteria's
+  `checked_versions`
+- **THEN** one `unchecked_version` is counted and extraction continues
 
 ### Requirement: A plugin's message is not recorded as the person's own words
 
@@ -680,16 +704,17 @@ person's words. An origin kind the criteria do not name SHALL still stop the run
 
 ### Requirement: A session record is read from where the previous read stopped
 
-A read of a session record SHALL accept the place a previous read stopped and return only what is
-new from there, together with the place this read stopped. For a log the place SHALL hold the byte
-after the last whole line read, that line's length and hash, and the state the agent's extraction
-carries across reads; a Codex completed item the place carries SHALL hold its identifier and time
-only; for a store it SHALL hold the last row read of the session.
+A read of a session record SHALL accept the place a previous read stopped, return only what is new
+from there, and return the place this read stopped. For a log the place SHALL hold the byte after
+the last whole line read, that line's length and hash, and the extraction state carried across
+reads. For a store it SHALL hold the last row read of the session.
 
 #### Scenario: A log that grew
 
-- **WHEN** a read is given the place a previous read of the same log stopped at, and the log has lines after it
-- **THEN** only those lines are read, and the messages they state are returned with the place after them
+- **WHEN** a read is given the place a previous read of the same log stopped at, and the log has
+  lines after it
+- **THEN** only those lines are read, and the messages they state are returned with the place after
+  them
 
 #### Scenario: A log rewritten since
 
@@ -703,17 +728,37 @@ only; for a store it SHALL hold the last row read of the session.
 
 #### Scenario: A store that grew
 
-- **WHEN** a read is given the place of a previous read of a store, and the store holds rows after it
+- **WHEN** a read is given the place of a previous read of a store, and the store holds rows after
+  it
 - **THEN** only those rows are read, and a message already returned is not returned again
 
 #### Scenario: A store row changed in place
 
 - **WHEN** a row before the place changed in place
-- **THEN** it is not read again: the client changes only the flags that say which stored copy of a message stands, and a message's text does not change
+- **THEN** it is not read again: the client changes only the flags that say which stored copy of a
+  message stands, and a message's text does not change
+
+#### Scenario: A Codex completed item carried in the place
+
+- **WHEN** a Codex completed item was carried in the place, and a later read holds the message it
+  completes
+- **THEN** the message is returned with the item's id and time, and the place holds the item's id,
+  time and a fingerprint of its text, never the text
+
+#### Scenario: A Codex message waiting for its completed item
+
+- **WHEN** a message is returned without its completed item
+- **THEN** the place carries a fingerprint of its text, never the text
 
 #### Scenario: A Codex message completed after it was returned
 
 - **WHEN** a completed item arrives for a message an earlier read already returned
-- **THEN** no message is returned for it, the item waits in the place as its identifier and time
-  without its text, and the read goes on, because a read that stopped would fail every later read
-  of the same bytes
+- **THEN** no message is returned for it, the item is matched to the fingerprint of the message
+  already returned and dropped, and the read goes on, because a read that stopped would fail every
+  later read of the same bytes
+
+#### Scenario: A Codex completed item whose text differs from the waiting message
+
+- **WHEN** a completed item arrives in a later read for a message already returned, and its text
+  differs from that message's
+- **THEN** extraction stops with an error naming the completed item
