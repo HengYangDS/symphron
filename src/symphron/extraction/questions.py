@@ -82,7 +82,7 @@ def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[s
     then a cut before each restatement phrase, then a cut after each question mark and the
     marker that follows it."""
     starts = "|".join(re.escape(phrase) for phrase in phrases)
-    sentence = re.compile(rf"[^?？]*[?？](?:\s*(?:{marker_source}))?|[^?？]+")
+    sentence = re.compile(rf"[^?？]*[?？]+(?:\s*(?:{marker_source}))?|[^?？]+")
     pieces = []
     for line in text.split("\n"):
         for part in re.split(rf"(?=(?:{starts}))", line) if starts else [line]:

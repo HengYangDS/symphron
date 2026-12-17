@@ -54,16 +54,23 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
         raise UnknownFormat(f"a question-control reply holds no JSON array ({error})") from error
     if not isinstance(items, list):
         raise UnknownFormat("a question-control reply holds no JSON array")
+    call_field, question_field, answer_field = (
+        rule["call_field"],
+        rule["question_field"],
+        rule["answer_field"],
+    )
     replies = []
     for item in items:
         if not isinstance(item, dict) or any(
-            not isinstance(item.get(name), str) for name in rule["item_fields"]
+            not isinstance(item.get(name), str)
+            for name in (call_field, question_field, answer_field)
         ):
             raise UnknownFormat(
-                f"a question-control reply holds an item that is not {rule['item_fields']}"
+                "a question-control reply holds an item that is not "
+                f"{{{call_field!r}: text, {question_field!r}: text, {answer_field!r}: text}}"
             )
         try:
-            call = reading.loads(item["questionItemId"])
+            call = reading.loads(item[call_field])
         except ValueError as error:
             raise UnknownFormat(
                 f"a question-control reply names a call that is no JSON array ({error})"
@@ -72,16 +79,38 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
         tool = call[position] if isinstance(call, list) and len(call) > position else None
         if not isinstance(tool, str) or not tool:
             raise UnknownFormat("a question-control reply names no tool")
-        replies.append({"control": tool, "question": item["question"], "answer": item["answer"]})
+        replies.append(
+            {
+                "control": tool,
+                "question": item[question_field],
+                "answer": item[answer_field],
+            }
+        )
     return replies
 
 
-def _completed_without_text(completed: dict) -> dict:
-    """Completed items reduced to what a place keeps of them: their id and time, never the text."""
-    return {
-        turn: [{"id": item.get("id"), "timestamp": item.get("timestamp")} for item in items]
-        for turn, items in completed.items()
-    }
+def _fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _completed_items(completed: dict) -> dict:
+    """Completed items reduced to what a place keeps: their id, time and a fingerprint of their
+    text, never the text. An item of an older place that holds its text keeps its fingerprint."""
+    kept = {}
+    for turn, items in completed.items():
+        reduced = []
+        for item in items:
+            sha = item.get("sha256")
+            if not isinstance(sha, str):
+                text = item.get("text")
+                sha = _fingerprint(text) if isinstance(text, str) else None
+            if isinstance(sha, str):
+                reduced.append(
+                    {"id": item.get("id"), "timestamp": item.get("timestamp"), "sha256": sha}
+                )
+        if reduced:
+            kept[turn] = reduced
+    return kept
 
 
 class _CodexWalk:
@@ -96,6 +125,8 @@ class _CodexWalk:
         self.paired = set(criteria["user_text_kinds"])
         self.unpaired = set(criteria["unpaired_user_kinds"])
         self.injected = set(criteria["injected_kinds"])
+        self.checked = set(criteria["checked_versions"])
+        self.version_field = criteria["client_version_field"]
         self.thread = kept.get("thread")
         self.source = kept.get("source")
         self.parent = kept.get("parent")
@@ -103,8 +134,12 @@ class _CodexWalk:
         self.triggers = dict(kept.get("triggers") or {})
         self.message_ids = set(kept.get("message_ids") or ())
         self.item_ids = set(kept.get("item_ids") or ())
-        # a place written before this rule holds message text; only the id and time are kept
-        self.completed = _completed_without_text(dict(kept.get("completed") or {}))
+        # a place written before this rule holds message text; it is reduced to its fingerprint
+        self.completed = _completed_items(dict(kept.get("completed") or {}))
+        self.awaiting = {
+            turn: list(hashes) for turn, hashes in (kept.get("awaiting") or {}).items() if hashes
+        }
+        self.last_said = kept.get("last_said")
         self.seen = dict(kept.get("seen") or {})
         self.said: list[dict] = []
 
@@ -118,7 +153,9 @@ class _CodexWalk:
             "triggers": self.triggers,
             "message_ids": sorted(self.message_ids),
             "item_ids": sorted(self.item_ids),
-            "completed": _completed_without_text(self.completed),
+            "completed": _completed_items(self.completed),
+            "awaiting": {turn: hashes for turn, hashes in self.awaiting.items() if hashes},
+            "last_said": self.last_said,
             "seen": self.seen,
         }
 
@@ -135,6 +172,9 @@ class _CodexWalk:
             record["metadata"].get(criteria["copied_record_flag"])
         )
         if record.get("type") == "session_meta":
+            version = payload.get(self.version_field)
+            if version is not None and version not in self.checked:
+                self.result.counts["unchecked_version"] += 1
             if self.thread is None:
                 self.thread, self.parent = (
                     payload.get("id"),
@@ -152,9 +192,10 @@ class _CodexWalk:
             return
         if copied and not self.parent:
             raise UnknownFormat("record marked as copied in a log whose header names no parent")
-        if copied and self.said:
+        if copied and (self.said or self.last_said):
+            said_id = self.said[-1]["id"] if self.said else self.last_said
             raise UnknownFormat(
-                f"user message {self.said[-1]['id']} sits before a record copied from the forked "
+                f"user message {said_id} sits before a record copied from the forked "
                 "thread, so whose it is cannot be told"
             )
         started = payload.get("type") == "task_started"
@@ -226,6 +267,7 @@ class _CodexWalk:
                 for part in parts
                 if not isinstance(part, dict) or not isinstance(part.get("text"), str)
             )
+            self.last_said = found
             self.said.append(
                 {
                     "id": found,
@@ -249,8 +291,14 @@ class _CodexWalk:
             for problem in (problem for problem, holds in problems.items() if holds):
                 raise UnknownFormat(f"completed user message {found!r} {problem}")
             self.item_ids.add(found)
+            text = _joined_text(parts)
             self.completed.setdefault(payload.get("turn_id"), []).append(
-                {"id": found, "text": _joined_text(parts), "timestamp": record.get("timestamp", "")}
+                {
+                    "id": found,
+                    "text": text,
+                    "timestamp": record.get("timestamp", ""),
+                    "sha256": _fingerprint(text),
+                }
             )
 
     def finish(self, *, whole: bool) -> list[Message]:
@@ -259,6 +307,20 @@ class _CodexWalk:
         for a later read; a whole read stops on one that never matches, because the message it
         belonged to was already returned and is never rewritten."""
         agent, parent = self.agent, self.parent
+        # messages returned in earlier reads take their completed items first, in their order
+        for turn, waiting in list(self.awaiting.items()):
+            done = self.completed.get(turn, [])
+            still = []
+            for sha in waiting:
+                index = next(
+                    (number for number, item in enumerate(done) if item.get("sha256") == sha),
+                    None,
+                )
+                if index is None:
+                    still.append(sha)
+                else:
+                    done.pop(index)
+            self.awaiting[turn] = still
         for message in self.said:
             turn, final = message["turn"], None
             if message["kind"] in self.paired:
@@ -272,10 +334,16 @@ class _CodexWalk:
                 if self.seen.get(turn):
                     clues.append("not the first message of its turn")
                 self.seen[turn] = self.seen.get(turn, 0) + 1
-                if done and done[0].get("text") == message["text"]:
-                    final = done.pop(0)
+                sha = _fingerprint(message["text"])
+                index = next(
+                    (number for number, item in enumerate(done) if item.get("sha256") == sha),
+                    None,
+                )
+                if index is not None:
+                    final = {**done.pop(index), "text": message["text"]}
                 else:
                     clues.append("no completed item for this message")
+                    self.awaiting.setdefault(turn, []).append(sha)
             else:
                 clues = [f"content kind={message['kind']}", f"thread source={self.source}"]
             if message["not_text"]:
@@ -318,7 +386,15 @@ class _CodexWalk:
                 unique=kept["id"],
             )
         self.said = []
+        for turn, waiting in self.awaiting.items():
+            done = self.completed.get(turn, [])
+            if waiting and done:
+                raise UnknownFormat(
+                    f"turn {turn}: completed user message {done[0]['id']} matches no message "
+                    "handed to the model as the user's text"
+                )
         self.completed = {turn: items for turn, items in self.completed.items() if items}
+        self.awaiting = {turn: waits for turn, waits in self.awaiting.items() if waits}
         if whole:
             for turn, done in self.completed.items():
                 raise UnknownFormat(
@@ -361,7 +437,7 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
     if place is not None and offset == size:
         kept = dict(place)
         if "completed" in kept:
-            kept["completed"] = _completed_without_text(kept["completed"] or {})
+            kept["completed"] = _completed_items(kept["completed"] or {})
         return Read([], 0, kept, True, 0)
     result, began, reached_end = Extraction(), offset, True
     walk = _CodexWalk(result, place)

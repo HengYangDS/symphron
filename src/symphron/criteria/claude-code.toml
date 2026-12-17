@@ -19,33 +19,34 @@ started_by_client_variable = "CLAUDE_CODE_CHILD_SESSION"
 # The file that keeps a session's record, beside the records of the project's other sessions.
 session_record = "{session}.jsonl"
 
-# Values of `turnOrigin` that mark a generated turn when a record has no `origin`.
-generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "task_notification", "peer"]
+# Values of `turnOrigin` that mark a generated turn when a record has no `origin`. `peer` states a
+# sender, not a generated turn; a record from a peer without an origin is left pending.
+generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "task_notification"]
 
 # Blocks the client puts in front of a typed message.
 reminder_tags = ["system-reminder"]
 
 # Text that begins with one of these is a command or its output, whoever started it.
-other_prefixes = ["<bash-input>", "<command-name>", "<local-command-stdout>", "<local-command-caveat>", "<task-notification>"]
+other_prefixes = ["<bash-input>", "<bash-stdout>", "<bash-stderr>", "<command-name>", "<command-message>", "<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>", "<task-notification>"]
 
 # A message that arrives while the agent is working is stored as an attachment of this type,
 # with its text in `prompt` and its origin beside it, and not as a user record.
 queued_attachment = "queued_command"
 
 # `origin.kind` -> class of the message.
-# `promptSource` beside `origin.kind = "human"`. The first list agrees with a person's input; the second
-# is what the client writes on content it produced itself, so it contradicts a human origin.
-# Any other value beside a human origin stops the run.
-[prompt_source]
-agrees_with_human = ["typed", "sdk"]
-contradicts_human = ["system"]
-
 [origin]
 human = "own"
 peer = "relayed"
 task-notification = "other"
 # A plugin's slash command and the text the client puts in front of it (client 2.1.345).
 plugin = "other"
+
+# `promptSource` beside `origin.kind = "human"`. The first list agrees with a person's input; the second
+# is what the client writes on content it produced itself, so it contradicts a human origin.
+# Any other value beside a human origin stops the run.
+[prompt_source]
+agrees_with_human = ["typed", "sdk"]
+contradicts_human = ["system"]
 
 # Record types that carry a message with the user's role. `read` are extracted; `copies` repeat
 # what was sent to the model and are not read; a user-role message in any other type stops the run.
@@ -72,7 +73,7 @@ label = "label"
 # models, is not shown to the person as the agent's reply (a sub-agent's thread, an error the client wrote).
 [assistant]
 shown_blocks = ["text"]
-unshown_blocks = ["thinking", "tool_use"]
+unshown_blocks = ["thinking", "redacted_thinking", "tool_use"]
 unshown_flags = ["isSidechain", "isApiErrorMessage"]
 unshown_models = ["<synthetic>"]
 # A tool call whose result is an error containing one of these was refused before it ran, so a question

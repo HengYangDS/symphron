@@ -168,6 +168,29 @@ class QuestionLog(unittest.TestCase):
         log = self.read(assistant("a-1", text("The tests pass.")))
         self.assertEqual(log.questions, [])
 
+    def test_a_run_of_question_marks_is_one_question(self):
+        log = self.read(assistant("a-1", text("Ship it??")))
+
+        self.assertEqual(
+            [(q.kind, q.text, q.entry) for q in log.questions],
+            [("question", "Ship it??", None)],
+        )
+        self.assertEqual(log.counts["unmarked questions"], 1)
+
+    def test_a_run_of_question_marks_keeps_the_marker_that_follows(self):
+        log = self.read(assistant("a-1", text("Ship it?? [D-1 v2]")))
+
+        self.assertEqual(
+            [(q.kind, q.text, q.entry, q.version) for q in log.questions],
+            [("question", "Ship it?? [D-1 v2]", "D-1", 2)],
+        )
+
+    def test_a_redacted_thinking_block_is_not_shown(self):
+        log = self.read(
+            assistant("a-1", {"type": "redacted_thinking", "data": "x"}, text("The tests pass."))
+        )
+        self.assertEqual(log.questions, [])
+
     def test_what_the_person_did_not_see(self):
         log = self.read(
             assistant(

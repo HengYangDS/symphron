@@ -2,6 +2,9 @@
 # Checked against logs written by the client versions listed here.
 agent = "codex"
 checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0"]
+# The client version a session header states; a header from a version outside `checked_versions`
+# is counted, and its records are still read.
+client_version_field = "cli_version"
 
 # No field of a Codex log shows that the person sent a message, so no message is recorded as the
 # person's own words: each is origin pending, and what the log does state is kept as clues.
@@ -43,5 +46,7 @@ copied_record_flag = "inherited_user_message"
 shape = "form"                                         # every reply of this control answers one question of one record
 open = "<send_user_message_question_reply>"
 close = "</send_user_message_question_reply>"
-item_fields = ["questionItemId", "question", "answer"]
+call_field = "questionItemId"
+question_field = "question"
+answer_field = "answer"
 tool_position = 0

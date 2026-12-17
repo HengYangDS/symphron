@@ -1,12 +1,13 @@
 """The Codex log read again from the place the previous read stopped at, on invented records."""
 
+import hashlib
 import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from codex_records import DECLARED, completed, meta, said, stated, turn
+from codex_records import DECLARED, PARENT, completed, copied, meta, said, stated, turn
 
 from symphron.extraction import UnknownFormat, read_codex
 
@@ -102,26 +103,83 @@ class ReadFromAPlace(unittest.TestCase):
             read_codex(self.path, first.place)
         self.assertIn("m-1", str(raised.exception))
 
-    def test_a_completed_item_that_arrives_after_its_message_waits_in_the_place(self):
+    def test_a_completed_item_that_arrives_after_its_message_is_matched_and_dropped(self):
         self.write([meta(), turn("composer"), stated("One.", "m-1")])
         first = read_codex(self.path)
         self.assertTrue(first.messages[0].evidence.endswith("no completed item for this message"))
+        self.assertEqual(first.place["awaiting"], {"t-1": [hashlib.sha256(b"One.").hexdigest()]})
 
         self.write([completed("One.", "i-1")])
         second = read_codex(self.path, first.place)
         self.assertEqual(second.messages, [])
+        self.assertEqual(second.place["completed"], {})
+        self.assertEqual(second.place["awaiting"], {})
 
-    def test_the_place_of_a_waiting_completed_item_holds_no_text(self):
+    def test_a_completed_item_that_arrives_before_its_message_waits_with_a_fingerprint(self):
+        self.write([meta(), turn("composer"), completed("One.", "i-1")])
+        first = read_codex(self.path)
+        self.assertEqual(first.messages, [])
+        self.assertNotIn("One.", json.dumps(first.place))
+        self.assertEqual(
+            first.place["completed"],
+            {
+                "t-1": [
+                    {
+                        "id": "i-1",
+                        "timestamp": "2031-01-02T03:04:02.000Z",
+                        "sha256": hashlib.sha256(b"One.").hexdigest(),
+                    }
+                ]
+            },
+        )
+
+        self.write([stated("One.", "m-1")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("One.", "i-1")])
+
+    def test_a_stale_carried_item_does_not_block_a_later_message_of_its_turn(self):
+        self.write([meta(), turn("composer"), completed("Stale.", "i-0")])
+        first = read_codex(self.path)
+        self.assertEqual(first.messages, [])
+
+        self.write([said("Fresh.", "i-1")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("Fresh.", "i-1")])
+        self.assertEqual([item["id"] for item in second.place["completed"]["t-1"]], ["i-0"])
+
+    def test_a_completed_item_whose_text_differs_from_the_message_already_returned_stops(self):
         self.write([meta(), turn("composer"), stated("One.", "m-1")])
         first = read_codex(self.path)
-        self.write([completed("One.", "i-1")])
+
+        self.write([completed("Two.", "i-1")])
+        with self.assertRaises(UnknownFormat) as raised:
+            read_codex(self.path, first.place)
+        self.assertIn("i-1", str(raised.exception))
+
+    def test_an_item_for_a_later_message_does_not_pair_with_the_waiting_one(self):
+        self.write([meta(), turn("composer"), stated("One.", "m-1")])
+        first = read_codex(self.path)
+
+        self.write([completed("One.", "i-1"), said("One.", "i-2")])
         second = read_codex(self.path, first.place)
-        self.assertEqual(second.messages, [])
-        self.assertNotIn("One.", json.dumps(second.place))
-        self.assertEqual(
-            second.place["completed"],
-            {"t-1": [{"id": "i-1", "timestamp": "2031-01-02T03:04:02.000Z"}]},
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("One.", "i-2")])
+
+    def test_a_copied_record_after_a_message_returned_in_an_earlier_read_stops_the_read(self):
+        self.write(
+            [
+                meta(forked_from_id=PARENT),
+                meta("vscode", PARENT),
+                turn("composer", "t-0"),
+                stated("New in the fork.", "m-1", "t-0"),
+            ]
         )
+        first = read_codex(self.path)
+        self.assertEqual([m.text for m in first.messages], ["New in the fork."])
+
+        self.write([copied(stated("Said in the parent.", "m-2", "t-0", thread_id=PARENT))])
+        with self.assertRaises(UnknownFormat) as raised:
+            read_codex(self.path, first.place)
+        self.assertIn("m-1", str(raised.exception))
 
     def test_a_place_written_with_message_text_loses_it_on_the_next_write(self):
         self.write([meta(), turn("composer"), stated("One.", "m-1")])
@@ -129,7 +187,9 @@ class ReadFromAPlace(unittest.TestCase):
         self.write([completed("One.", "i-1")])
         second = read_codex(self.path, first.place)
         old = json.loads(json.dumps(second.place))
-        old["completed"]["t-1"][0]["text"] = "One."
+        old["completed"]["t-1"] = [
+            {"id": "i-1", "timestamp": "2031-01-02T03:04:02.000Z", "text": "One."}
+        ]
         self.write([turn("composer", "t-2"), stated("Two.", "m-2", "t-2")])
         third = read_codex(self.path, old)
         self.assertNotIn("One.", json.dumps(third.place))
@@ -147,7 +207,15 @@ class ReadFromAPlace(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(again.place))
         self.assertEqual(
             again.place["completed"],
-            {"t-1": [{"id": "i-1", "timestamp": old["completed"]["t-1"][0]["timestamp"]}]},
+            {
+                "t-1": [
+                    {
+                        "id": "i-1",
+                        "timestamp": "2031-01-02T03:04:02.000Z",
+                        "sha256": hashlib.sha256(b"secret").hexdigest(),
+                    }
+                ]
+            },
         )
 
     def test_a_read_stopped_at_the_deadline_leaves_the_bytes_it_did_not_read(self):

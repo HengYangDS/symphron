@@ -279,6 +279,19 @@ class ExtractCodex(CodexCase):
 
         self.stops([meta(), turn("composer"), record], "m-77")
 
+    def test_a_session_header_from_a_checked_client_version_is_not_counted(self):
+        for header in (meta(cli_version="0.170.0"), meta()):
+            result = self.run_on([header, turn("composer"), said("One.", "i-1")])
+
+            self.assertEqual(result.counts["unchecked_version"], 0)
+            self.assertEqual([m.text for m in result.messages], ["One."])
+
+    def test_a_session_header_from_an_unchecked_client_version_is_counted(self):
+        result = self.run_on([meta(cli_version="9.9.9"), turn("composer"), said("One.", "i-1")])
+
+        self.assertEqual(result.counts["unchecked_version"], 1)
+        self.assertEqual([m.text for m in result.messages], ["One."])
+
 
 if __name__ == "__main__":
     unittest.main()
