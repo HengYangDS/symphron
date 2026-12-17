@@ -32,7 +32,7 @@ class Note(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
-    def init(self, extra=(), scope=None, until="2099-12-31"):
+    def init(self, extra=(), scope=None, until="2099-12-31", body=None):
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
@@ -44,7 +44,7 @@ class Note(unittest.TestCase):
                     "record",
                     "init",
                     "--body",
-                    str(self.body),
+                    str(body or self.body),
                     "--scope",
                     str(scope or self.scope),
                     "--until",
@@ -123,3 +123,38 @@ class Note(unittest.TestCase):
         code, out = self.init()
         self.assertEqual(code, 1)
         self.assertIn("cannot be read", out)
+
+    def test_init_refuses_a_body_path_with_an_unknown_user(self):
+        code, out = self.init(body="~zz_nosuchuser_zz/record.md")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a valid path", out)
+        self.assertFalse((self.home / "config.toml").exists())
+
+    def test_init_refuses_a_scope_with_an_unknown_user(self):
+        code, out = self.init(scope="~zz_nosuchuser_zz/dir")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a valid path", out)
+        self.assertFalse((self.home / "config.toml").exists())
+
+    def test_init_reports_a_body_it_cannot_read(self):
+        self.body.chmod(0)
+        try:
+            code, out = self.init()
+        finally:
+            self.body.chmod(0o644)
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot be read", out)
+        self.assertFalse((self.home / "config.toml").exists())
+        self.assertFalse((self.home / "records").exists())
+
+    def test_init_writes_nothing_when_the_declaration_cannot_be_encoded(self):
+        path = os.fsdecode(os.path.join(os.fsencode(self.home.parent), b"record-\xff.md"))
+        with (
+            mock.patch.object(Path, "is_file", return_value=True),
+            mock.patch.object(Path, "read_bytes", return_value=self.body.read_bytes()),
+        ):
+            code, out = self.init(extra=["--name", "record"], body=path)
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot be written", out)
+        self.assertFalse((self.home / "config.toml").exists())
+        self.assertFalse((self.home / "records").exists())

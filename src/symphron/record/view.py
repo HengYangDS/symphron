@@ -179,7 +179,7 @@ def body_defects(items: list[Item], body: Path) -> list[str]:
                     text = (root / first).read_text(encoding="utf-8")
                 except OSError, UnicodeError:
                     text = ""
-                if not re.search(r"\b" + re.escape(item.id) + r"(?![0-9a-z])", text):
+                if not re.search(r"\b" + re.escape(item.id) + r"(?![0-9A-Za-z_-])", text):
                     found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
     return found
 

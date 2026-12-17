@@ -2,12 +2,17 @@
 on, and the rule it holds across both entry points that read the same configuration; on invented
 records only."""
 
+import datetime as dt
 import json
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from test_record_in_force import BODY, SESSION, Case
 
 from symphron.delivery import handle
+from symphron.record import JudgeFault
+from symphron.record import config as config_module
 
 
 class DefectsFoundByReview(Case):
@@ -222,6 +227,101 @@ class DefectsFoundByReview(Case):
         self.assertNotEqual(code, 0)
         self.assertIn("both in force", out)
         self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
+
+    def test_extend_finds_the_record_followed_by_another_table(self):
+        self.write_config(scope=[self.inside], until="2020-01-01")
+        second = self.root / "second"
+        second.mkdir()
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write(
+                f'\n[[record]]\nname = "other"\nbody = "{self.body}"\n'
+                f'scope = ["{second}"]\nuntil = "2030-01-01"\n'
+                '\n[judge]\ncommand = "/bin/true"\n'
+            )
+        code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_cli("record", "extend", "--name", "other", "--until", "2099-01-01")
+        self.assertEqual(code, 0, out)
+        written = (self.home / "config.toml").read_text(encoding="utf-8")
+        self.assertIn('until = "2099-12-31"', written)
+        self.assertIn('until = "2099-01-01"', written)
+        self.assertIn('[judge]\ncommand = "/bin/true"\n', written)
+
+    def test_status_accepts_an_expired_record_and_a_record_in_force_sharing_a_session(self):
+        self.write_config(scope=None, sessions=[SESSION], until="2020-01-01")
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write(
+                f'\n[[record]]\nname = "other"\nbody = "{self.body}"\n'
+                f'sessions = ["{SESSION}"]\nuntil = "2030-01-01"\n'
+            )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("invented", out)
+        self.assertIn("other", out)
+        self.assertIsNotNone(handle(self.prompt(self.inside), self.home, today="2026-12-10"))
+
+    def test_status_refuses_two_records_in_force_sharing_a_session(self):
+        self.write_config(scope=None, sessions=[SESSION], until="2099-12-31")
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write(
+                f'\n[[record]]\nname = "other"\nbody = "{self.body}"\n'
+                f'sessions = ["{SESSION}"]\nuntil = "2099-12-31"\n'
+            )
+        code, out = self.run_cli("record", "status")
+        self.assertNotEqual(code, 0)
+        self.assertIn("both in force", out)
+
+    def test_extend_accepts_todays_date(self):
+        self.write_config(scope=[self.inside], until="2020-01-01")
+        today = dt.date.today().isoformat()
+        code, out = self.run_cli("record", "extend", "--name", "invented", "--until", today)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"until: {today} (in force)", out)
+
+    def test_a_body_path_with_an_unknown_user_is_a_fault(self):
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "~zz_nosuchuser_zz/record.md"\n'
+            f'scope = ["{self.inside}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a valid path", out)
+
+    def test_a_scope_with_an_unknown_user_is_a_fault(self):
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            'scope = ["~zz_nosuchuser_zz/dir"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a valid path", out)
+
+    def test_a_judge_command_with_an_unknown_user_is_a_fault(self):
+        self.write_config(scope=[self.inside])
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[judge]\ncommand = "~zz_nosuchuser_zz/judge"\n')
+        with self.assertRaises(JudgeFault) as caught:
+            config_module.judge(self.home)
+        self.assertIn("not a valid path", str(caught.exception))
+
+    def test_status_reads_the_delivery_log_once(self):
+        self.write_config(scope=[self.inside])
+        handle(self.prompt(self.inside), self.home, today="2026-12-10")
+        original = Path.read_text
+        reads = []
+
+        def counting(path, *args, **kwargs):
+            if path.name == "deliveries.jsonl":
+                reads.append(path)
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", counting):
+            code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("carriers: claude-code", out)
+        self.assertEqual(len(reads), 1)
 
 
 if __name__ == "__main__":

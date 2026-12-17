@@ -72,7 +72,7 @@ def _report(record: dict, today: dt.date) -> dict:
             defects = body_defects(parsed, record["body"])
     declared = _declared(record)
     current = _digest(data) if data is not None else "unknown"
-    delivery = _delivery(record)
+    delivery = _deliveries(record)
     return {
         "name": record["name"],
         "body": str(record["body"]),
@@ -91,51 +91,36 @@ def _report(record: dict, today: dt.date) -> dict:
         "update": _update_state(record),
         "delivery": delivery["at"] or "none",
         "delivery_chars": delivery["chars"],
-        "carriers": _carriers(record),
+        "carriers": delivery["agents"],
     }
 
 
-def _carriers(record: dict) -> str:
-    """The agents whose carriers hold the record's projection, from the deliveries the hooks log:
-    a prompt delivery writes no status file, so the delivery itself is what says which agent
-    received it. Deliveries logged before the agent was recorded name none and are skipped."""
+def _deliveries(record: dict) -> dict:
+    """The last delivery's time, shown in this host's local time, and its size, and the agents whose
+    carriers hold the record's projection, from the deliveries the hooks log: a prompt delivery
+    writes no status file, so the delivery itself is what says which agent received it. Deliveries
+    logged before the agent was recorded name none and are skipped."""
     path = record["ledgers"] / "deliveries.jsonl"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError, UnicodeDecodeError:
-        return ""
-    agents = set()
+        return {"at": None, "chars": None, "agents": ""}
+    agents, at, chars = set(), None, None
     for line in lines:
         try:
             entry = reading.loads(line)
         except ValueError:
             continue
-        agent = entry.get("agent") if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            continue
+        agent = entry.get("agent")
         if isinstance(agent, str) and agent:
             agents.add(agent)
-    return ", ".join(sorted(agents))
-
-
-def _delivery(record: dict) -> dict:
-    """The last delivery's time, shown in this host's local time, and its size, as the hook logs
-    them."""
-    path = record["ledgers"] / "deliveries.jsonl"
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError, UnicodeDecodeError:
-        return {"at": None, "chars": None}
-    for line in reversed(lines):
-        try:
-            entry = reading.loads(line)
-        except ValueError:
-            continue
-        if isinstance(entry, dict) and isinstance(entry.get("at"), str):
-            chars = entry.get("chars")
-            return {
-                "at": local_time(entry["at"]),
-                "chars": chars if isinstance(chars, int) else None,
-            }
-    return {"at": None, "chars": None}
+        if isinstance(entry.get("at"), str):
+            at = local_time(entry["at"])
+            size = entry.get("chars")
+            chars = size if isinstance(size, int) else None
+    return {"at": at, "chars": chars, "agents": ", ".join(sorted(agents))}
 
 
 def _update_state(record: dict) -> str:
@@ -219,10 +204,18 @@ def declare(
     configuration as it was."""
     if not body:
         raise RecordFault("`record init` needs `--body`, the Markdown file holding the words")
-    path = Path(body).expanduser()
+    try:
+        path = Path(body).expanduser()
+    except (ValueError, RuntimeError) as error:
+        raise RecordFault(f"the body {body} is not a valid path ({error})") from None
     if not path.is_absolute():
         raise RecordFault(f"the body must be an absolute path (found {body!r})")
-    data = path.read_bytes() if path.is_file() else None
+    data = None
+    if path.is_file():
+        try:
+            data = path.read_bytes()
+        except OSError as error:
+            raise RecordFault(f"the body {path} cannot be read ({error})") from None
     if data is None:
         raise RecordFault(f"the body {path} cannot be read")
     try:
@@ -244,7 +237,12 @@ def declare(
             )
     if budget is not None and not (budget.isascii() and budget.isdigit() and int(budget) > 0):
         raise RecordFault(f"`--budget` must be a positive number of characters (found {budget!r})")
-    roots = [real(root) for root in scope]
+    roots = []
+    for root in scope:
+        try:
+            roots.append(real(root))
+        except (ValueError, RuntimeError) as error:
+            raise RecordFault(f"the scope {root} is not a valid path ({error})") from None
     for root in roots:
         if not root.is_dir():
             raise RecordFault(f"the scope {root} is not a directory")
@@ -280,10 +278,27 @@ def declare(
     joined = before if not before or before.endswith("\n") else before + "\n"
     written = joined + "\n".join(declaration)
     today = dt.date.today()
+    for record in records(home, today, before):
+        if record["until"] < today:
+            continue
+        for kind, ids, field in (
+            ("session", sessions, "sessions"),
+            ("conversation", conversations, "conversations"),
+        ):
+            shared = sorted(set(ids) & set(record[field]))
+            if shared:
+                raise RecordFault(
+                    f"record {record['name']!r} already serves {', '.join(shared)}, and one "
+                    f"{kind} is served by one record"
+                )
     added = next(record for record in records(home, today, written) if record["name"] == chosen)
     try:
+        encoded = written.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise RecordFault(f"the record cannot be written ({error})") from None
+    try:
         ledgers.mkdir(parents=True, exist_ok=True)
-        reading.replace_file(config, written.encode("utf-8"))
+        reading.replace_file(config, encoded)
     except OSError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
     note = ledgers / "declared.json"

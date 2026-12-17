@@ -26,9 +26,11 @@ rewrites, and parses `[judge]`. `record/registry.py` reports records and writes 
   a record followed by `[judge]` or another table is never returned. Treat any line matching a table
   header as the end of the current table, and start a new record table only for `[[record]]`.
 - **Only records in force conflict.** `records()` already checks, over the records in force, that no
-  session or conversation id is served twice. The second loop, which rejects an expired record's ids
-  against a record in force, contradicts the specification's "listed by a record in force" and is
-  deleted.
+  session or conversation id is served twice. The second loop, which made an expired record's ids
+  conflict with a record in force on every read and so broke `record status` and the hooks for a
+  valid configuration, is deleted. `record init` still refuses a session or conversation id it is
+  given that a record in force already lists, as the specification's "A session another record
+  serves" scenario requires; that check moves into `declare()`, where the ids being given live.
 - **Today is a valid new end date.** `_serves()` and `records()` treat `until >= today` as in force,
   so `extend` refuses only a date before today. The error message asks for today or later.
 - **Path expansion is a fault, not a crash.** `Path.expanduser()` raises `RuntimeError` for a

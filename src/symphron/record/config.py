@@ -49,14 +49,19 @@ def real(value: str) -> Path:
 def _absolute(value, name: str, field: str) -> Path:
     if not (isinstance(value, str) and value):
         raise ConfigFault(f"record {name!r} needs `{field}`, a path")
-    expanded = Path(value).expanduser()
+    try:
+        expanded = Path(value).expanduser()
+    except (ValueError, RuntimeError) as error:
+        raise ConfigFault(
+            f"record {name!r} has a `{field}` that is not a valid path ({error})"
+        ) from None
     if not expanded.is_absolute():
         raise ConfigFault(
             f"record {name!r} has a `{field}` that is not an absolute path: {value!r}"
         )
     try:
         return real(value)
-    except ValueError as error:
+    except (ValueError, RuntimeError) as error:
         raise ConfigFault(
             f"record {name!r} has a `{field}` that is not a valid path ({error})"
         ) from None
@@ -191,19 +196,6 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                         f"{conversed[conversation]!r} and {name!r}, both in force"
                     )
         found.append(record)
-    for record in found:
-        if record["until"] >= today:
-            continue
-        for kind, ids, held in (
-            ("session", record["sessions"], served),
-            ("conversation", record["conversations"], conversed),
-        ):
-            shared = sorted(set(ids) & held.keys())
-            if shared:
-                raise ConfigFault(
-                    f"record {held[shared[0]]!r} already serves {', '.join(shared)}, and one "
-                    f"{kind} is served by one record"
-                )
     return found
 
 
@@ -215,7 +207,7 @@ def folder_of(cwd) -> Path | None:
         return None
     try:
         return real(cwd)
-    except ValueError:
+    except ValueError, RuntimeError:
         return None
 
 
@@ -267,15 +259,15 @@ def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
     two may come in either order, so the name decides the table only when the table ends."""
     inside, matched, found = False, None, None
     for index, line in enumerate(text.splitlines()):
-        if _TABLE_HEAD.match(line):
-            if inside and matched and found is not None:
+        head = _TABLE_HEAD.match(line)
+        if inside and (head or re.match(r"^\s*\[", line)):
+            if matched and found is not None:
                 return found
+            inside, matched, found = False, None, None
+        if head:
             inside, matched, found = True, None, None
             continue
         if not inside:
-            continue
-        if re.match(r"^\s*\[", line):
-            inside = False
             continue
         key = re.match(r"^\s*name\s*=\s*(?P<value>.+?)\s*(?:#.*)?$", line)
         if key:
@@ -299,10 +291,10 @@ def extend(home: Path, name: str, until: str, today: dt.date) -> None:
     except (OSError, UnicodeDecodeError) as error:
         raise ConfigFault(f"{path} cannot be read ({error})") from None
     end = _day(until, name)
-    if end <= today:
+    if end < today:
         raise ConfigFault(
-            f"the new end date {end} has passed; give a date after {today}, or the record stays "
-            "expired"
+            f"the new end date {end} has passed; give a date of {today} or later, or the record "
+            "stays expired"
         )
     located = _end_line(text, name)
     if located is None:
@@ -343,7 +335,13 @@ def judge(home: Path) -> dict | None:
     if not isinstance(table, dict):
         raise JudgeFault(f"{path}: `judge` must be a [judge] table")
     command = table.get("command")
-    if not (isinstance(command, str) and command and Path(command).expanduser().is_absolute()):
+    expanded = None
+    if isinstance(command, str) and command:
+        try:
+            expanded = Path(command).expanduser()
+        except (ValueError, RuntimeError) as error:
+            raise JudgeFault(f"{path}: `[judge]` `command` is not a valid path ({error})") from None
+    if expanded is None or not expanded.is_absolute():
         raise JudgeFault(f"{path}: `[judge]` needs `command`, an absolute path (found {command!r})")
     args = table.get("args", [])
     if not (isinstance(args, list) and all(isinstance(a, str) for a in args)):
@@ -356,7 +354,7 @@ def judge(home: Path) -> dict | None:
             f"{path}: `[judge] timeout_seconds` must be a positive number (found {timeout!r})"
         )
     return {
-        "command": Path(command).expanduser(),
+        "command": expanded,
         "args": list(args),
         "timeout_seconds": float(timeout) if timeout is not None else None,
     }
