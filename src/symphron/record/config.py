@@ -191,6 +191,19 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                         f"{conversed[conversation]!r} and {name!r}, both in force"
                     )
         found.append(record)
+    for record in found:
+        if record["until"] >= today:
+            continue
+        for kind, ids, held in (
+            ("session", record["sessions"], served),
+            ("conversation", record["conversations"], conversed),
+        ):
+            shared = sorted(set(ids) & held.keys())
+            if shared:
+                raise ConfigFault(
+                    f"record {held[shared[0]]!r} already serves {', '.join(shared)}, and one "
+                    f"{kind} is served by one record"
+                )
     return found
 
 

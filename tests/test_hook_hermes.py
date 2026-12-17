@@ -100,6 +100,7 @@ class HermesHook(unittest.TestCase):
             (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
         )
         self.assertEqual(status["state"], "done")
+        self.assertFalse((self.ledgers / "questions.jsonl").exists())
 
     def test_the_turn_end_stores_only_the_served_session(self):
         folder = Path(self.folder.name) / "other"

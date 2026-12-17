@@ -258,7 +258,10 @@ def declare(
     ledgers = home.absolute() / "records" / chosen
     if ledgers.exists() and not ledgers.is_dir():
         raise RecordFault(f"the ledgers folder {ledgers} cannot be created: a file is in its place")
-    before = config.read_text(encoding="utf-8") if config.exists() else ""
+    try:
+        before = config.read_text(encoding="utf-8") if config.exists() else ""
+    except (OSError, UnicodeDecodeError) as error:
+        raise RecordFault(f"{config} cannot be read ({error})") from None
     declaration = [
         "[[record]]",
         f"name = {_quoted(chosen)}",

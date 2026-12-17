@@ -128,9 +128,20 @@ def _held_as_declared(groups: list, agent: str, event: str) -> bool:
     return False
 
 
-def _states(document: dict, agent: str) -> dict:
+def _hook_events(document: dict) -> dict:
+    """The document's `hooks` object, every event in it checked to be a list of matcher groups."""
     events = document.get("hooks")
-    events = events if isinstance(events, dict) else {}
+    if events is None:
+        return {}
+    if not isinstance(events, dict):
+        raise InstallFault("the `hooks` value is not an object")
+    for groups in events.values():
+        _commands(groups)
+    return events
+
+
+def _states(document: dict, agent: str) -> dict:
+    events = _hook_events(document)
     report = {}
     for event in ENTRIES[agent]["events"]:
         groups = events.get(event, [])
@@ -147,8 +158,7 @@ def _states(document: dict, agent: str) -> dict:
 def _other_json(document: dict, agent: str) -> dict[str, str]:
     """Every event the document holds, and the programs the entries there run that are not
     Symphron's, joined in the order they sit."""
-    events = document.get("hooks")
-    events = events if isinstance(events, dict) else {}
+    events = _hook_events(document)
     own, found = _command(agent), {}
     for event, groups in events.items():
         names = sorted(
@@ -384,10 +394,13 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     except InstallFault:
         run.rollback()
         raise
-    except Exception as error:
+    except BaseException as error:
         run.rollback()
+        if not isinstance(error, Exception):
+            raise
         raise InstallFault(
-            f"a write failed ({type(error).__name__}: {error}); every file of the run was restored"
+            f"the apply failed ({type(error).__name__}: {error}); "
+            "every file of the run was restored"
         ) from None
     return {"run": run.name if run.items else None, "agents": results}
 

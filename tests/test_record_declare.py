@@ -32,7 +32,7 @@ class Note(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
-    def init(self, extra=()):
+    def init(self, extra=(), scope=None, until="2099-12-31"):
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
@@ -46,9 +46,9 @@ class Note(unittest.TestCase):
                     "--body",
                     str(self.body),
                     "--scope",
-                    str(self.scope),
+                    str(scope or self.scope),
                     "--until",
-                    "2099-12-31",
+                    until,
                     *extra,
                 ]
             )
@@ -77,9 +77,6 @@ class Note(unittest.TestCase):
 
     def test_init_refuses_a_configuration_it_would_break_before_writing_anything(self):
         held = self.home / "records" / "new"
-        held.mkdir(parents=True)
-        note = held / "declared.json"
-        note.write_text('{"body": "previous"}\n', encoding="utf-8")
         config = self.home / "config.toml"
         config.write_text(
             f'[[record]]\nname = "old"\nbody = "{self.body}"\n'
@@ -89,10 +86,40 @@ class Note(unittest.TestCase):
         before = config.read_bytes()
         outside = self.home.parent / "outside"
         outside.mkdir()
-        code, out = self.init(extra=["--scope", str(outside), "--name", "new"])
+        code, out = self.init(extra=["--name", "new"], scope=outside)
         self.assertNotEqual(code, 0)
         self.assertIn("share the ledgers", out)
         self.assertIn("'old'", out)
         self.assertIn("'new'", out)
         self.assertEqual(config.read_bytes(), before)
+        self.assertFalse(held.exists())
+        held.mkdir(parents=True)
+        note = held / "declared.json"
+        note.write_text('{"body": "previous"}\n', encoding="utf-8")
+        code, out = self.init(extra=["--name", "new"], scope=outside)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(config.read_bytes(), before)
         self.assertEqual(note.read_text(encoding="utf-8"), '{"body": "previous"}\n')
+
+    def test_init_refuses_a_session_a_record_in_force_serves_even_when_the_new_one_ended(self):
+        config = self.home / "config.toml"
+        config.write_text(
+            f'[[record]]\nname = "old"\nbody = "{self.body}"\n'
+            'sessions = ["sess-1"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        before = config.read_bytes()
+        outside = self.home.parent / "outside"
+        outside.mkdir()
+        code, out = self.init(
+            extra=["--session", "sess-1", "--name", "new"], scope=outside, until="2020-01-01"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("'old' already serves sess-1", out)
+        self.assertEqual(config.read_bytes(), before)
+
+    def test_init_reports_a_configuration_it_cannot_read(self):
+        (self.home / "config.toml").write_bytes(b"\xff\xfe[[record]]\n")
+        code, out = self.init()
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be read", out)

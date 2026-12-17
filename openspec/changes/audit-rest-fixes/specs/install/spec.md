@@ -29,8 +29,8 @@ its file, not raised as an unexpected error.
 
 - **WHEN** a configuration file is valid JSON and a hook event holds `null` or another value that
   is not a list of matcher groups
-- **THEN** the plan and the check name the file as refused and the apply writes nothing into it,
-  and none of them raises an unexpected error
+- **THEN** the plan refuses the file, the check reports its entries unreadable, the apply writes
+  nothing into it and reports it refused, and none of them raises an unexpected error
 
 ### Requirement: A failed run restores what it wrote
 

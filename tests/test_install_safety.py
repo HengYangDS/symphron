@@ -88,6 +88,19 @@ class ApplyFaults(unittest.TestCase):
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         self.assertEqual(codex["status"], "written")
 
+    def test_a_non_symphron_event_that_is_not_a_list_is_refused_too(self):
+        (self.home / CLAUDE).write_text(
+            json.dumps({"hooks": {"Stop": [], "Notification": None}}) + "\n", encoding="utf-8"
+        )
+        before = (self.home / CLAUDE).read_bytes()
+        report = plan(self.home)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["status"], "refused")
+        report = apply(self.home, self.state)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
+        self.assertEqual((self.home / CLAUDE).read_bytes(), before)
+
     def test_an_unexpected_error_part_way_restores_every_file(self):
         before = {path: (self.home / path).read_bytes() for path in (CLAUDE, CODEX_HOOKS)}
         original = install_module.atomic_text
@@ -104,6 +117,7 @@ class ApplyFaults(unittest.TestCase):
             self.assertRaises(InstallFault) as raised,
         ):
             apply(self.home, self.state)
+        self.assertIn("the apply failed", str(raised.exception))
         self.assertIn("a reader failed", str(raised.exception))
         for path, data in before.items():
             self.assertEqual((self.home / path).read_bytes(), data, path)

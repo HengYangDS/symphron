@@ -412,6 +412,11 @@ def _install(argv: list[str]) -> int:
     operation = {"--apply": "apply", "--uninstall": "uninstall", "--check": "check"}.get(
         operations[0] if operations else "", "plan"
     )
+    if (output_style is not None and operation != "check") or (
+        reply_form is not None and operation == "uninstall"
+    ):
+        print(usage, file=sys.stderr)
+        return 2
     try:
         if operation == "apply":
             report = installer.apply(Path.home(), _home(), reply_form=reply_form)

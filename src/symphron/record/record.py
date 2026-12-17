@@ -136,6 +136,10 @@ def _committed(path: Path, *, strict: bool) -> tuple[list[tuple[str, dict]], int
     except FileNotFoundError:
         if lines:
             raise LedgerFault(path, lines, "is missing, but its head records lines") from None
+        if strict and last != GENESIS:
+            raise LedgerFault(
+                path, 0, "does not match the head (0 lines recorded, or the last line differs)"
+            ) from None
         return [], 0
     out, prev, size = [], GENESIS, 0
     with ledger:
@@ -525,11 +529,6 @@ def store_words(
     already present), and with `with_entries` also every entry the words ledger holds after the
     store."""
     messages = list(messages)
-    for message in messages:
-        if hashlib.sha256(message.text.encode("utf-8")).hexdigest() != message.sha256:
-            raise ValueError(
-                f"message {message.message_id!r} carries a hash that is not the hash of its text"
-            )
     committed, size = committed_entries(path)
     stored: dict[tuple, list[dict]] = {}
     for _, entry in committed:
