@@ -27,7 +27,12 @@ any other difference is different.
 #### Scenario: A button reply seen under another question
 
 - **WHEN** a reply through a button control is stored again under the same record with a different question
-- **THEN** the store stops with an error, because one record is one reply; only answers of a form are told apart by their question
+- **THEN** the store stops with an error, because one record is one reply; only answers of a form are told apart by their question and their position among the form's answers
+
+#### Scenario: Two answers of one form whose questions redact alike
+
+- **WHEN** two answers of one form have questions that become the same text once redacted
+- **THEN** both are stored, each with its own position among the form's answers, and each matches only its own entry on a re-store
 
 #### Scenario: A copy in a forked session
 
@@ -37,7 +42,7 @@ any other difference is different.
 #### Scenario: What a stored message keeps
 
 - **WHEN** a message is stored
-- **THEN** its entry holds its text, the hash of its text, its agent, session, record id, time, origin class and evidence, and for a control reply its control and question
+- **THEN** its entry holds its text, the hash of its text, its agent, session, record id, time, origin class and evidence, for a control reply its control and question, and for an answer of a form its position among the form's answers
 
 ### Requirement: Words are redacted before they are stored
 
@@ -115,3 +120,17 @@ compared whole, and one stored with a redaction is compared with each mark stand
 - **WHEN** a message stored with a redaction is stored again without the message whose scan
   supplied the secret
 - **THEN** it is counted as present, is not scanned, and the store succeeds
+
+## ADDED Requirements
+
+### Requirement: A redacted question still binds its control answer
+
+A control answer SHALL bind a question in the question log when their texts are the same,
+allowing that the words store and the question store redacted different secrets: in either text
+each mark SHALL stand for any text.
+
+#### Scenario: Only one of the two stores redacted the question
+
+- **WHEN** the question in the question log and the question kept on a control answer in the
+  words ledger differ only where one of them holds a redaction mark
+- **THEN** the answer binds the version the question names, in either direction

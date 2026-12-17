@@ -57,6 +57,59 @@ class Approval(unittest.TestCase):
         self.ledgers.add(readings=[reading(entry="D-2", text="Keep the old name.")])
         self.assertIsNone(self.ledgers.state()[("D-2", 1)].approval)
 
+    def test_a_question_redacted_in_the_words_ledger_still_binds_its_answer(self):
+        secret = "Zq8v9Xk2Lm4Np6Qr8St0"
+        shown_text = f"Delete the old checkout with key {secret}? [D-1 v1]"
+        answer_question = "Delete the old checkout with key [已遮:generic-api-key]? [D-1 v1]"
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(folder)
+            ledgers.add(
+                words=[
+                    said("Delete the old checkout.", 0, "rec-w1"),
+                    said(
+                        "认可这一版",
+                        3,
+                        "rec-a1",
+                        source="control",
+                        control="AskUserQuestion",
+                        question=answer_question,
+                    ),
+                ],
+                questions=[
+                    shown(
+                        shown_text, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion"
+                    )
+                ],
+                readings=[reading(text="Delete the old checkout.")],
+            )
+            self.assertEqual(ledgers.state()[("D-1", 1)].state, "confirmed")
+
+    def test_a_question_shown_redacted_still_binds_its_answer(self):
+        shown_text = "Delete the old checkout with key [已遮:generic-api-key]? [D-1 v1]"
+        answer_question = "Delete the old checkout with key Zq8v9Xk2Lm4Np6Qr8St0? [D-1 v1]"
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(folder)
+            ledgers.add(
+                words=[
+                    said("Delete the old checkout.", 0, "rec-w1"),
+                    said(
+                        "认可这一版",
+                        3,
+                        "rec-a1",
+                        source="control",
+                        control="AskUserQuestion",
+                        question=answer_question,
+                    ),
+                ],
+                questions=[
+                    shown(
+                        shown_text, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion"
+                    )
+                ],
+                readings=[reading(text="Delete the old checkout.")],
+            )
+            self.assertEqual(ledgers.state()[("D-1", 1)].state, "confirmed")
+
 
 class ReviewFindings(unittest.TestCase):
     """Each case comes from the independent review of 2026-11-21 00:17."""

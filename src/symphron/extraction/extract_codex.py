@@ -76,6 +76,14 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
     return replies
 
 
+def _completed_without_text(completed: dict) -> dict:
+    """Completed items reduced to what a place keeps of them: their id and time, never the text."""
+    return {
+        turn: [{"id": item.get("id"), "timestamp": item.get("timestamp")} for item in items]
+        for turn, items in completed.items()
+    }
+
+
 class _CodexWalk:
     """What a log's reading carries from one line to the next: the thread it names, the turns and
     their triggers, the messages said and the completed items not matched yet, and the ids already
@@ -96,10 +104,7 @@ class _CodexWalk:
         self.message_ids = set(kept.get("message_ids") or ())
         self.item_ids = set(kept.get("item_ids") or ())
         # a place written before this rule holds message text; only the id and time are kept
-        self.completed = {
-            turn: [{"id": item.get("id"), "timestamp": item.get("timestamp")} for item in items]
-            for turn, items in dict(kept.get("completed") or {}).items()
-        }
+        self.completed = _completed_without_text(dict(kept.get("completed") or {}))
         self.seen = dict(kept.get("seen") or {})
         self.said: list[dict] = []
 
@@ -113,10 +118,7 @@ class _CodexWalk:
             "triggers": self.triggers,
             "message_ids": sorted(self.message_ids),
             "item_ids": sorted(self.item_ids),
-            "completed": {
-                turn: [{"id": item["id"], "timestamp": item["timestamp"]} for item in items]
-                for turn, items in self.completed.items()
-            },
+            "completed": _completed_without_text(self.completed),
             "seen": self.seen,
         }
 
@@ -286,7 +288,7 @@ class _CodexWalk:
                 answered = [reply for reply in replies if reply["answer"].strip()]
                 if not answered:
                     _leave_out(self.result, "no answer")
-                for reply in answered:
+                for index, reply in enumerate(answered):
                     _keep(
                         self.result,
                         agent,
@@ -298,6 +300,7 @@ class _CodexWalk:
                         "; ".join([f"question control={reply['control']}", *clues]),
                         control=reply["control"],
                         question=reply["question"],
+                        index=index,
                     )
                 continue
             if not kept["text"].strip():
@@ -356,7 +359,10 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
         # kept once by the words store
         offset, last_length, last_sha256, place = 0, 0, "", None
     if place is not None and offset == size:
-        return Read([], 0, dict(place), True, 0)
+        kept = dict(place)
+        if "completed" in kept:
+            kept["completed"] = _completed_without_text(kept["completed"] or {})
+        return Read([], 0, kept, True, 0)
     result, began, reached_end = Extraction(), offset, True
     walk = _CodexWalk(result, place)
     with open(path, "rb") as log:

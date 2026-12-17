@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .record import append, conventions, entries, form_controls
+from .record import append, conventions, entries, form_controls, redacted_matches
 
 
 class StateFault(Exception):
@@ -258,7 +258,14 @@ def compute(
     asked: dict[tuple, list[dict]] = defaultdict(list)
     for item in shown:
         if item["kind"] == "question":
-            asked[(item["agent"], item["session"], item.get("control"), item["text"])].append(item)
+            asked[(item["agent"], item["session"], item.get("control"))].append(item)
+
+    def asks(shown_text: str, answer_text: str) -> bool:
+        """Whether an answer names the question shown: the two stores may have redacted different
+        secrets of the same text, so in either text each mark stands for any text."""
+        return redacted_matches(shown_text, answer_text) or redacted_matches(
+            answer_text, shown_text
+        )
 
     def bound(item: dict) -> tuple[str, int] | None:
         """The version a shown item names, if it exists and was written strictly before it was
@@ -313,10 +320,8 @@ def compute(
             )
         found = [
             s
-            for s in asked.get(
-                (answer["agent"], answer["session"], answer["control"], answer["question"]), []
-            )
-            if s["_at"] < answer["_at"]
+            for s in asked.get((answer["agent"], answer["session"], answer["control"]), [])
+            if s["_at"] < answer["_at"] and asks(s["text"], answer["question"])
         ]
         if answer.get("asked_in"):
             found = [s for s in found if s.get("call_id") == answer["asked_in"]]

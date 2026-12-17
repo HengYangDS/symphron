@@ -29,12 +29,14 @@ _ACTIONS = {"q": "quit", "s": "skip", "r": "reject"}
 
 def message_identity(entry: dict) -> tuple:
     """What names one message of the person across the proposals and reviews ledgers."""
+    index = (entry["index"],) if "index" in entry else ()
     return (
         entry.get("agent"),
         entry.get("session"),
         entry.get("message_id"),
         entry.get("time"),
         entry.get("question"),
+        *index,
     )
 
 
@@ -69,15 +71,15 @@ def words_by_identity(path: Path, *, words: Iterable[dict] | None = None) -> dic
         words = entries(path) if path.exists() else ()
     found: dict[tuple, dict] = {}
     for word in words:
-        found[
-            (
-                word.get("agent"),
-                word.get("session"),
-                word.get("message_id"),
-                word.get("timestamp"),
-                word.get("question"),
-            )
-        ] = word
+        identity = (
+            word.get("agent"),
+            word.get("session"),
+            word.get("message_id"),
+            word.get("timestamp"),
+            word.get("question"),
+            *((word["index"],) if "index" in word else ()),
+        )
+        found[identity] = word
     return found
 
 
@@ -233,6 +235,7 @@ def _ask(card: dict, levels: list[str]) -> str:
         "message_id": card["entry"]["message_id"],
         "time": card["entry"]["time"],
         **({"question": card["entry"]["question"]} if card["entry"].get("question") else {}),
+        **({"index": card["entry"]["index"]} if "index" in card["entry"] else {}),
         "sha256": card["entry"].get("sha256"),
         "at": card["at"],
         "verdict": "rejected" if rejected else "accepted",

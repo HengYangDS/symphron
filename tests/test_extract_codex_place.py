@@ -135,6 +135,21 @@ class ReadFromAPlace(unittest.TestCase):
         self.assertNotIn("One.", json.dumps(third.place))
         self.assertEqual([m.text for m in third.messages], ["Two."])
 
+    def test_an_unchanged_log_returns_an_old_place_without_its_text(self):
+        self.write([meta(), turn("composer"), said("One.", "i-1")])
+        first = read_codex(self.path)
+        old = json.loads(json.dumps(first.place))
+        old["completed"] = {
+            "t-1": [{"id": "i-1", "timestamp": "2031-01-02T03:04:02.000Z", "text": "secret"}]
+        }
+        again = read_codex(self.path, old)
+        self.assertEqual(again.messages, [])
+        self.assertNotIn("secret", json.dumps(again.place))
+        self.assertEqual(
+            again.place["completed"],
+            {"t-1": [{"id": "i-1", "timestamp": old["completed"]["t-1"][0]["timestamp"]}]},
+        )
+
     def test_a_read_stopped_at_the_deadline_leaves_the_bytes_it_did_not_read(self):
         self.write([meta(), turn("composer"), said("One.", "i-1")])
         first = read_codex(self.path, deadline=time.monotonic() - 1)

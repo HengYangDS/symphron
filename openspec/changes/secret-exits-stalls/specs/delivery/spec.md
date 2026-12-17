@@ -29,3 +29,9 @@ written.
   recognises
 - **THEN** the sidecar receives that turn with the token replaced by a mark, or receives no
   context when the deadline leaves no time to scan it
+
+#### Scenario: Two answers of one form whose questions redact alike
+
+- **WHEN** both answers of a form have questions that become the same text once redacted and each
+  is judged
+- **THEN** each has its own proposal entry, carrying its own position among the form's answers
