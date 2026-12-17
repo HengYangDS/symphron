@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import sqlite3
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -73,6 +74,7 @@ def _stops_on_an_unexpected_shape(extract):
             RecursionError,
             TypeError,
             ValueError,
+            sqlite3.Error,
         ) as error:
             raise UnknownFormat(
                 f"a record has a shape this extraction does not expect "

@@ -299,10 +299,19 @@ def _groups(events: list[dict], sessions: dict) -> dict[tuple, list[dict]]:
 
 
 def _said(
-    result: Extraction, events: list[dict], sessions: dict, criteria: dict, wanted: set | None
+    result: Extraction,
+    events: list[dict],
+    sessions: dict,
+    criteria: dict,
+    wanted: set | None,
+    *,
+    session: str | None = None,
+    through: int = 0,
 ) -> None:
     """Return the one message each group of copies states, where it was first said. `wanted` limits
-    this to the groups whose returned copy is one of these rows; None returns every group."""
+    this to the groups whose returned copy is one of these rows; None returns every group. A
+    group whose copy was already returned by `session` counts its new rows as another stored
+    copy, not as the message again."""
     agent = criteria["agent"]
     for copies in _groups(events, sessions).values():
         if len({copy["content"].strip() for copy in copies}) > 1:
@@ -315,6 +324,15 @@ def _said(
         standing = [copy for copy in kept if copy["standing"]]
         chosen = (standing or kept)[-1]
         if wanted is not None and chosen["row"] not in wanted:
+            continue
+        if (
+            session is not None
+            and holder == session
+            and any(copy["row"] <= through for copy in kept)
+        ):
+            for copy in kept:
+                if copy["row"] > through:
+                    _leave_out(result, "another stored copy of the same message")
             continue
         for copy in copies:
             if copy["session"] != holder:
@@ -372,6 +390,7 @@ def extract_hermes(path: Path) -> Extraction:
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
         _columns(db, "messages", criteria["message_columns"], criteria["agent"])
         _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
         sessions = _sessions(db, criteria)
@@ -383,17 +402,24 @@ def extract_hermes(path: Path) -> Extraction:
     return result
 
 
-def _to_a_message_boundary(rows: list, deadline: float | None) -> tuple[list, int]:
-    """The rows a read takes now and how many it leaves. Past `deadline` (a `time.monotonic()`
-    value) a read stops where the message changes, so that a message's copies are decided
-    together, and it takes at least one message, so that every read moves."""
-    if deadline is None or not rows:
-        return rows, 0
-    for number in range(1, len(rows)):
-        changed = rows[number]["message_uid"] != rows[number - 1]["message_uid"]
-        if changed and time.monotonic() >= deadline:
-            return rows[:number], len(rows) - number
-    return rows, 0
+def _rows_until(db: sqlite3.Connection, session: str, through: int, deadline: float | None):
+    """The rows a read takes now and how many it leaves. The rows are streamed, and past
+    `deadline` (a `time.monotonic()` value) a read stops where the message changes, so that a
+    message's copies are decided together, and it takes at least one message, so that every read
+    moves."""
+    total = db.execute(
+        "SELECT COUNT(*) FROM messages WHERE session_id = ? AND id > ?", (session, through)
+    ).fetchone()[0]
+    rows, last = [], None
+    for row in db.execute(
+        "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id", (session, through)
+    ):
+        if rows and row["message_uid"] != last and deadline is not None:
+            if time.monotonic() >= deadline:
+                break
+        rows.append(row)
+        last = row["message_uid"]
+    return rows, total - len(rows)
 
 
 @_stops_on_an_unexpected_shape
@@ -416,18 +442,13 @@ def read_hermes(
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
         _columns(db, "messages", criteria["message_columns"], criteria["agent"])
         _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
         sessions = _sessions(db, criteria)
-        rows = (
-            db.execute(
-                "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id",
-                (session, through),
-            ).fetchall()
-            if session in sessions
-            else []
+        rows, left_over = (
+            _rows_until(db, session, through, deadline) if session in sessions else ([], 0)
         )
-        rows, left_over = _to_a_message_boundary(rows, deadline)
         _known_roles(rows, criteria)
         chain = _chain(sessions, session) if session in sessions else []
         uids = sorted(
@@ -437,18 +458,21 @@ def read_hermes(
                 if isinstance(row["message_uid"], str) and row["message_uid"]
             }
         )
-        copies = (
-            db.execute(
-                "SELECT * FROM messages WHERE session_id IN ("
-                + ", ".join("?" * len(chain))
-                + ") AND message_uid IN ("
-                + ", ".join("?" * len(uids))
-                + ") ORDER BY id",
-                (*chain, *uids),
-            ).fetchall()
-            if chain and uids
-            else []
-        )
+        copies = []
+        batch = max(1, 999 - len(chain))
+        for start in range(0, len(uids), batch) if chain else ():
+            chunk = uids[start : start + batch]
+            copies.extend(
+                db.execute(
+                    "SELECT * FROM messages WHERE session_id IN ("
+                    + ", ".join("?" * len(chain))
+                    + ") AND message_uid IN ("
+                    + ", ".join("?" * len(chunk))
+                    + ") ORDER BY id",
+                    (*chain, *chunk),
+                ).fetchall()
+            )
+        copies.sort(key=lambda row: row["id"])
     finally:
         db.close()
     # a new row with no uid is not one of the copies asked for, and the whole read stops on it or
@@ -463,6 +487,8 @@ def read_hermes(
         sessions,
         criteria,
         set(new),
+        session=session,
+        through=through,
     )
     place = {"through": max(new, default=through)}
     return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)

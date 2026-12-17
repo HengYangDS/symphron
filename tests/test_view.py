@@ -379,6 +379,13 @@ class SecondReview(unittest.TestCase):
         ).text
         self.assertIn("First part. […]", text)
 
+    def test_a_chinese_reading_is_cut_at_its_first_full_stop(self):
+        text = self.run_projection(
+            "### D-1 · decision · active\n\n- Reading: 第一句。第二句。\n"
+        ).text
+        self.assertIn("第一句。 […]", text)
+        self.assertNotIn("第二句", text)
+
     def test_a_readings_entry_without_its_fields(self):
         append(self.ledgers.readings, [{}])
         with self.assertRaises(StateFault):

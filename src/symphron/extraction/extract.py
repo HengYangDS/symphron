@@ -117,7 +117,13 @@ class ClaudeCodeWords:
                     continue
                 asks = block.get("input") or {}
                 if control["shape"] == "form":
-                    self.asked[block.get("id")] = control["tool"]
+                    call_id = block.get("id")
+                    if not isinstance(call_id, str) or not call_id:
+                        raise UnknownFormat(
+                            f"record {record.get('uuid')!r} calls {control['tool']} without "
+                            "an id, so its answer could not be tied to it"
+                        )
+                    self.asked[call_id] = control["tool"]
                     self.offered = None  # a newer question withdraws buttons offered before it
                 else:
                     options = asks.get(control["options"]) or []
@@ -173,6 +179,9 @@ class ClaudeCodeWords:
             if _tool_results(record, self.refused_markers).get(self.offered[3]):
                 self.offered = None  # refused before it ran: the buttons were never shown
         if tool_result and not form:
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    self.asked.pop(block.get("tool_use_id"), None)
             _leave_out(
                 result, "tool result"
             )  # part of the agent's own turn: an offer made in it stays open
@@ -199,6 +208,8 @@ class ClaudeCodeWords:
                 None,
             )
             tool = self.asked.get(call) if call else None
+            if call:
+                self.asked.pop(call, None)
             for question, answer in answers.items():
                 if not isinstance(answer, str):
                     raise UnknownFormat(

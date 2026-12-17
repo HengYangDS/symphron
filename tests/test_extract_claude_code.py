@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import extract_claude_code
+from symphron.extraction import Extraction, UnknownFormat, extract_claude_code
+from symphron.extraction import extract as extract_module
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 
@@ -367,6 +368,106 @@ class ExtractClaudeCode(unittest.TestCase):
             [("pending", "origin.kind=human contradicts promptSource=system")],
         )
         self.assertEqual(result.counts["contradictions"], 1)
+
+    def test_an_answered_form_call_leaves_the_state_and_a_later_record_naming_it_is_left_out(self):
+        question = "Which layout?"
+        asking = assistant_tool_use(
+            "AskUserQuestion", "t-1", {"questions": [{"question": question}]}
+        )
+        answered = user(
+            [{"type": "tool_result", "tool_use_id": "t-1", "content": "answered"}],
+            "u-5",
+            toolUseResult={
+                "questions": [{"question": question}],
+                "answers": {question: "Landscape"},
+            },
+        )
+        again = user(
+            [{"type": "tool_result", "tool_use_id": "t-1", "content": "answered"}],
+            "u-6",
+            toolUseResult={
+                "questions": [{"question": question}],
+                "answers": {question: "Portrait"},
+            },
+        )
+        result = Extraction()
+        words = extract_module.ClaudeCodeWords(result)
+        for record in (asking, answered):
+            words.feed(record)
+
+        self.assertEqual(words.state()["asked"], {})
+        words.feed(again)
+        self.assertEqual([m.text for m in result.messages], ["Landscape"])
+        self.assertEqual(result.left_out, {"answers whose question is not in this record": 1})
+
+    def test_a_refused_form_call_leaves_the_state(self):
+        asking = assistant_tool_use(
+            "AskUserQuestion", "t-1", {"questions": [{"question": "Keep it?"}]}
+        )
+        refused = user(
+            [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "t-1",
+                    "is_error": True,
+                    "content": "<tool_use_error>InputValidationError: header</tool_use_error>",
+                }
+            ],
+            "u-1",
+        )
+        result = Extraction()
+        words = extract_module.ClaudeCodeWords(result)
+        for record in (asking, refused):
+            words.feed(record)
+
+        self.assertEqual(words.state()["asked"], {})
+
+    def test_a_form_call_without_an_id_stops_the_run(self):
+        record = {
+            "type": "assistant",
+            "uuid": "a-1",
+            "sessionId": SESSION,
+            "timestamp": "2031-01-02T03:04:00.000Z",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "AskUserQuestion",
+                        "input": {"questions": [{"question": "Which?"}]},
+                    }
+                ],
+            },
+        }
+
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([record])
+        self.assertIn("a-1", str(raised.exception))
+
+    def test_a_peer_turn_origin_without_an_origin_is_pending_not_generated(self):
+        result = self.run_on([user("Relayed from another session.", "u-60", turnOrigin="peer")])
+
+        self.assertEqual(
+            [(m.source, m.text, m.evidence) for m in result.messages],
+            [("pending", "Relayed from another session.", "no origin stated")],
+        )
+        self.assertEqual(result.left_out, {})
+
+    def test_command_and_shell_output_prefixes_are_left_out(self):
+        prefixes = (
+            "<bash-stdout>",
+            "<bash-stderr>",
+            "<local-command-stderr>",
+            "<command-message>",
+        )
+        records = [
+            user(f"{tag}output{tag.replace('<', '</')}", f"g-{number}", origin={"kind": "human"})
+            for number, tag in enumerate(prefixes)
+        ]
+        result = self.run_on(records)
+
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.left_out, {"starts with a prefix the client writes": 4})
 
 
 if __name__ == "__main__":

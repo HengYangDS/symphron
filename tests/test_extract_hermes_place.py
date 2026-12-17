@@ -5,10 +5,33 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from hermes_store import SESSION, append, clarify, response, session, store
 
-from symphron.extraction import UnknownFormat, read_hermes
+from symphron.extraction import UnknownFormat, extract_hermes, read_hermes
+
+
+class _Proxy:
+    """A connection that records every statement and refuses more bound values than an old
+    SQLite build allows."""
+
+    def __init__(self, inner):
+        object.__setattr__(self, "_inner", inner)
+        object.__setattr__(self, "_statements", [])
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._inner, name, value)
+
+    def execute(self, sql, params=()):
+        self._statements.append(sql)
+        if len(params) > 999:
+            raise sqlite3.OperationalError("too many SQL variables")
+        return self._inner.execute(sql, params)
 
 
 class ReadFromAPlace(unittest.TestCase):
@@ -163,6 +186,61 @@ class ReadFromAPlace(unittest.TestCase):
 
         second = read_hermes(path, SESSION, first.place, deadline=0.0)
         self.assertEqual([m.text for m in second.messages], ["Two."])
+
+    def test_a_new_copy_of_a_message_already_returned_is_not_returned_again(self):
+        path = self.build([session()], [{"content": "Rename the module.", "message_uid": "uid-a"}])
+        first = read_hermes(path, SESSION)
+        self.assertEqual([m.text for m in first.messages], ["Rename the module."])
+
+        append(path, [{"content": "Rename the module.", "message_uid": "uid-a", "active": 1}])
+        second = read_hermes(path, SESSION, first.place)
+        self.assertEqual(second.messages, [])
+        self.assertEqual(second.place["through"], 2)
+
+    def test_a_file_that_is_not_a_database_stops_the_read_with_unknown_format(self):
+        path = Path(self.folder.name) / "state.db"
+        path.write_text("not a database", encoding="utf-8")
+
+        with self.assertRaises(UnknownFormat):
+            read_hermes(path, SESSION)
+        with self.assertRaises(UnknownFormat):
+            extract_hermes(path)
+
+    def test_uids_are_bound_in_bounded_chunks(self):
+        path = self.build(
+            [session()], [{"content": f"Message {number}."} for number in range(1100)]
+        )
+        real_connect = sqlite3.connect
+        connections = []
+
+        def connect(*args, **named):
+            proxy = _Proxy(real_connect(*args, **named))
+            connections.append(proxy)
+            return proxy
+
+        with mock.patch.object(sqlite3, "connect", connect):
+            read = read_hermes(path, SESSION)
+
+        self.assertEqual(len(read.messages), 1100)
+        self.assertEqual(read.messages[-1].text, "Message 1099.")
+        self.assertTrue(connections)
+
+    def test_sessions_rows_and_copies_are_read_in_one_transaction(self):
+        path = self.build([session()], [{"content": "First."}])
+        real_connect = sqlite3.connect
+        connections = []
+
+        def connect(*args, **named):
+            proxy = _Proxy(real_connect(*args, **named))
+            connections.append(proxy)
+            return proxy
+
+        with mock.patch.object(sqlite3, "connect", connect):
+            extract_hermes(path)
+            read_hermes(path, SESSION)
+
+        for proxy in connections:
+            self.assertEqual(proxy._statements[0].strip().upper(), "BEGIN")
 
 
 if __name__ == "__main__":
