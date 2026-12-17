@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from local_zone import OFFSET, local_zone
 from test_record_in_force import BODY, SESSION, Case
 
 from symphron.delivery import handle
@@ -322,6 +323,26 @@ class DefectsFoundByReview(Case):
         self.assertEqual(code, 0, out)
         self.assertIn("carriers: claude-code", out)
         self.assertEqual(len(reads), 1)
+
+    def test_status_reads_the_last_delivery_and_every_carrier_from_the_log(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        ledgers.mkdir(parents=True)
+        lines = [
+            json.dumps({"at": "2031-01-01T18:20:00Z", "chars": 100, "agent": "claude-code"}),
+            "not a line",
+            json.dumps({"at": "2031-01-01T18:25:00Z", "chars": 120, "agent": "hermes"}),
+            json.dumps({"at": "2031-01-01T18:30:00Z", "chars": 140, "agent": "claude-code"}),
+        ]
+        (ledgers / "deliveries.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with local_zone():
+            code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"last delivery: 2031-01-02 00:15:00{OFFSET}, 140 characters", out)
+        self.assertIn("carriers: claude-code, hermes", out)
+
+    def test_a_working_directory_with_an_unknown_user_names_no_folder(self):
+        self.assertIsNone(config_module.folder_of("~zz_nosuchuser_zz/x"))
 
 
 if __name__ == "__main__":

@@ -118,6 +118,36 @@ class Note(unittest.TestCase):
         self.assertIn("'old' already serves sess-1", out)
         self.assertEqual(config.read_bytes(), before)
 
+    def test_init_refuses_a_session_a_record_in_force_lists_as_a_conversation(self):
+        config = self.home / "config.toml"
+        config.write_text(
+            f'[[record]]\nname = "old"\nbody = "{self.body}"\n'
+            'conversations = ["sess-1"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        before = config.read_bytes()
+        outside = self.home.parent / "outside"
+        outside.mkdir()
+        code, out = self.init(extra=["--session", "sess-1", "--name", "new"], scope=outside)
+        self.assertNotEqual(code, 0)
+        self.assertIn("'old' already serves sess-1", out)
+        self.assertEqual(config.read_bytes(), before)
+
+    def test_init_refuses_a_conversation_a_record_in_force_lists_as_a_session(self):
+        config = self.home / "config.toml"
+        config.write_text(
+            f'[[record]]\nname = "old"\nbody = "{self.body}"\n'
+            'sessions = ["conv-1"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        before = config.read_bytes()
+        outside = self.home.parent / "outside"
+        outside.mkdir()
+        code, out = self.init(extra=["--conversation", "conv-1", "--name", "new"], scope=outside)
+        self.assertNotEqual(code, 0)
+        self.assertIn("'old' already serves conv-1", out)
+        self.assertEqual(config.read_bytes(), before)
+
     def test_init_reports_a_configuration_it_cannot_read(self):
         (self.home / "config.toml").write_bytes(b"\xff\xfe[[record]]\n")
         code, out = self.init()
