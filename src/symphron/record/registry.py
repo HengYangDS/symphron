@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import reading
-from .config import NAME, ConfigFault, _day, overlap, path_of, real, records
+from .config import NAME, ConfigFault, _day, path_of, real, records
 from .config import extend as config_extend
 from .view import BodyFault, body_defects, parse_body
 
@@ -248,25 +248,12 @@ def declare(
     for root in roots:
         if not root.is_dir():
             raise RecordFault(f"the scope {root} is not a directory")
-    declared = records(home, dt.date.today())
     chosen = name or path.stem
     if not NAME.fullmatch(chosen):
         raise RecordFault(f"`--name` must be letters, digits, '.', '_' or '-' (found {chosen!r})")
-    if any(record["name"].casefold() == chosen.casefold() for record in declared):
-        raise RecordFault(f"a record named {chosen!r} is already declared")
     if until is None:
         raise RecordFault("`record init` needs `--until`, the date the record stops being in force")
     end = _day(until, chosen)
-    overlap(declared, roots)
-    for record in declared:
-        held = set(record["sessions"]) & set(sessions) or set(record["conversations"]) & set(
-            conversations
-        )
-        if held and record["until"] >= dt.date.today():
-            raise RecordFault(
-                f"record {record['name']!r} already serves {', '.join(sorted(held))}, and one "
-                "session is served by one record"
-            )
     config = path_of(home)
     ledgers = home.absolute() / "records" / chosen
     if ledgers.exists() and not ledgers.is_dir():
@@ -288,9 +275,12 @@ def declare(
         "",
     ]
     joined = before if not before or before.endswith("\n") else before + "\n"
+    written = joined + "\n".join(declaration)
+    today = dt.date.today()
+    added = next(record for record in records(home, today, written) if record["name"] == chosen)
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
-        reading.replace_file(config, (joined + "\n".join(declaration)).encode("utf-8"))
+        reading.replace_file(config, written.encode("utf-8"))
     except OSError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
     note = ledgers / "declared.json"
@@ -304,5 +294,4 @@ def declare(
         raise RecordFault(
             f"the record is declared, but its adoption note cannot be written ({error})"
         ) from None
-    added = next(r for r in records(home, dt.date.today()) if r["name"] == chosen)
-    return _report(added, dt.date.today())
+    return _report(added, today)

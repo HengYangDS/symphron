@@ -44,6 +44,12 @@ STUB = textwrap.dedent(
     mode = (here / "mode").read_text().strip() if (here / "mode").exists() else "proposal"
     if mode == "sleep":
         time.sleep(30)
+    if mode == "child":
+        import subprocess
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        (here / "child.pid").write_text(str(child.pid))
+        time.sleep(30)
     if mode == "not_ready":
         print(json.dumps({{"kind": "ambiguous", "target": None, "reading": None,
             "language": "unknown", "confidence": 0.0, "evidence_span": "",
@@ -445,6 +451,32 @@ class Proposes(JudgeCase):
         answer = self.proposals()[-1]["answer"]
         self.assertEqual(answer["kind"], "ambiguous")
         self.assertIn("deadline", answer["abstain_reason"])
+
+    def test_a_slow_sidecar_takes_every_process_it_started_with_it(self):
+        import signal
+        import time
+
+        self.mode("child")
+        (self.home / "config.toml").write_text(
+            (self.home / "config.toml")
+            .read_text()
+            .replace("timeout_seconds = 2", "timeout_seconds = 1.0"),
+            encoding="utf-8",
+        )
+        self.run_hook("Stop")
+        answer = self.proposals()[-1]["answer"]
+        self.assertEqual(answer["kind"], "ambiguous")
+        self.assertIn("deadline", answer["abstain_reason"])
+        pid = int((self.bin / "child.pid").read_text())
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                os.kill(pid, signal.SIGKILL if time.monotonic() >= deadline else 0)
+            except ProcessLookupError:
+                break
+            if time.monotonic() >= deadline:
+                self.fail(f"the sidecar's child process {pid} still runs after the deadline")
+            time.sleep(0.05)
 
     def test_a_malformed_judge_table_keeps_the_update_and_records_the_fault(self):
         (self.home / "config.toml").write_text(

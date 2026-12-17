@@ -73,7 +73,7 @@ class HermesHook(unittest.TestCase):
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
         ]
         self.assertEqual(len(log), 1)
-        self.assertTrue(log[0]["ok"])
+        self.assertNotIn("ok", log[0])
         self.assertEqual(log[0]["session"], SESSION)
 
     def test_the_output_is_one_context_object(self):
@@ -153,6 +153,7 @@ class HermesHook(unittest.TestCase):
         output = handle_hermes(self.payload(), self.home, store=self.store)
         self.assertIn("projection failed", output["context"])
         self.assertIn(str(self.body), output["context"])
+        self.assertFalse((self.ledgers / "deliveries.jsonl").exists())
 
     def test_the_entry_reads_hermes_payloads_from_standard_input(self):
         home = Path(self.folder.name) / "hermes"

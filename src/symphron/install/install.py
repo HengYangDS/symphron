@@ -9,11 +9,10 @@ from __future__ import annotations
 import copy
 import json
 import shutil
-import tomllib
-from importlib import resources
 from pathlib import Path
 
 from .. import reading
+from ..extraction import conventions
 from . import entry_name, hermes_hooks
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, sha256
@@ -22,9 +21,7 @@ from .install_run import Run
 BEGIN = "<!-- symphron:reply-form:begin -->"
 END = "<!-- symphron:reply-form:end -->"
 # Each hook entry's timeout, as the conventions declare it for the hook's update to fit inside.
-TIMEOUT = tomllib.loads(
-    (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
-)["hook"]["timeout_seconds"]
+TIMEOUT = conventions()["hook"]["timeout_seconds"]
 
 # The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
 # Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
@@ -137,9 +134,10 @@ def _states(document: dict, agent: str) -> dict:
     report = {}
     for event in ENTRIES[agent]["events"]:
         groups = events.get(event, [])
+        commands = _commands(groups)
         if _held_as_declared(groups, agent, event):
             report[event] = "present"
-        elif _command(agent) in _commands(groups):
+        elif _command(agent) in commands:
             report[event] = "stale"
         else:
             report[event] = "missing"
@@ -386,10 +384,10 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     except InstallFault:
         run.rollback()
         raise
-    except OSError as error:
+    except Exception as error:
         run.rollback()
         raise InstallFault(
-            f"a write failed ({error}); every file of the run was restored"
+            f"a write failed ({type(error).__name__}: {error}); every file of the run was restored"
         ) from None
     return {"run": run.name if run.items else None, "agents": results}
 
@@ -409,18 +407,26 @@ def uninstall(state: Path) -> dict:
         manifest_path = run / "manifest.json"
         try:
             manifest = reading.loads(manifest_path.read_text(encoding="utf-8"))
+            if not (isinstance(manifest, dict) and isinstance(manifest.get("items"), list)):
+                raise ValueError("the manifest has no list of items")
         except (OSError, ValueError) as error:
             kept.append(run.name)
             files.append({"file": str(manifest_path), "status": f"interrupted: {error}"})
             continue
         drift = False
         for item in manifest["items"]:
-            path = Path(item["file"])
+            named = item.get("file") if isinstance(item, dict) else None
             try:
+                path = Path(item["file"])
                 result = _remove_item(run, item, path)
-            except InstallFault as fault:
+            except Exception as error:
                 drift = True
-                files.append({"file": str(path), "status": f"refused: {fault}"})
+                files.append(
+                    {
+                        "file": named if isinstance(named, str) else str(manifest_path),
+                        "status": f"refused: {type(error).__name__}: {error}",
+                    }
+                )
                 continue
             files.append(result)
             if result["status"] in ("mismatch", "missing"):

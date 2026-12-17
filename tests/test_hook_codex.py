@@ -102,7 +102,7 @@ class CodexHook(unittest.TestCase):
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
         ]
         self.assertEqual(len(log), 1)
-        self.assertTrue(log[0]["ok"])
+        self.assertNotIn("ok", log[0])
         self.assertEqual(log[0]["session"], SESSION)
 
     def test_a_resumed_compacted_or_forked_session_start_receives_the_projection(self):
@@ -160,6 +160,7 @@ class CodexHook(unittest.TestCase):
         output = handle_codex(self.payload(), self.home)
         self.assertIn("projection failed", self.context(output))
         self.assertIn(str(self.body), self.context(output))
+        self.assertFalse((self.ledgers / "deliveries.jsonl").exists())
 
     def test_the_entry_reads_codex_payloads_from_standard_input(self):
         stdin, stdout = io.StringIO(json.dumps(self.payload())), io.StringIO()

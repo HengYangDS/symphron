@@ -185,5 +185,60 @@ class Secrets(unittest.TestCase):
             self.assertEqual(store_questions(questions, QuestionLog(questions=[question])), (0, 1))
 
 
+class StoreChecks(unittest.TestCase):
+    """A store refuses an entry the state computation would refuse, before appending anything."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = Path(self.folder.name) / "words.jsonl"
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_message_whose_time_has_no_zone_is_refused_and_not_stored(self):
+        from symphron.record import StateFault
+
+        with self.assertRaises(StateFault) as raised:
+            store_words(
+                self.path, [message("hello", record="rec-1", timestamp="2031-01-02T03:04:05")]
+            )
+        self.assertIn("without a zone", str(raised.exception))
+        self.assertFalse(self.path.exists())
+
+    def test_a_message_with_no_source_is_refused_and_not_stored(self):
+        from symphron.record import StateFault
+
+        with self.assertRaises(StateFault):
+            store_words(self.path, [message("hello", record="rec-1", source=None)])
+        self.assertFalse(self.path.exists())
+
+    def test_a_question_whose_time_has_no_zone_is_refused_and_not_stored(self):
+        from symphron.record import StateFault
+
+        text = "is this right?"
+        question = Shown(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2031-01-02T03:01:00",
+            position=0,
+            text=text,
+            sha256=hashlib.sha256(text.encode()).hexdigest(),
+            kind="question",
+        )
+        questions = Path(self.folder.name) / "questions.jsonl"
+        with self.assertRaises(StateFault):
+            store_questions(questions, QuestionLog(questions=[question]))
+        self.assertFalse(questions.exists())
+
+    def test_a_batch_with_one_bad_message_stores_none_of_it(self):
+        from symphron.record import StateFault
+
+        batch = [message("good", record="rec-1"), message("bad", record="rec-2", timestamp="bad")]
+        with self.assertRaises(StateFault):
+            store_words(self.path, batch)
+        self.assertFalse(self.path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

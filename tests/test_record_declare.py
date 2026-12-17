@@ -32,7 +32,7 @@ class Note(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
-    def init(self):
+    def init(self, extra=()):
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
@@ -49,6 +49,7 @@ class Note(unittest.TestCase):
                     str(self.scope),
                     "--until",
                     "2099-12-31",
+                    *extra,
                 ]
             )
         return code, out.getvalue()
@@ -73,3 +74,25 @@ class Note(unittest.TestCase):
         self.assertEqual(self.note.read_text(encoding="utf-8"), '{"body": "previous"}\n')
         leftovers = [p.name for p in self.ledgers.iterdir() if p.name.endswith(".tmp")]
         self.assertEqual(leftovers, [])
+
+    def test_init_refuses_a_configuration_it_would_break_before_writing_anything(self):
+        held = self.home / "records" / "new"
+        held.mkdir(parents=True)
+        note = held / "declared.json"
+        note.write_text('{"body": "previous"}\n', encoding="utf-8")
+        config = self.home / "config.toml"
+        config.write_text(
+            f'[[record]]\nname = "old"\nbody = "{self.body}"\n'
+            f'scope = ["{self.scope}"]\nledgers = "{held}"\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        before = config.read_bytes()
+        outside = self.home.parent / "outside"
+        outside.mkdir()
+        code, out = self.init(extra=["--scope", str(outside), "--name", "new"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("share the ledgers", out)
+        self.assertIn("'old'", out)
+        self.assertIn("'new'", out)
+        self.assertEqual(config.read_bytes(), before)
+        self.assertEqual(note.read_text(encoding="utf-8"), '{"body": "previous"}\n')

@@ -1,0 +1,74 @@
+"""CLI flags the commands do not take are refused with the usage and exit status 2, and leave
+their configuration as it was; on invented records only."""
+
+import io
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from symphron.cli import main
+
+BODY = """### D-1 · decision · active
+
+- Words: 「Keep the public API unchanged.」
+"""
+
+
+class RefusedFlags(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        root = Path(self.folder.name)
+        self.home = root / "symphron"
+        self.home.mkdir()
+        self.body = root / "record.md"
+        self.body.write_text(BODY, encoding="utf-8")
+        self.inside = root / "work"
+        self.inside.mkdir()
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.inside}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def run_cli(self, *arguments):
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
+            redirect_stdout(out),
+            redirect_stderr(out),
+        ):
+            code = main(list(arguments))
+        return code, out.getvalue()
+
+    def test_record_extend_refuses_a_body_it_does_not_take(self):
+        before = (self.home / "config.toml").read_bytes()
+        code, out = self.run_cli(
+            "record",
+            "extend",
+            "--name",
+            "invented",
+            "--until",
+            "2099-12-31",
+            "--body",
+            str(self.home.parent / "other.md"),
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("usage:", out)
+        self.assertEqual((self.home / "config.toml").read_bytes(), before)
+
+    def test_proposals_review_refuses_a_mode_flag(self):
+        for flag in ("--stats", "--accepted"):
+            with self.subTest(flag=flag):
+                code, out = self.run_cli("proposals", "review", flag)
+                self.assertEqual(code, 2)
+                self.assertIn("usage:", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

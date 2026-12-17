@@ -123,37 +123,12 @@ def _checked(path: Path, number: int, line: bytes, prev: str) -> tuple[str, dict
     return _digest(line), record["entry"]
 
 
-def _chain(path: Path) -> Iterator[tuple[str, dict]]:
-    """Each entry of the whole file with the hash of its line, checking the chain as it goes and,
-    at the end, against the head, which pins the count and the last line so that an edited or
-    removed last line shows. Lines after the head (an append interrupted before its head was
-    written) are a fault here."""
-    prev, number = GENESIS, 0
-    try:
-        ledger = open(path, "rb")
-    except FileNotFoundError:
-        ledger = None
-    if ledger is not None:
-        with ledger:
-            for number, line in enumerate(ledger, start=1):
-                prev, entry = _checked(path, number, line, prev)
-                yield prev, entry
-    lines, last = _read_head(path)
-    if (lines, last) != (number, prev):
-        raise LedgerFault(
-            path,
-            max(lines, number),
-            f"does not match the head ({lines} lines recorded, {number} found, "
-            "or the last line differs)",
-        )
-
-
-def committed_entries(path: Path) -> tuple[list[tuple[str, dict]], int]:
+def _committed(path: Path, *, strict: bool) -> tuple[list[tuple[str, dict]], int]:
     """The entries the head commits, each with the hash of its line, and their length in bytes.
     The head is written after the lines it commits, so a reader that reads it first sees a whole
     append or none of it; bytes after the committed lines are an interrupted append and are not
-    read. A ledger with lines but no head, fewer lines than its head records, or a last committed
-    line that differs, is a fault."""
+    read, unless `strict`, which checks them as lines and requires the head to pin the whole
+    file."""
     head_exists = _head_path(path).exists()
     lines, last = _read_head(path)
     try:
@@ -167,6 +142,7 @@ def committed_entries(path: Path) -> tuple[list[tuple[str, dict]], int]:
         if not head_exists and ledger.read(1):
             raise LedgerFault(path, 1, "has lines but no head")
         ledger.seek(0)
+        number = 0
         for number in range(1, lines + 1):
             line = ledger.readline()
             if not line.endswith(b"\n"):
@@ -174,9 +150,27 @@ def committed_entries(path: Path) -> tuple[list[tuple[str, dict]], int]:
             prev, entry = _checked(path, number, line, prev)
             out.append((prev, entry))
             size += len(line)
-    if prev != last:
-        raise LedgerFault(path, lines, "does not match the head (the last line differs)")
+        if strict:
+            for number, line in enumerate(ledger, start=lines + 1):
+                prev, _ = _checked(path, number, line, prev)
+            if number != lines or prev != last:
+                raise LedgerFault(
+                    path,
+                    max(lines, number),
+                    f"does not match the head ({lines} lines recorded, {number} found, "
+                    "or the last line differs)",
+                )
+        elif prev != last:
+            raise LedgerFault(path, lines, "does not match the head (the last line differs)")
     return out, size
+
+
+def committed_entries(path: Path) -> tuple[list[tuple[str, dict]], int]:
+    """The entries the head commits, each with the hash of its line, and their length in bytes.
+    Bytes after the committed lines are an interrupted append and are not read. A ledger with
+    lines but no head, fewer lines than its head records, or a last committed line that differs,
+    is a fault."""
+    return _committed(path, strict=False)
 
 
 def _pinned(path: Path, seen: tuple[list[tuple[str, dict]], int], size: int) -> bool:
@@ -191,7 +185,7 @@ def _pinned(path: Path, seen: tuple[list[tuple[str, dict]], int], size: int) -> 
 def verify(path: Path) -> int:
     """The number of lines of an intact ledger; a fault, including lines after the head, raises
     LedgerFault."""
-    return sum(1 for _ in _chain(path))
+    return len(_committed(path, strict=True)[0])
 
 
 def entries(path: Path) -> Iterator[dict]:
@@ -567,6 +561,10 @@ def store_words(
                 "stored entries are never rewritten"
             )
         fresh.append((message, fields))
+    if fresh:
+        from .state import WORDS_FIELDS, checked_rows
+
+        checked_rows([{"kind": "words"} | fields for _, fields in fresh], "words", WORDS_FIELDS)
     texts = []
     for _, fields in fresh:
         texts.append(fields["text"])

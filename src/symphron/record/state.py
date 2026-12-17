@@ -139,7 +139,29 @@ def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
     return append(path, [reading_entry(reading) for reading in readings], key=reading_key)
 
 
-def _checked(rows: list[dict], kind: str, required: dict[str, type]) -> list[dict]:
+WORDS_FIELDS = {
+    "agent": str,
+    "session": str,
+    "message_id": str,
+    "timestamp": str,
+    "source": str,
+    "text": str,
+    "sha256": str,
+}
+
+QUESTION_FIELDS = {
+    "kind": str,
+    "agent": str,
+    "session": str,
+    "message_id": str,
+    "timestamp": str,
+    "position": int,
+    "text": str,
+    "sha256": str,
+}
+
+
+def checked_rows(rows: list[dict], kind: str, required: dict[str, type]) -> list[dict]:
     """Rows with their required fields of the right type and their hash matching their text;
     times parsed."""
     out = []
@@ -183,36 +205,11 @@ def compute(
     form_pairs, form_agents = form_controls()
     word_rows = list(entries(words_path) if words is None else words)
     words = sorted(
-        _checked(
-            word_rows,
-            "words",
-            {
-                "agent": str,
-                "session": str,
-                "message_id": str,
-                "timestamp": str,
-                "source": str,
-                "text": str,
-                "sha256": str,
-            },
-        ),
+        checked_rows(word_rows, "words", WORDS_FIELDS),
         key=lambda w: w["_at"],
     )
     shown = sorted(
-        _checked(
-            list(entries(questions_path)),
-            "question-log",
-            {
-                "kind": str,
-                "agent": str,
-                "session": str,
-                "message_id": str,
-                "timestamp": str,
-                "position": int,
-                "text": str,
-                "sha256": str,
-            },
-        ),
+        checked_rows(list(entries(questions_path)), "question-log", QUESTION_FIELDS),
         key=lambda s: (s["_at"], s["position"]),
     )
     readings = []

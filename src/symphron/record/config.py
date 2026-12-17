@@ -194,25 +194,6 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
     return found
 
 
-def overlap(records: list[dict], scopes: list[Path]) -> None:
-    """Refuse scopes that overlap a declared record's or one another, naming both: choosing
-    between two records at projection time would rest on a precedence rule the person cannot see."""
-    for other, held in [(record["name"], root) for record in records for root in record["scope"]]:
-        for root in scopes:
-            if _inside_one_another(root, held):
-                raise ConfigFault(
-                    f"record {other!r} already holds {held}; the scope {root} overlaps it, and "
-                    "two records never overlap"
-                )
-    for first, one in enumerate(scopes):
-        for other in scopes[first + 1 :]:
-            if _inside_one_another(one, other):
-                raise ConfigFault(
-                    f"the scopes {one} and {other} overlap one another, and two records never "
-                    "overlap"
-                )
-
-
 def folder_of(cwd) -> Path | None:
     """The working directory a payload names, with its symbolic links resolved, so that `/tmp` and
     `/private/tmp` are the one place they are; None when the payload names none or a directory

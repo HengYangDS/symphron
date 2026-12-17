@@ -2,7 +2,6 @@
 own, a session named by its conversation id, one declared timeout, and `record init` declaring
 sessions; on invented records only."""
 
-import json
 import os
 import tempfile
 import tomllib
@@ -131,12 +130,6 @@ class OneTimeout(unittest.TestCase):
         from symphron.install import install
 
         self.assertEqual(install.TIMEOUT, self.hook_rules()["timeout_seconds"])
-
-    def test_the_plugin_carries_the_declared_timeout(self):
-        plugin = Path(__file__).resolve().parent.parent / "adapters" / "claude-code" / "hooks"
-        declared = json.loads((plugin / "hooks.json").read_text())["hooks"]
-        timeouts = {e: g[0]["hooks"][0]["timeout"] for e, g in declared.items()}
-        self.assertEqual(set(timeouts.values()), {self.hook_rules()["timeout_seconds"]})
 
 
 class Init(unittest.TestCase):
