@@ -12,7 +12,8 @@ restatement_phrases = ["我这样理解", "I read this as"]
 # fails, nothing is stored.
 [redaction]
 scanner = "gitleaks"
-minimum_version = "8.0.0"
+# The flags and packaged configuration the scan uses were verified on gitleaks 8.30.1.
+minimum_version = "8.30.1"
 deadline_seconds = 60
 batch_texts = 32
 mark = "[已遮:{rule}]"

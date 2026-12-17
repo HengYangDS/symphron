@@ -65,6 +65,7 @@ def message_from_word(word: dict) -> Message | None:
         control=word.get("control"),
         question=word.get("question"),
         asked_in=word.get("asked_in"),
+        index=word.get("index"),
     )
 
 
@@ -79,6 +80,7 @@ def stored_word(ledgers: Path, message: Message, read: Ledgers = Ledgers()) -> M
 
 
 def proposal_key(entry: dict) -> tuple:
+    index = (entry["index"],) if "index" in entry else ()
     return (
         "proposal",
         entry["agent"],
@@ -86,6 +88,7 @@ def proposal_key(entry: dict) -> tuple:
         entry["message_id"],
         entry["time"],
         entry.get("question"),
+        *index,
     )
 
 
@@ -152,6 +155,7 @@ def rejudge_key(entry: dict) -> tuple:
     entry stays and each attempt is a line of its own; any other entry keeps the hook's key."""
     if entry.get("kind") != "rejudge":
         return proposal_key(entry)
+    index = (entry["index"],) if "index" in entry else ()
     return (
         "rejudge",
         entry["agent"],
@@ -159,6 +163,7 @@ def rejudge_key(entry: dict) -> tuple:
         entry["message_id"],
         entry["time"],
         entry.get("question"),
+        *index,
         entry["at"],
     )
 
@@ -335,6 +340,7 @@ def answer_entry(kind: str, record: dict, message: Message, now: str, answer: di
         "message_id": message.message_id,
         "time": message.timestamp,
         **({"question": message.question} if message.question else {}),
+        **({"index": message.index} if message.index is not None else {}),
         "sha256": message.sha256,
         "at": now,
         "answer": answer,

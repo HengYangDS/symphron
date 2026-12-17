@@ -320,14 +320,7 @@ def _proposals(argv: list[str]) -> int:
         for entry in entries(path):
             stored += 1
             answer = entry.get("answer") or {}
-            key = (
-                entry.get("agent"),
-                entry.get("session"),
-                entry.get("message_id"),
-                entry.get("time"),
-                entry.get("question"),
-            )
-            text = texts.get(key, "")
+            text = texts.get(review.message_identity(entry), "")
             kind = answer.get("kind")
             if kind == "ambiguous":
                 abstentions += 1

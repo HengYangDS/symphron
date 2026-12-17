@@ -65,5 +65,5 @@
 - [x] 8.1 Record the change in `CHANGELOG.md` under `[Unreleased]`, and state in `AGENTS.md`
   Commands to reinstall only on a clean tree and compare with `git archive <landed head>`; done
   when both name the behavior above.
-- [ ] 8.2 Answer the independent review of the whole change; done when every finding is answered
+- [x] 8.2 Answer the independent review of the whole change; done when every finding is answered
   in code or in `design.md`.

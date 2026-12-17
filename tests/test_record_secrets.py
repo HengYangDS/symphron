@@ -96,6 +96,77 @@ class Secrets(unittest.TestCase):
         self.assertNotIn(TOKEN, entry["text"])
         self.assertEqual(entry["redacted"], 1)
 
+    def test_two_form_answers_whose_questions_redact_alike_are_both_stored(self):
+
+        from symphron.record import record
+
+        other = "ghp_" + "Zy3kQ7mN2pL9vR4tW8zB1cD5fG6hJ0aS2dF4"
+        answers = [
+            message(
+                answer,
+                record="rec-form",
+                source="control",
+                control="AskUserQuestion",
+                question=f"use {token}?",
+                asked_in="call-1",
+                index=index,
+            )
+            for index, (token, answer) in enumerate(zip((TOKEN, other), ("yes", "no"), strict=True))
+        ]
+        self.assertEqual(store_words(self.path, answers), (2, 0))
+        stored = list(entries(self.path))
+        self.assertEqual([(e["text"], e["index"]) for e in stored], [("yes", 0), ("no", 1)])
+        self.assertEqual(stored[0]["question"], stored[1]["question"])
+        self.assertNotIn(TOKEN, self.path.read_text(encoding="utf-8"))
+        self.assertNotIn(other, self.path.read_text(encoding="utf-8"))
+        with mock.patch.object(record, "redact_texts", side_effect=AssertionError("scanned")):
+            self.assertEqual(store_words(self.path, answers), (0, 2))
+
+    def test_a_stored_redaction_matches_any_text_at_its_marks(self):
+        from symphron.record import redacted_matches
+
+        self.assertTrue(redacted_matches("[已遮:github-pat]", "ghp_abc"))
+        self.assertTrue(redacted_matches("a [已遮:github-pat] b", "a ghp_abc b"))
+        self.assertTrue(redacted_matches("x[已遮:github-pat]", "x y"))
+        self.assertTrue(redacted_matches("[已遮:a][已遮:b]", "xy"))
+        self.assertFalse(redacted_matches("a [已遮:github-pat] b", "a ghp_abc c"))
+        self.assertFalse(redacted_matches("a [已遮:github-pat] b", "a ghp_abc"))
+        self.assertTrue(redacted_matches("plain", "plain"))
+        self.assertFalse(redacted_matches("plain", "other"))
+
+    def test_a_store_cut_at_its_deadline_stores_the_rest_on_a_reread(self):
+
+        from symphron.record import Unfinished, record
+
+        first, second = message("one", record="rec-1"), message("two", record="rec-2")
+        real = record.redact_texts
+
+        def cut(texts, deadline=None):
+            return real(texts, deadline)[:1]
+
+        with mock.patch.object(record, "redact_texts", side_effect=cut):
+            with self.assertRaises(Unfinished):
+                store_words(self.path, [first, second])
+        self.assertEqual([entry["message_id"] for entry in entries(self.path)], ["rec-1"])
+        scanned = []
+
+        def recorded(texts, deadline=None):
+            scanned.append(texts)
+            return real(texts, deadline)
+
+        with mock.patch.object(record, "redact_texts", side_effect=recorded):
+            self.assertEqual(store_words(self.path, [first, second]), (1, 1))
+        self.assertEqual(scanned, [["two"]])
+
+    def test_a_rewritten_plain_codex_message_stops_before_scanning(self):
+
+        from symphron.record import RewrittenWords, record
+
+        store_words(self.path, [message("One.", record="rec-1", agent="codex")])
+        with mock.patch.object(record, "redact_texts", side_effect=AssertionError("scanned")):
+            with self.assertRaises(RewrittenWords):
+                store_words(self.path, [message("Two.", record="rec-1", agent="codex")])
+
     def test_a_question_stored_redacted_is_not_scanned_again(self):
 
         question = Shown(

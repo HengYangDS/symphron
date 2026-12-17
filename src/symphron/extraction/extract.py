@@ -209,7 +209,7 @@ class ClaudeCodeWords:
                     if tool
                     else "answers whose question is not in this record",
                 )
-            for question, answer in answers.items() if tool else ():
+            for index, (question, answer) in enumerate(answers.items() if tool else ()):
                 self.keep(
                     record,
                     "control",
@@ -218,6 +218,7 @@ class ClaudeCodeWords:
                     control=tool,
                     question=question,
                     asked_in=call,
+                    index=index,
                 )
             return
         if not text.strip():

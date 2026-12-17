@@ -32,6 +32,7 @@ class Message:
     control: str | None = None
     question: str | None = None
     asked_in: str | None = None  # the id of the tool call that asked, where the record states it
+    index: int | None = None  # the position of a form answer among the form's answers
 
 
 @dataclass

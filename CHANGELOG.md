@@ -12,9 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   product from a private empty directory, ignores allow comments, and applies every secret any
   batch of a store reports to every text it scanned.
 - A stored redacted message or question stored again is matched through its redaction marks and
-  not scanned again, so a re-store no longer stops with `RewrittenWords`.
+  not scanned again, so a re-store no longer stops with `RewrittenWords`. Two answers of one form
+  whose questions redact to the same text are stored and judged separately, and a control answer
+  binds the question shown when the two ledgers redacted it differently.
 - A Codex reading place keeps a completed item's identifier and time only, so no cursor holds
-  raw message text.
+  raw message text, also when the log has not grown since the place was written. The scanner
+  floor is gitleaks 8.30.1.
 - A text block holding many reminder blocks followed by typed words is matched in time linear in
   the number of blocks instead of backtracking, so one message no longer stalls the update.
 - A Codex message mentioning the question-control wrapper tag inside other text is returned as

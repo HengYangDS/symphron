@@ -83,6 +83,71 @@ class RedactedJudge(judge_tests.JudgeCase):
             raw = (self.ledgers / name).read_text(encoding="utf-8")
             self.assertNotIn(TOKEN, raw, name)
 
+    def test_a_message_not_in_the_words_ledger_is_not_judged(self):
+        text = "Keep the public API unchanged."
+        message = Message(
+            "own",
+            text,
+            hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "claude-code",
+            SESSION,
+            "u-1",
+            "2031-01-02T03:04:05.000Z",
+            "typed",
+        )
+        result = judge_module.propose(
+            self.home,
+            {"name": "invented", "ledgers": self.ledgers},
+            SESSION,
+            [message],
+            self.transcript,
+            time.monotonic() + 10,
+            "2031-01-02T00:00:00Z",
+        )
+        self.assertIsNone(result)
+        self.assertFalse((self.ledgers / "proposals.jsonl").exists())
+        self.assertFalse((self.bin / "last_input.json").exists())
+
+    def test_two_form_answers_whose_questions_redact_alike_get_their_own_proposals(self):
+        from symphron.record import store_words
+
+        other = "ghp_" + "Zy3kQ7mN2pL9vR4tW8zB1cD5fG6hJ0aS2dF4"
+        messages = [
+            Message(
+                "control",
+                answer,
+                hashlib.sha256(answer.encode("utf-8")).hexdigest(),
+                "claude-code",
+                SESSION,
+                "u-form",
+                "2031-01-02T03:04:06.000Z",
+                "toolUseResult.answers",
+                control="AskUserQuestion",
+                question=f"use {token}?",
+                asked_in="toolu_1",
+                index=index,
+            )
+            for index, (token, answer) in enumerate(zip((TOKEN, other), ("yes", "no"), strict=True))
+        ]
+        store_words(self.ledgers / "words.jsonl", messages)
+        record = {"name": "invented", "ledgers": self.ledgers}
+        for message in messages:
+            self.assertIsNone(
+                judge_module.propose(
+                    self.home,
+                    record,
+                    SESSION,
+                    [message],
+                    self.transcript,
+                    time.monotonic() + 10,
+                    "2031-01-02T00:00:00Z",
+                )
+            )
+        self.assertEqual([entry["index"] for entry in self.proposals()], [0, 1])
+        raw = (self.ledgers / "proposals.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn(TOKEN, raw)
+        self.assertNotIn(other, raw)
+
     def test_a_previous_turn_is_left_out_when_the_deadline_has_passed(self):
         self.write_transcript(
             [

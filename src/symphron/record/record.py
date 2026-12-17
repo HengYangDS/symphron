@@ -320,15 +320,19 @@ def form_controls() -> tuple[frozenset, frozenset]:
     return frozenset(pairs), frozenset(agents)
 
 
+def _form_answer(agent: str | None, control: str | None) -> bool:
+    """Whether a reply of this agent and control answers one question of a form, which one record
+    answers several of."""
+    pairs, agents = form_controls()
+    return (agent, control) in pairs or (control is not None and agent in agents)
+
+
 def word_key(entry: dict) -> tuple:
     """What identifies a message: its agent, session, record id and time; for an answer of a form,
-    which answers several questions in one record, its question as well."""
-    pairs, agents = form_controls()
-    question = (
-        entry.get("question")
-        if (entry["agent"], entry.get("control")) in pairs or entry["agent"] in agents
-        else None
-    )
+    which answers several questions in one record, its question and, when stored, the answer's
+    position among the form's answers, which redaction cannot merge."""
+    question = entry.get("question") if _form_answer(entry["agent"], entry.get("control")) else None
+    index = (entry["index"],) if question is not None and "index" in entry else ()
     return (
         "words",
         entry["agent"],
@@ -336,6 +340,7 @@ def word_key(entry: dict) -> tuple:
         entry["message_id"],
         entry["timestamp"],
         question,
+        *index,
     )
 
 
@@ -353,11 +358,13 @@ def redacted_matches(stored: str, raw: str) -> bool:
     before, found, after = _redaction()["mark"].partition("{rule}")
     if not found:
         return stored == raw
-    mark = re.compile(re.escape(before) + ".+?" + re.escape(after), re.S)
-    pieces, end = [], 0
-    for hit in mark.finditer(stored):
-        pieces.append(stored[end : hit.start()])
-        end = hit.end()
+    pieces, end, pos = [], 0, 0
+    while (start := stored.find(before, pos)) >= 0:
+        stop = stored.find(after, start + len(before) + 1)
+        if stop < 0:
+            break  # no later start can find a closing after either
+        pieces.append(stored[end:start])
+        end = pos = stop + len(after)
     if not pieces:
         return stored == raw
     pieces.append(stored[end:])
@@ -381,10 +388,10 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
     the packaged configuration from an empty directory, so neither the working directory nor its
     environment nor an allow comment in the text decides what is found; a scanner that cannot run
     raises RedactionUnavailable. Every secret any batch reports is replaced in every text scanned.
-    With a deadline (a `time.monotonic()` value), scanning stops there, at a batch boundary, and
-    the texts scanned so far are returned, so the result may be shorter than `texts`; a run cut
-    short by the deadline is the deadline reached, while a run that outlasts the scanner's own
-    limit is a scanner that did not finish."""
+    With a deadline (a `time.monotonic()` value), scanning stops there, at a batch boundary or
+    before another text is replaced, and the texts finished so far are returned, so the result may
+    be shorter than `texts`; a run cut short by the deadline is the deadline reached, while a run
+    that outlasts the scanner's own limit is a scanner that did not finish."""
     rules, scanner = _redaction(), _scanner()
     if scanner is None or not os.access(scanner, os.X_OK):
         raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
@@ -477,6 +484,8 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
     secrets = sorted(secrets, key=lambda pair: -len(pair[0]))
     out = []
     for text in scanned:
+        if out and left() <= 0:
+            break
         redacted, places = text, 0
         for secret, rule in secrets:
             count = redacted.count(secret)
@@ -490,6 +499,10 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
 def word_matches(entry: dict, fields: dict) -> bool:
     """Whether a stored words entry is the incoming message: identical when it was stored without
     a redaction, or the same when each redaction mark of the stored entry stands for any text."""
+    if "index" not in entry:
+        # a form answer stored before its position was kept holds its raw question, which tells
+        # the answers apart
+        fields = {name: value for name, value in fields.items() if name != "index"}
     plain = {"kind": "words"} | fields | {"redacted": 0}
     if entry.get("redacted") == 0:
         return entry == plain
@@ -533,7 +546,6 @@ def store_words(
             entry.get("timestamp"),
         )
         stored.setdefault(identity, []).append(entry)
-    pairs, agents = form_controls()
     fresh, present = [], 0
     for message in messages:
         fields = {name: value for name, value in asdict(message).items() if value is not None}
@@ -548,9 +560,7 @@ def store_words(
         if matched:
             present += 1
             continue
-        is_form = (fields.get("agent"), fields.get("control")) in pairs or (
-            fields.get("agent") in agents
-        )
+        is_form = _form_answer(fields.get("agent"), fields.get("control"))
         if candidates and not is_form:
             raise RewrittenWords(
                 f"{path.name}: {identity!r} is stored with a different entry; "
