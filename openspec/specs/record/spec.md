@@ -610,6 +610,8 @@ The projection SHALL compute each item's lines once and fit the budget from thei
 `symphron record init` SHALL write a record's declaration, create its ledgers folder, and print the
 record's name, its body's path, its scope, its session ids and its conversation ids, without copying
 the body and without changing its bytes. It SHALL require a scope, a session id or a conversation id.
+It SHALL check the complete resulting configuration before writing any file; a refused check SHALL
+leave the configuration and any adoption note as they were.
 
 #### Scenario: A new record over an existing body
 
@@ -652,6 +654,12 @@ the body and without changing its bytes. It SHALL require a scope, a session id 
 
 - **WHEN** the scope is inside another record's scope or holds it
 - **THEN** the command refuses, naming both records, and writes nothing
+
+#### Scenario: A name whose ledgers folder another record already holds
+
+- **WHEN** the chosen name's default ledgers folder is the ledgers a declared record names
+- **THEN** the command refuses naming both records, the configuration and the record's adoption note
+  hold what they held before, and the ledgers folder is not created
 
 ### Requirement: A record declares where it is in force
 
@@ -834,3 +842,20 @@ its symbolic links resolved and spelled as the disk holds it.
   declaration or `record init` spells it `projects`
 - **THEN** the record holds the scope spelled as the disk holds it, and serves a session whose
   working directory is that directory
+
+### Requirement: A store refuses an entry the state computation refuses
+
+The words store and the question store SHALL check every entry they are about to append with the
+agreement state computation's own entry checks: each required field present with its type, a hash
+that is the hash of the text, and a time with a zone. A refused entry SHALL raise the computation's
+fault naming the entry, and no line of that batch SHALL be written.
+
+#### Scenario: A message whose time has no zone
+
+- **WHEN** a message whose timestamp carries no zone is stored in the words ledger
+- **THEN** the store raises the state fault naming the entry and writes no line
+
+#### Scenario: A question whose time has no zone
+
+- **WHEN** a logged question whose timestamp carries no zone is stored in the question ledger
+- **THEN** the store raises the state fault naming the entry and writes no line
