@@ -10,9 +10,8 @@ import unittest
 from pathlib import Path
 
 import test_extract_claude_code as claude_code
-import test_extract_codex as codex
 import test_extract_hermes as hermes
-from codex_records import wrapper
+from codex_records import PARENT, copied, meta, said, stated, turn, wrapper
 
 from symphron.extraction import UnknownFormat, extract_claude_code, extract_codex, extract_hermes
 
@@ -29,7 +28,7 @@ JUNK = [
     {},
     [None],
     {"type": "text", "text": "junk"},
-    codex.PARENT,
+    PARENT,
     "user.goal",
     "t-1",
     "m-2",
@@ -110,26 +109,24 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
 
     def test_codex(self):
         base = [
-            codex.meta(forked_from_id=codex.PARENT),
-            codex.meta("vscode", codex.PARENT),
-            codex.turn("composer", "t-0"),
-            codex.copied(codex.stated("Said in the parent.", "m-0", "t-0")),
-            codex.stated(
+            meta(forked_from_id=PARENT),
+            meta("vscode", PARENT),
+            turn("composer", "t-0"),
+            copied(stated("Said in the parent.", "m-0", "t-0")),
+            stated(
                 "<environment_context>cwd</environment_context>",
                 "m-1",
                 "t-1",
                 kinds=("environments.environment_context",),
             ),
-            codex.stated(
-                "<wrapper>Ship the importer.</wrapper>", "m-2", "g-1", kinds=("user.goal",)
-            ),
-            codex.turn("composer", "t-1"),
-            *codex.said("Start the migration.", "i-3", "t-1"),
-            *codex.said("Also update the docs.", "i-4", "t-1"),
-            codex.turn("queue", "t-2"),
-            codex.stated("Cut short.", "m-5", "t-2"),
-            codex.turn("composer", "t-3"),
-            codex.stated(
+            stated("<wrapper>Ship the importer.</wrapper>", "m-2", "g-1", kinds=("user.goal",)),
+            turn("composer", "t-1"),
+            *said("Start the migration.", "i-3", "t-1"),
+            *said("Also update the docs.", "i-4", "t-1"),
+            turn("queue", "t-2"),
+            stated("Cut short.", "m-5", "t-2"),
+            turn("composer", "t-3"),
+            stated(
                 wrapper(("Ship the importer?", "Yes."), ("Ship it now?", "No.")),
                 "m-6",
                 "t-3",
