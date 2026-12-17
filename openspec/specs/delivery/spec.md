@@ -441,17 +441,28 @@ log keep their times in UTC.
 ### Requirement: The Claude Code hook proposes a reading when a judge is configured
 
 When the configuration names a judge sidecar and a Claude Code turn ends, the hook SHALL, after
-the ledgers are updated, judge the latest stored message the person sent in the served session,
-sending it as the words ledger stored it with any context redacted the same way. The answer SHALL
-go to a proposals ledger beside the ledgers, holding the message's redacted question and redacted
-hash, never to the words, question or reading ledgers or the body. Without a judge nothing is
-written.
+the ledgers are updated, judge the latest own or control message the words ledger holds for the
+served session, as stored and with any context redacted the same way, only when it has no proposal
+entry yet. The answer SHALL go to a proposals ledger beside the ledgers, holding the redacted
+question and hash, never to the words, question or reading ledgers or the body. Without a judge
+nothing is written.
 
 #### Scenario: A turn ends without a stored person message
 
-- **WHEN** `Stop` runs and the update stored no message whose source is the person's own or a
-  control reply
+- **WHEN** `Stop` runs and the words ledger holds no message of the served session whose source is
+  the person's own or a control reply
 - **THEN** the sidecar is not run and no proposal entry is written
+
+#### Scenario: A message stored by another session's turn end
+
+- **WHEN** a turn ends for a session whose latest own or control message was stored by another
+  session's update and has no proposal entry yet
+- **THEN** the sidecar is run for that message and one proposal entry is stored for it
+
+#### Scenario: A message that already has a proposal
+
+- **WHEN** `Stop` runs and the session's latest own or control message already has a proposal entry
+- **THEN** the sidecar is not run and no entry is written
 
 #### Scenario: A judged message holds a secret
 
@@ -483,7 +494,7 @@ when the record's agree list matches the whole message and a restatement is stor
 #### Scenario: A turn ends with a judge configured
 
 - **WHEN** `Stop` runs for a served session whose configuration names a judge sidecar, and the
-  update stores a message the person typed
+  words ledger holds a message the person typed for that session with no proposal entry yet
 - **THEN** the hook runs the sidecar once for the latest such message, appends one proposal
   entry to the proposals ledger beside the record's ledgers, leaves the words, question and
   reading ledgers and the body as they were, and prints nothing
@@ -495,7 +506,8 @@ when the record's agree list matches the whole message and a restatement is stor
 
 #### Scenario: Only messages that are not the person's
 
-- **WHEN** `Stop` runs and the update stored only relayed or pending messages
+- **WHEN** `Stop` runs and the words ledger holds no own or control message for the session, only
+  relayed or pending messages
 - **THEN** the sidecar is not run and no proposal entry is written
 
 #### Scenario: The sidecar cannot be run
@@ -504,6 +516,12 @@ when the record's agree list matches the whole message and a restatement is stor
   output that is not a JSON object
 - **THEN** an abstention entry naming the reason is appended, the hook exits successfully, and
   the update's status stays successful
+
+#### Scenario: The sidecar's answer names a kind that is not text
+
+- **WHEN** the sidecar's JSON answer has a `kind` that is not a string, such as a list or an object
+- **THEN** an abstention entry naming that kind is appended, the hook exits successfully, and the
+  update's status stays successful
 
 #### Scenario: The sidecar reaches its time limit
 
@@ -520,7 +538,7 @@ when the record's agree list matches the whole message and a restatement is stor
 #### Scenario: A second Stop for the same message
 
 - **WHEN** `Stop` runs again for a turn whose message already has a proposal entry
-- **THEN** no second entry is stored for that message
+- **THEN** the sidecar is not run and no second entry is stored for that message
 
 #### Scenario: An agreement answer
 
@@ -555,7 +573,8 @@ line per abstention with its reason, and a count of `unrelated` answers. It SHAL
 
 The hook SHALL find the previous agent turn of the judged message by reading the Claude Code
 session record from its end, so the bytes it reads grow with the distance between the end of the
-record and that turn, not with the size of the record. The turn found SHALL be the last assistant
+record and that turn, not with the size of the record, and SHALL stop at the update's deadline.
+The message SHALL be found by its record id alone. The turn found SHALL be the last assistant
 record before the message that showed the person text or a control question.
 
 #### Scenario: A long session record
@@ -575,10 +594,20 @@ record before the message that showed the person text or a control question.
   agent turn and the message
 - **THEN** they are passed over and the agent turn is the context
 
+#### Scenario: A message sent while the agent worked
+
+- **WHEN** the judged message is stored from an attachment record with the message's record id
+- **THEN** it is found, and the agent turn before it is the context
+
 #### Scenario: The message is not in the record
 
 - **WHEN** the session record does not hold the judged message
 - **THEN** there is no context
+
+#### Scenario: The deadline passes during the search
+
+- **WHEN** the update's deadline passes before the search finds the message and the turn before it
+- **THEN** the search stops and there is no context
 
 ### Requirement: The person reviews the judge's proposals in the terminal
 
