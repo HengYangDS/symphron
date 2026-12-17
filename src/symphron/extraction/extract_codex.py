@@ -44,9 +44,9 @@ def _question_replies(text: str, criteria: dict) -> list[dict] | None:
     rule = criteria["question_reply"]
     opened, closed = rule["open"], rule["close"]
     stripped = text.strip()
-    if opened not in stripped:
-        return None
-    if not (stripped.startswith(opened) and stripped.endswith(closed)):
+    if not stripped.startswith(opened):
+        return None  # a mention inside other text is the person's own text
+    if not stripped.endswith(closed):
         raise UnknownFormat("a message holds the question-control wrapper in another form")
     try:
         items = reading.loads(stripped[len(opened) : -len(closed)])
@@ -95,8 +95,9 @@ class _CodexWalk:
         self.triggers = dict(kept.get("triggers") or {})
         self.message_ids = set(kept.get("message_ids") or ())
         self.item_ids = set(kept.get("item_ids") or ())
+        # a place written before this rule holds message text; only the id and time are kept
         self.completed = {
-            turn: [dict(item) for item in items]
+            turn: [{"id": item.get("id"), "timestamp": item.get("timestamp")} for item in items]
             for turn, items in dict(kept.get("completed") or {}).items()
         }
         self.seen = dict(kept.get("seen") or {})
@@ -112,7 +113,10 @@ class _CodexWalk:
             "triggers": self.triggers,
             "message_ids": sorted(self.message_ids),
             "item_ids": sorted(self.item_ids),
-            "completed": self.completed,
+            "completed": {
+                turn: [{"id": item["id"], "timestamp": item["timestamp"]} for item in items]
+                for turn, items in self.completed.items()
+            },
             "seen": self.seen,
         }
 
@@ -266,7 +270,7 @@ class _CodexWalk:
                 if self.seen.get(turn):
                     clues.append("not the first message of its turn")
                 self.seen[turn] = self.seen.get(turn, 0) + 1
-                if done and done[0]["text"] == message["text"]:
+                if done and done[0].get("text") == message["text"]:
                     final = done.pop(0)
                 else:
                     clues.append("no completed item for this message")

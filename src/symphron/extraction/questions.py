@@ -317,14 +317,35 @@ def store_questions(
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
     a question is never stored unscanned. Returns (added, already present), and with
     `with_entries` also every entry the question ledger holds after the store."""
-    from symphron.record import Unfinished, append, committed_entries, redact_texts
+    from symphron.record import (
+        Unfinished,
+        append,
+        committed_entries,
+        redact_texts,
+        redacted_matches,
+    )
 
     wanted = [shown.entry_for_ledger() for shown in log.questions]
     committed, size = committed_entries(path)
     stored = {question_key(e): e for _, e in committed} if wanted else {}
-    # a question stored as it is, unredacted, is not scanned again
-    present = sum(1 for e in wanted if stored.get(question_key(e)) == e)
-    to_scan = [e for e in wanted if stored.get(question_key(e)) != e]
+    present, to_scan = 0, []
+
+    def matches(known: dict, entry: dict) -> bool:
+        kept = ("text", "sha256")
+        mine = {k: v for k, v in known.items() if k not in (*kept, "redacted")}
+        theirs = {k: v for k, v in entry.items() if k not in kept}
+        return mine == theirs and redacted_matches(known["text"], entry["text"])
+
+    # a question stored as it is, unredacted, is compared whole; one stored with a redaction is
+    # matched through its marks, and neither is scanned again
+    for entry in wanted:
+        known = stored.get(question_key(entry))
+        if known == entry or (
+            known is not None and known.get("redacted", 0) > 0 and matches(known, entry)
+        ):
+            present += 1
+        else:
+            to_scan.append(entry)
     scanned = redact_texts([e["text"] for e in to_scan], deadline) if to_scan else []
     for entry, (text, places) in zip(to_scan, scanned, strict=False):
         if text != entry["text"]:

@@ -45,6 +45,7 @@ class Packaging(unittest.TestCase):
             if p.is_file() and p.suffix not in (".py", ".pyc") and "__pycache__" not in p.parts
         ]
         self.assertTrue(any(p.name == "conventions.toml" for p in data))
+        self.assertTrue(any(p.name == "gitleaks-rules.toml" for p in data))
         self.assertTrue(any(p.parts[0] == "criteria" for p in data))
         for name in data:
             for part in (*name.parts, name.as_posix()):

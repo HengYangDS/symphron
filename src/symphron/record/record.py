@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import tomllib
 from collections.abc import Iterable, Iterator
@@ -346,14 +347,44 @@ def _scanner() -> str | None:
     return shutil.which(_redaction()["scanner"])
 
 
+def redacted_matches(stored: str, raw: str) -> bool:
+    """Whether `raw` is `stored` with each redaction mark standing for any text. The literal
+    pieces between the marks are found in order, so the cost stays linear in the text."""
+    before, found, after = _redaction()["mark"].partition("{rule}")
+    if not found:
+        return stored == raw
+    mark = re.compile(re.escape(before) + ".+?" + re.escape(after), re.S)
+    pieces, end = [], 0
+    for hit in mark.finditer(stored):
+        pieces.append(stored[end : hit.start()])
+        end = hit.end()
+    if not pieces:
+        return stored == raw
+    pieces.append(stored[end:])
+    first, last = pieces[0], pieces[-1]
+    if len(raw) < len(first) + len(last):
+        return False
+    if not (raw.startswith(first) and raw.endswith(last)):
+        return False
+    pos, stop = len(first), len(raw) - len(last)
+    for piece in pieces[1:-1]:
+        at = raw.find(piece, pos, stop)
+        if at < 0:
+            return False
+        pos = at + len(piece)
+    return True
+
+
 def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[str, int]]:
     """Each text with every secret the scanner finds replaced by a mark naming its rule, and the
-    number of places replaced. The texts go to the scanner in batches of the declared size, so the
-    scanner runs once per batch and each text is replaced with the secrets its batch reports; a
-    scanner that cannot run raises RedactionUnavailable. With a deadline (a `time.monotonic()`
-    value), scanning stops there, at a batch boundary, and the texts scanned so far are returned, so
-    the result may be shorter than `texts`; a run cut short by the deadline is the deadline reached,
-    while a run that outlasts the scanner's own limit is a scanner that did not finish."""
+    number of places replaced. The texts go to the scanner in batches of the declared size, with
+    the packaged configuration from an empty directory, so neither the working directory nor its
+    environment nor an allow comment in the text decides what is found; a scanner that cannot run
+    raises RedactionUnavailable. Every secret any batch reports is replaced in every text scanned.
+    With a deadline (a `time.monotonic()` value), scanning stops there, at a batch boundary, and
+    the texts scanned so far are returned, so the result may be shorter than `texts`; a run cut
+    short by the deadline is the deadline reached, while a run that outlasts the scanner's own
+    limit is a scanner that did not finish."""
     rules, scanner = _redaction(), _scanner()
     if scanner is None or not os.access(scanner, os.X_OK):
         raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
@@ -391,65 +422,85 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
             f"{rules['scanner']} {version.stdout.strip()!r} is older than "
             f"{rules['minimum_version']} or failed"
         )
-    size, out = int(rules["batch_texts"]), []
-    for start in range(0, len(texts), size):
-        if left() <= 0:
-            break
-        batch = texts[start : start + size]
-        timeout, by_deadline = limit()
-        try:
-            run = subprocess.run(
-                [
-                    scanner,
-                    "stdin",
-                    "--no-banner",
-                    "--no-color",
-                    "--log-level",
-                    "error",
-                    "--redact=0",
-                    "--report-format",
-                    "json",
-                    "--report-path",
-                    "-",
-                    "--exit-code",
-                    "0",
-                ],
-                input="\n".join(batch),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired as error:
-            if by_deadline:
+    config = str(resources.files("symphron") / "gitleaks-rules.toml")
+    size, secrets, scanned = int(rules["batch_texts"]), set(), []
+    with tempfile.TemporaryDirectory() as empty:
+        for start in range(0, len(texts), size):
+            if left() <= 0:
                 break
-            raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
-        except OSError as error:
-            raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
-        if run.returncode != 0:
-            raise RedactionUnavailable(
-                f"{rules['scanner']} exited {run.returncode}: {run.stderr.strip()[:200]}"
-            )
-        try:
-            findings = reading.loads(run.stdout or "[]")
-        except ValueError:
-            raise RedactionUnavailable(
-                f"{rules['scanner']} wrote a report that is not JSON"
-            ) from None
-        # a secret written across two texts of a batch is in no text of the batch, so replacing it
-        # in each text changes nothing there
-        secrets = sorted(
-            {(f["Secret"], f["RuleID"]) for f in findings if f.get("Secret")},
-            key=lambda pair: -len(pair[0]),
-        )
-        for text in batch:
-            redacted, places = text, 0
-            for secret, rule in secrets:
-                count = redacted.count(secret)
-                if count:
-                    redacted = redacted.replace(secret, rules["mark"].format(rule=rule))
-                    places += count
-            out.append((redacted, places))
+            batch = texts[start : start + size]
+            timeout, by_deadline = limit()
+            try:
+                run = subprocess.run(
+                    [
+                        scanner,
+                        "stdin",
+                        "--no-banner",
+                        "--no-color",
+                        "--log-level",
+                        "error",
+                        "--redact=0",
+                        "--report-format",
+                        "json",
+                        "--report-path",
+                        "-",
+                        "--exit-code",
+                        "0",
+                        "--config",
+                        config,
+                        "--ignore-gitleaks-allow",
+                    ],
+                    input="\n".join(batch),
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    cwd=empty,
+                )
+            except subprocess.TimeoutExpired as error:
+                if by_deadline:
+                    break
+                raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
+            except OSError as error:
+                raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
+            if run.returncode != 0:
+                raise RedactionUnavailable(
+                    f"{rules['scanner']} exited {run.returncode}: {run.stderr.strip()[:200]}"
+                )
+            try:
+                findings = reading.loads(run.stdout or "[]")
+            except ValueError:
+                raise RedactionUnavailable(
+                    f"{rules['scanner']} wrote a report that is not JSON"
+                ) from None
+            secrets.update((f["Secret"], f["RuleID"]) for f in findings if f.get("Secret"))
+            scanned.extend(batch)
+    secrets = sorted(secrets, key=lambda pair: -len(pair[0]))
+    out = []
+    for text in scanned:
+        redacted, places = text, 0
+        for secret, rule in secrets:
+            count = redacted.count(secret)
+            if count:
+                redacted = redacted.replace(secret, rules["mark"].format(rule=rule))
+                places += count
+        out.append((redacted, places))
     return out
+
+
+def word_matches(entry: dict, fields: dict) -> bool:
+    """Whether a stored words entry is the incoming message: identical when it was stored without
+    a redaction, or the same when each redaction mark of the stored entry stands for any text."""
+    plain = {"kind": "words"} | fields | {"redacted": 0}
+    if entry.get("redacted") == 0:
+        return entry == plain
+    kept = ("text", "question", "sha256")
+    stored = {k: v for k, v in entry.items() if k not in (*kept, "redacted")}
+    incoming = {"kind": "words", **{k: v for k, v in fields.items() if k not in kept}}
+    if stored != incoming or ("question" in entry) != ("question" in fields):
+        return False
+    if "question" in entry and not redacted_matches(entry["question"], fields["question"]):
+        return False
+    return redacted_matches(entry["text"], fields["text"])
 
 
 def store_words(
@@ -460,11 +511,12 @@ def store_words(
     with_entries: bool = False,
 ):
     """Store extracted messages once each, with secrets redacted; a stored message never changes.
-    A message already stored without redaction is compared by its hash and not scanned again; one
-    stored with a redaction is scanned again, so that no hash of a text holding a secret is ever
-    kept. With a deadline (a `time.monotonic()` value), the messages scanned by then are stored
-    and Unfinished is raised. Returns (added, already present), and with `with_entries` also every
-    entry the words ledger holds after the store."""
+    A message already stored is reported present and not scanned again: one stored without a
+    redaction is compared whole, one stored with a redaction is matched through its marks. A
+    control reply's question is scanned with its text. With a deadline (a `time.monotonic()`
+    value), the messages scanned by then are stored and Unfinished is raised. Returns (added,
+    already present), and with `with_entries` also every entry the words ledger holds after the
+    store."""
     messages = list(messages)
     for message in messages:
         if hashlib.sha256(message.text.encode("utf-8")).hexdigest() != message.sha256:
@@ -472,26 +524,57 @@ def store_words(
                 f"message {message.message_id!r} carries a hash that is not the hash of its text"
             )
     committed, size = committed_entries(path)
-    stored = {word_key(entry): entry for _, entry in committed}
-    fresh, rescan, present = [], [], 0
+    stored: dict[tuple, list[dict]] = {}
+    for _, entry in committed:
+        identity = (
+            entry.get("agent"),
+            entry.get("session"),
+            entry.get("message_id"),
+            entry.get("timestamp"),
+        )
+        stored.setdefault(identity, []).append(entry)
+    pairs, agents = form_controls()
+    fresh, present = [], 0
     for message in messages:
         fields = {name: value for name, value in asdict(message).items() if value is not None}
-        known = stored.get(word_key(fields))
-        if known is not None and known.get("redacted") == 0:
-            if known != {"kind": "words"} | fields | {"redacted": 0}:
-                raise RewrittenWords(
-                    f"{path.name}: {word_key(fields)!r} is stored with a different entry; "
-                    "stored entries are never rewritten"
-                )
+        identity = (
+            fields.get("agent"),
+            fields.get("session"),
+            fields.get("message_id"),
+            fields.get("timestamp"),
+        )
+        candidates = stored.get(identity, [])
+        matched = any(word_matches(entry, fields) for entry in candidates)
+        if matched:
             present += 1
             continue
-        (rescan if known is not None else fresh).append((message, fields))
-    # what is new goes first: a deadline that stops the scan still stores this turn's words
-    to_scan = fresh + rescan
-    scanned = redact_texts([m.text for m, _ in to_scan], deadline) if to_scan else []
-    batch = []
-    # scanned stops at the deadline, so it may be shorter than to_scan
-    for (_message, fields), (text, places) in zip(to_scan, scanned, strict=False):
+        is_form = (fields.get("agent"), fields.get("control")) in pairs or (
+            fields.get("agent") in agents
+        )
+        if candidates and not is_form:
+            raise RewrittenWords(
+                f"{path.name}: {identity!r} is stored with a different entry; "
+                "stored entries are never rewritten"
+            )
+        fresh.append((message, fields))
+    texts = []
+    for _, fields in fresh:
+        texts.append(fields["text"])
+        if "question" in fields:
+            texts.append(fields["question"])
+    scanned = redact_texts(texts, deadline) if texts else []
+    batch, cursor, done = [], 0, 0
+    for _, fields in fresh:
+        needs = 1 + ("question" in fields)
+        if cursor + needs > len(scanned):
+            break
+        taken = scanned[cursor : cursor + needs]
+        cursor += needs
+        done += 1
+        text, places = taken[0]
+        if "question" in fields:
+            fields["question"], question_places = taken[1]
+            places += question_places
         fields |= {
             "text": text,
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
@@ -504,6 +587,6 @@ def store_words(
         )
     else:
         added, already, held = 0, 0, [tuple(entry for _, entry in committed)]
-    if len(scanned) < len(to_scan):
-        raise Unfinished(added, len(to_scan) - len(scanned))
+    if done < len(fresh):
+        raise Unfinished(added, len(fresh) - done)
     return (added, present + already, *held[:1]) if with_entries else (added, present + already)

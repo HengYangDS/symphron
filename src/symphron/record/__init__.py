@@ -11,9 +11,11 @@ from .record import (
     committed_entries,
     entries,
     redact_texts,
+    redacted_matches,
     store_words,
     verify,
     word_key,
+    word_matches,
 )
 from .registry import RecordFault, declare, extend, states
 from .state import (
@@ -58,6 +60,7 @@ __all__ = [
     "reading_key",
     "records",
     "redact_texts",
+    "redacted_matches",
     "store_readings",
     "states",
     "store_words",
@@ -65,4 +68,5 @@ __all__ = [
     "verify",
     "verify_quotes",
     "word_key",
+    "word_matches",
 ]

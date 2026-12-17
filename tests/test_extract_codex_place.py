@@ -111,6 +111,30 @@ class ReadFromAPlace(unittest.TestCase):
         second = read_codex(self.path, first.place)
         self.assertEqual(second.messages, [])
 
+    def test_the_place_of_a_waiting_completed_item_holds_no_text(self):
+        self.write([meta(), turn("composer"), stated("One.", "m-1")])
+        first = read_codex(self.path)
+        self.write([completed("One.", "i-1")])
+        second = read_codex(self.path, first.place)
+        self.assertEqual(second.messages, [])
+        self.assertNotIn("One.", json.dumps(second.place))
+        self.assertEqual(
+            second.place["completed"],
+            {"t-1": [{"id": "i-1", "timestamp": "2031-01-02T03:04:02.000Z"}]},
+        )
+
+    def test_a_place_written_with_message_text_loses_it_on_the_next_write(self):
+        self.write([meta(), turn("composer"), stated("One.", "m-1")])
+        first = read_codex(self.path)
+        self.write([completed("One.", "i-1")])
+        second = read_codex(self.path, first.place)
+        old = json.loads(json.dumps(second.place))
+        old["completed"]["t-1"][0]["text"] = "One."
+        self.write([turn("composer", "t-2"), stated("Two.", "m-2", "t-2")])
+        third = read_codex(self.path, old)
+        self.assertNotIn("One.", json.dumps(third.place))
+        self.assertEqual([m.text for m in third.messages], ["Two."])
+
     def test_a_read_stopped_at_the_deadline_leaves_the_bytes_it_did_not_read(self):
         self.write([meta(), turn("composer"), said("One.", "i-1")])
         first = read_codex(self.path, deadline=time.monotonic() - 1)
