@@ -32,7 +32,7 @@ The evidence that matters is in your own sessions: how often you repeat somethin
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/), [gitleaks](https://github.com/gitleaks/gitleaks) (without it Symphron stores nothing; the minimum version is under `[redaction]` in [`conventions.toml`](../../src/symphron/conventions.toml)), and at least one of Claude Code, Codex or Hermes.
+You need [uv](https://docs.astral.sh/uv/), [gitleaks](https://github.com/gitleaks/gitleaks) (without it Symphron stores nothing; the minimum version is under `[redaction]` in [`conventions.toml`](../../src/symphron/conventions.toml)), and at least one of Claude Code, Codex or Hermes. Symphron supports macOS (Apple silicon) and Linux (x64 and arm64); other platforms, including Windows, are not supported.
 
 1. Install the command from a release tag. The tags, and what each release holds, are listed in [`CHANGELOG.md`](../../CHANGELOG.md).
    ```bash

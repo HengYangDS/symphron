@@ -2,6 +2,29 @@
 
 lockfile_version = 4
 
+[[tools."github:Fission-AI/OpenSpec"]]
+version = "2.4.1"
+backend = "github:Fission-AI/OpenSpec"
+specifiers = ["2.4.1"]
+
+[tools."github:Fission-AI/OpenSpec"."platforms.linux-arm64"]
+checksum = "sha256:a1a46c75e9eb611b405b4479a0dad0ec2d44cf0d25cbc8a490b0e98d9155f52e"
+url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.1/openspec-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/871812331"
+provenance = "github-attestations"
+
+[tools."github:Fission-AI/OpenSpec"."platforms.linux-x64"]
+checksum = "sha256:2eda46e7945b2cd046012e51077884f9f70d769ffc11caba5b29b408c2e2a1c0"
+url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.1/openspec-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/871812426"
+provenance = "github-attestations"
+
+[tools."github:Fission-AI/OpenSpec"."platforms.macos-arm64"]
+checksum = "sha256:ffece205ac9ae9b7acdfc395b55801a6565257cfb789f28457f20169feb7948d"
+url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.1/openspec-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/871812336"
+provenance = "github-attestations"
+
 [[tools."github:HengYangDS/ethos"]]
 version = "0.2.0-beta.15"
 backend = "github:HengYangDS/ethos"

@@ -9,7 +9,7 @@ Each release and what it holds is listed in [CHANGELOG.md](CHANGELOG.md). The re
 ## Install and use
 
 The guide covers what Symphron solves, installing it from a release tag, writing a record, daily
-use, measuring the effect and uninstalling: [English](docs/en/guide.md), [中文](docs/zh/guide.md).
+use, reading proposals from a judge sidecar, measuring the effect and uninstalling: [English](docs/en/guide.md), [中文](docs/zh/guide.md).
 A worked case follows one instruction through a correction, a compaction and a switch of agent:
 [English](docs/en/case.md), [中文](docs/zh/case.md).
 
