@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-19
+
+### Changed
+
+- The guides state the supported platforms: macOS on Apple silicon and Linux on x64 and arm64;
+  other platforms, Windows included, are not supported.
+- The README and both guide indexes name the section on reading proposals from a judge sidecar.
+- The repository toolchain pins the OpenSpec validator that `mise run check` calls, at 2.4.1, so
+  a clean machine takes it from the lock instead of from whatever is on `PATH`.
+
 ## [0.6.1] - 2026-12-18
 
 ### Fixed
