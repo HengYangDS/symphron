@@ -84,7 +84,7 @@ symphron record init --body /absolute/path/to/record.md --scope /absolute/path/t
 
 Hermes 的钩子在它的网关进程里运行，所以要设 `SYMPHRON_HOME`，就得在网关启动的环境里设；`--check` 会打印它自己读的是哪个目录，那不一定是网关读的目录。
 
-账本（存下的原话、Claude Code 里 Agent 问过你的问题、每条理解的各个版本、送达日志）放在配置文件所在目录的 `records/<name>/` 下。
+账本（存下的原话、Claude Code 里 Agent 问过你的问题、每条理解的各个版本、送达日志）放在配置文件所在目录的 `records/<name>/` 下；这个目录默认是 `~/.config/symphron/`，设了 `SYMPHRON_HOME` 时以它指的目录为准。
 
 ## 平时怎么用
 
@@ -132,7 +132,7 @@ timeout_seconds = 8         # 可选；缺省值在 conventions.toml
 
 每个决定立即追加到账本旁的 `reviews.jsonl`，记下你保留的级别和读法、判断提议的级别和读法、以及卡片在屏幕上停留的秒数。审过的消息不再出现，存下的决定也不能再改。Symphron 不写记录正文：给 Agent 的投影在状态行后面多一行，写明有多少张已接受的卡片正文还没引用，并告诉你下面这条命令。
 
-`symphron proposals --accepted [--record NAME]` 列出这些卡片和要写的级别、读法；某条消息一旦被正文某项的 `Words` 引文原文引用，且这条引文不在别的已接受卡片里出现，就算写进去了。`symphron proposals --stats [--record NAME]` 打印审卡的三项指标：接受和拒绝的卡数，接受的卡里改过级别、改过读法的比例，每张卡秒数的中位数和平均数，以及还在等的卡片和弃权数。
+`symphron proposals --accepted [--record NAME]` 列出这些卡片和要写的级别、读法；某条消息一旦被正文某项的 `Words` 引文原文引用，且这条引文不在别的已接受卡片里出现，就算写进去了。`symphron proposals --stats [--record NAME]` 打印审卡的各项指标：接受和拒绝的卡数，接受的卡里改过级别、改过读法的比例，每张卡秒数的中位数和平均数，以及还在等的卡片和弃权数。
 
 ## 怎么量效果
 

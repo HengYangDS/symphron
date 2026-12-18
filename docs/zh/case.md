@@ -108,6 +108,7 @@ Agent 把阿宁这句回答加进 C-1 的原话（它是阿宁在控件里的回
 阿宁打开 Codex 审这次改动，从新会话对话记录的文件名里取出会话编号（`rollout-<时间>-<编号>.jsonl` 末尾那段），加进记录：
 
 ```toml
+[[record]]
 sessions = ["<Claude Code 会话编号>", "<Codex 会话编号>"]
 ```
 
