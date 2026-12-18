@@ -278,6 +278,56 @@ class Secrets(unittest.TestCase):
         with mock.patch("symphron.record.redact_texts", side_effect=AssertionError("scanned")):
             self.assertEqual(store_questions(questions, QuestionLog(questions=[question])), (0, 1))
 
+    def test_a_redacted_question_read_again_with_different_text_is_scanned_and_stops(self):
+
+        from symphron.record import RewrittenWords, redact_texts
+
+        fields = dict(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2031-01-02T03:01:00.000Z",
+            position=0,
+            kind="question",
+        )
+        asked_with_token = f"is this your token {TOKEN}?"
+        questions = Path(self.folder.name) / "questions.jsonl"
+        store_questions(
+            questions,
+            QuestionLog(
+                questions=[
+                    Shown(
+                        text=asked_with_token,
+                        sha256=hashlib.sha256(asked_with_token.encode()).hexdigest(),
+                        **fields,
+                    )
+                ]
+            ),
+        )
+        self.assertEqual(next(entries(questions))["redacted"], 1)
+        asked_again = "and is this your passphrase?"
+        scanned = []
+
+        def recorded(texts, deadline=None):
+            scanned.append(list(texts))
+            return redact_texts(texts, deadline)
+
+        with mock.patch("symphron.record.redact_texts", side_effect=recorded):
+            with self.assertRaises(RewrittenWords):
+                store_questions(
+                    questions,
+                    QuestionLog(
+                        questions=[
+                            Shown(
+                                text=asked_again,
+                                sha256=hashlib.sha256(asked_again.encode()).hexdigest(),
+                                **fields,
+                            )
+                        ]
+                    ),
+                )
+        self.assertEqual(scanned, [[asked_again]])
+
 
 class StoreChecks(unittest.TestCase):
     """A store refuses an entry the state computation would refuse, before appending anything."""

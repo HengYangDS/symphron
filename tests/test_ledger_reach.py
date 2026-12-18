@@ -316,7 +316,7 @@ class Incremental(Reach):
             [replied("a-1", buttons("call-1", "Ship now?", {"label": "Yes"}, {"value": "x"}))],
         )
         once = read_claude_code(self.record_of(FIRST))
-        json.dumps(once.cursor.as_dict())
+        self.assertIsInstance(json.dumps(once.cursor.as_dict()), str)
 
     def test_any_split_gives_what_the_whole_read_gives(self):
         records = [
