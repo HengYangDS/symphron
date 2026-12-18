@@ -32,7 +32,7 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
 
 ## 怎么装
 
-需要 [uv](https://docs.astral.sh/uv/)、[gitleaks](https://github.com/gitleaks/gitleaks)（没有它 Symphron 什么也不存；最低版本见 [`conventions.toml`](../../src/symphron/conventions.toml) 的 `[redaction]`），以及 Claude Code、Codex、Hermes 中至少一家。
+需要 [uv](https://docs.astral.sh/uv/)、[gitleaks](https://github.com/gitleaks/gitleaks)（没有它 Symphron 什么也不存；最低版本见 [`conventions.toml`](../../src/symphron/conventions.toml) 的 `[redaction]`），以及 Claude Code、Codex、Hermes 中至少一家。Symphron 支持 macOS（Apple 芯片）和 Linux（x64、arm64）；其他平台（包括 Windows）不支持。
 
 1. 从某个发布标签安装命令。有哪些标签、各版本带了什么，见 [`CHANGELOG.md`](../../CHANGELOG.md)。
    ```bash
