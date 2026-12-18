@@ -76,6 +76,27 @@ class Body(unittest.TestCase):
         items = parse_body("### D-1 · decision · active\n\n   - Words: 「alpha」\n")
         self.assertEqual(items[0].quotes, ["alpha"])
 
+    def test_an_indented_list_under_a_field_continues_the_field(self):
+        items = parse_body(
+            "### D-1 · decision · active\n\n"
+            "- Reading: The plan has three steps:\n"
+            "  - first\n"
+            "  - second\n"
+        )
+        self.assertEqual(items[0].reading, "The plan has three steps: - first - second")
+        items = parse_body("### D-1 · decision · active\n\n- Words:\n  - 「alpha」\n  - 「beta」\n")
+        self.assertEqual(items[0].quotes, ["alpha", "beta"])
+
+    def test_a_field_continued_from_an_empty_value_starts_with_its_text(self):
+        items = parse_body("### D-1 · decision · active\n\n- Words:\n  「alpha」\n")
+        self.assertEqual(items[0].fields["Words"], "「alpha」")
+
+    def test_a_relation_verb_after_a_chinese_character_is_read(self):
+        items = parse_body("### D-1 · decision · active\n\n- Relations: 本项Serves G-1\n")
+        self.assertEqual(items[0].serves, ["G-1"])
+        items = parse_body("### D-1 · decision · active\n\n- Relations: 受G-1limited by G-2\n")
+        self.assertEqual(items[0].limited_by, ["G-2"])
+
     def test_relation_separators_and_a_verb_inside_a_word(self):
         items = parse_body(
             "### D-1 · decision · active\n\n"

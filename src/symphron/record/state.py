@@ -422,7 +422,9 @@ def compute(
             continue
         key = bound(restated[0])
         if text in reject:
-            typed_rejections.add(key)
+            # only block when this is the first own message after the *latest* restatement
+            if latest.get(key) is restated[0]:
+                typed_rejections.add(key)
             continue
         candidates[key].append(
             (

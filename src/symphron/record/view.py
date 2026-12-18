@@ -97,6 +97,11 @@ def parse_body(text: str) -> list[Item]:
             items.append(current)
         elif indent < 4 and stripped.startswith(rules["section_prefix"]):
             current, opened = None, None
+        elif (
+            current is not None and indent > 0 and stripped.startswith("- ") and opened is not None
+        ):
+            # an indented list under an open field continues that field's value, as text
+            current.fields[opened] = f"{current.fields[opened].rstrip()} {stripped.strip()}".strip()
         elif current is not None and indent < 4 and stripped.startswith("- "):
             found = labelled.match(stripped)
             if found:
@@ -120,7 +125,7 @@ def parse_body(text: str) -> list[Item]:
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
             # (kept as written, so a stored reading keeps its hash; comparisons collapse both sides)
-            current.fields[opened] = f"{current.fields[opened].rstrip()} {stripped.strip()}"
+            current.fields[opened] = f"{current.fields[opened].rstrip()} {stripped.strip()}".strip()
         else:
             opened = None
     for item in items:

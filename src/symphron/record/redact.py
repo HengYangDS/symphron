@@ -220,6 +220,12 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
             pieces.append(rules["mark"].format(rule=rule))
             cursor = stop
             used.add(secret)
+            # a reported secret nested inside a replaced span counts as used too
+            for s2 in list(secrets):
+                if s2 != secret:
+                    at2 = text.find(s2, start, stop)
+                    if at2 != -1:
+                        used.add(s2)
         pieces.append(text[cursor:])
         out.append(("".join(pieces), len(taken)))
     if len(out) == len(scanned) and any(secret not in used for secret in secrets):

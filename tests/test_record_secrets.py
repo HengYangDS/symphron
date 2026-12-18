@@ -91,6 +91,28 @@ class Secrets(unittest.TestCase):
                     store_words(self.path, [message("anything", record="rec-1")])
                 self.assertFalse(self.path.exists())
 
+    def test_a_reported_secret_inside_another_one_is_redacted_with_it(self):
+        import json
+        import subprocess
+
+        from symphron.record import redact
+
+        outer, inner = "Zq8v9Xk2Lm4Np6Qr8St0", "9Xk2Lm4N"
+        report = json.dumps(
+            [
+                {"Secret": outer, "RuleID": "generic-api-key"},
+                {"Secret": inner, "RuleID": "other-rule"},
+            ]
+        )
+
+        def run(argv, **named):
+            stdout = "8.30.1\n" if argv[1] == "version" else report
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+        with mock.patch.object(redact.subprocess, "run", side_effect=run):
+            scanned = redact.redact_texts([f"key {outer} end"])
+        self.assertEqual(scanned, [("key [已遮:generic-api-key] end", 1)])
+
     def test_a_reported_secret_found_in_no_text_fails_closed(self):
         import json
         import subprocess

@@ -77,8 +77,11 @@ def _hermes_work(record: dict, session: str, store: Path):
             raise UnknownFormat(
                 f"{found.unreadable_lines} rows of the Hermes store are not readable"
             )
-        if found.messages:
-            store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
+        try:
+            if found.messages:
+                store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
+        except Unfinished as stop:
+            raise Unfinished(stop.stored, stop.left, found.remaining + stop.left) from None
         session_state.write_json(where, {"path": str(store)} | found.place)
         return {"behind_rows": found.remaining}
 
@@ -144,6 +147,8 @@ def _update(
                 f"stored ({stop.stored} stored); the next turn's end continues"
             ),
         }
+        if getattr(stop, "behind_rows", None) is not None:
+            status["behind_rows"] = stop.behind_rows
     except (
         Exception
     ) as error:  # the hook must not block the turn; the failure is shown in the next projection
