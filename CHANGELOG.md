@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   record in force lists; `record extend` accepts today; a `~user` path in the configuration, a
   body, a scope or a judge command faults with a clear message; `record init` reports an
   unreadable body before creating ledgers; a Plan id matches only as a whole token; `record
-  status` reads the delivery log once.
+status` reads the delivery log once.
 - Install: Hermes hook items are edited whole, keeping their comments, quoted event keys and
   reordered `command:` lines, and removal drops the trailing comments an item owns; uninstall
   drops a hook group that held only Symphron's entry; a rollback keeps the run directory and its
