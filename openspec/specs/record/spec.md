@@ -164,12 +164,7 @@ The question log SHALL record each restatement and each question an agent showed
 
 ### Requirement: Words are redacted before they are stored
 
-The words and question stores SHALL replace every secret a scanner finds in a stored text with a
-mark naming the rule before writing it, and SHALL write nothing when the scan cannot run. The
-words store SHALL scan a control reply's question with its text and store it redacted. A store
-SHALL scan in declared batches and apply every secret any batch reports to every text it scanned,
-with the product's own scanner configuration from a private directory and ignoring allow comments
-in the text.
+The words and question stores SHALL replace every secret a scanner reports, including a match crossing the join of two batched texts, with a mark naming the rule before writing, and SHALL write nothing when the scan cannot run, the report is not findings, or a reported secret is placed nowhere. A store SHALL scan in declared batches, apply every reported secret to every text scanned, scan a control reply's question with its text, and use the product's own configuration, ignoring allow comments.
 
 #### Scenario: A text with a secret
 
@@ -216,6 +211,25 @@ in the text.
   comment beside the token
 - **THEN** the store still replaces the token the product's own configuration finds
 
+#### Scenario: A secret crossing the join between two texts
+
+- **WHEN** the scanner reports a secret whose match spans the end of one text of a batch and the
+  start of the next
+- **THEN** each text is stored with the part of that match inside it replaced by the mark, and
+  each entry's redacted count includes that place
+
+#### Scenario: A report the scanner cannot give in the declared shape
+
+- **WHEN** the scanner's report is not a list of findings, or a finding lacks its secret or its rule
+- **THEN** the store stops with an error saying the report cannot be used and writes nothing
+
+#### Scenario: A reported secret in no scanned text
+
+- **WHEN** the scanner reports a secret that occurs in none of the scanned texts, neither whole in
+  one nor across the join between two
+- **THEN** the store stops with an error naming the scanner, without repeating the secret, and
+  writes nothing
+
 ### Requirement: Readings are kept by version and never rewritten
 
 The readings ledger SHALL keep each version of a reading once, with its entry, version number, text,
@@ -239,11 +253,7 @@ reading the agreement computation would refuse, and SHALL accept every reading i
 
 ### Requirement: The agreement state is computed from the three inputs
 
-The state of each version of a reading SHALL be computed only from the words ledger, the question log
-and the readings ledger, and SHALL carry the evidence of each confirmation or correction. Answers
-SHALL be matched on their whole text, trimmed, with whitespace runs collapsed and trailing sentence
-punctuation dropped, against one list of confirming answers that serves a control reply and a typed
-message alike.
+The state of each version of a reading SHALL be computed only from the words ledger, the question log and the readings ledger, and SHALL carry the evidence of each confirmation or correction. Answers SHALL be matched on their whole text, trimmed, with whitespace runs collapsed, trailing sentence punctuation dropped and letter case folded, against one list of confirming answers that serves a control reply and a typed message alike.
 
 #### Scenario: A version never shown
 
@@ -360,9 +370,24 @@ message alike.
 - **WHEN** a version has no answer in the words ledger bound to a question or restatement in the question log
 - **THEN** it is not shown as confirmed, whatever any other file says
 
+#### Scenario: An answer in another letter case
+
+- **WHEN** a typed confirmation, a control answer, an approval answer or a cancellation is written in a different letter case from its entry in the answer list
+- **THEN** it matches that entry: `yes` or `YES` confirms or approves, `NO` rejects, and `skip` leaves the version unchanged
+
+#### Scenario: A question-log row the computation cannot read safely
+
+- **WHEN** a question-log row's kind is neither a question nor a restatement, or its control or call id is present but not a non-empty string
+- **THEN** the computation stops with an error naming the entry
+
+#### Scenario: A version waiting on an unverified answer is not promoted
+
+- **WHEN** a version awaiting an answer has an unverified answer recorded to verify, or the person's first message after its latest restatement is a typed rejecting answer
+- **THEN** it stays awaiting an answer and is not shown as not contradicted
+
 ### Requirement: Confirming a reading does not approve an action
 
-A version that authorizes a hard-to-undo action SHALL show approval not granted until an approval of that action is recorded, and confirmation of the reading SHALL never count as that approval.
+A version that authorizes a hard-to-undo action SHALL show approval not granted until an approval of that action is recorded, and confirmation of the reading SHALL never count as that approval. The latest answer to an approval question SHALL decide: a confirming option grants approval, any other answer shows not granted with that answer as evidence, and a version whose state is void or corrected shows not granted.
 
 #### Scenario: Confirmed but not approved
 
@@ -379,12 +404,24 @@ A version that authorizes a hard-to-undo action SHALL show approval not granted 
 - **WHEN** an approval question naming that version's action was answered with a confirming option
 - **THEN** approval not granted is no longer shown, with the answer as evidence
 
+#### Scenario: A later answer refuses the action
+
+- **WHEN** an approval question was answered with a confirming option and a later approval question for the same version is answered with any other option, such as `No` or `Cancel`
+- **THEN** approval is not granted, with the later answer as evidence
+
+#### Scenario: An approval question answered without the approving option
+
+- **WHEN** an approval question for a version is answered with an option not on the approving list
+- **THEN** approval is not granted, with that answer as evidence
+
+#### Scenario: Approved then the reading is rejected
+
+- **WHEN** a version whose action was approved later becomes void or corrected
+- **THEN** approval is not granted
+
 ### Requirement: A record body is read by its grammar
 
-The body reader SHALL return each item of a record body with its identifier, level, effect state and
-labelled fields, in the colon form or the bold form, and SHALL stop with an error on a heading or
-field it cannot read. An item whose identifier no marker can name SHALL be read, and the projection
-SHALL show its reading as one that cannot be confirmed.
+The body reader SHALL return each item of a record body with its identifier, level, effect state and labelled fields, in the colon form or the bold form, and SHALL stop with an error on a heading or field it cannot read. Field values SHALL carry no trailing whitespace, and a section heading or grammar field indented up to three spaces SHALL be read as one. An item whose identifier no marker can name SHALL be read, and the projection SHALL show its reading as one that cannot be confirmed.
 
 #### Scenario: An item with its fields
 
@@ -415,6 +452,16 @@ SHALL show its reading as one that cannot be confirmed.
 
 - **WHEN** the body is not UTF-8 text
 - **THEN** reading stops with an error
+
+#### Scenario: Trailing whitespace on a field line
+
+- **WHEN** a field line or a continued line of a field ends with spaces
+- **THEN** the stored value has no trailing whitespace, and the reading's hash covers the trimmed value
+
+#### Scenario: A section heading or field indented up to three spaces
+
+- **WHEN** a section heading, or a grammar field line after an open field, is indented by one to three spaces
+- **THEN** the section closes the item, and the field is read as that item's field
 
 ### Requirement: Readings in the body are kept as versions
 

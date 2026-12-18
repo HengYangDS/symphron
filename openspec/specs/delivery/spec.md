@@ -119,9 +119,7 @@ The Claude Code hook SHALL put the record's projection in front of the model on 
 
 ### Requirement: The Claude Code hook updates the ledgers at the end of each turn
 
-At the end of each turn the Claude Code hook SHALL store what is new in the session records of the
-sessions the record serves, reading each from where the previous update stopped, and SHALL keep the
-time and outcome of the update, and what remains to be read, beside the ledgers.
+At the end of each turn the Claude Code hook SHALL store what is new in the session records of the sessions the record serves, reading each from where the previous update stopped, and SHALL keep the time and outcome of the update, what remains to be read, and the control questions whose call has no result yet, beside the ledgers.
 
 #### Scenario: A turn ends
 
@@ -188,35 +186,39 @@ time and outcome of the update, and what remains to be read, beside the ledgers.
 - **WHEN** two sessions listed by one record end turns, one update failing and the other succeeding
 - **THEN** each session's next projection states the outcome of that session's own last update
 
+#### Scenario: A control question waiting for its call result is counted
+
+- **WHEN** an update ends with a control question whose call has no result yet
+- **THEN** the status counts that question, and the next projection says how many questions wait for their result
+
 ### Requirement: The Claude Code hook never blocks a turn and never hides a failure
 
-The Claude Code hook SHALL exit without blocking the agent on any failure, and SHALL put a failure
-of the projection in front of the agent in place of the projection.
+The Claude Code hook SHALL exit without blocking the agent on any failure, and SHALL put a failure of the projection in front of the agent in place of the projection.
 
 #### Scenario: The projection fails
 
 - **WHEN** the projection cannot be made, for example because the body is missing
-- **THEN** the hook returns a short context naming the failure and the body's path, and exits
-  successfully
+- **THEN** the hook returns a short context naming the failure and the body's path, and exits successfully
 
 #### Scenario: The hook itself fails
 
 - **WHEN** the hook fails before it can project, for example because its package cannot be imported
-- **THEN** on a prompt or a session start it returns a short context naming the failure, at the
-  end of a turn it prints nothing, and it exits successfully
+- **THEN** on a prompt or a session start it returns a short context naming the failure, at the end of a turn it prints nothing, and it exits successfully
 
 #### Scenario: The payload cannot be read
 
-- **WHEN** the hook's input is not a payload it can read, is nested too deeply to parse, or names
-  a session or start source that is not plain text
+- **WHEN** the hook's input is not a payload it can read, is nested too deeply to parse, or names a session or start source that is not plain text
 - **THEN** it prints nothing and exits successfully
 
 #### Scenario: The command cannot run
 
-- **WHEN** the `symphron` command is missing or fails before it can answer, on a prompt, a
-  session start or the end of a turn
-- **THEN** the client's own report of the failed hook is the only signal: symphron writes no
-  projection and no delivery line, and the turn is not blocked
+- **WHEN** the `symphron` command is missing or fails before it can answer, on a prompt, a session start or the end of a turn
+- **THEN** the client's own report of the failed hook is the only signal: symphron writes no projection and no delivery line, and the turn is not blocked
+
+#### Scenario: A configuration fault on any session start
+
+- **WHEN** `config.toml` cannot be used and a session starts with any source, including `startup`
+- **THEN** the hook returns the system message naming the configuration and the fault, and does not stay silent
 
 ### Requirement: The installed command carries what it reads
 
@@ -271,17 +273,12 @@ The Hermes hook SHALL put the record's projection in front of the model on each 
 
 ### Requirement: The Hermes hook updates the ledgers at the end of each turn
 
-At the end of each turn the Hermes hook SHALL extract the session's words from its store, reading
-the rows stored since the previous update, store what is new, and keep the time and outcome of the
-update, and the place it read to, beside the ledgers, stopping at the configured time limit and
-continuing at the next turn's end. A control reply keeps its question with the word; the hook
-writes no question log for the session.
+At the end of each turn the Hermes hook SHALL extract the session's words from its store, reading the rows stored since the previous update, store what is new, keep the time and outcome of the update, the place it read to and the rows left to read beside the ledgers, stop at the configured time limit and continue at the next turn's end, and fail the update when a row it read is not readable. A control reply keeps its question with the word; the hook writes no question log for the session.
 
 #### Scenario: A turn ends
 
 - **WHEN** `post_llm_call` runs for a served session
-- **THEN** the words not stored yet are stored and the update's time and outcome are written beside
-  the ledgers, and the hook prints nothing
+- **THEN** the words not stored yet are stored and the update's time and outcome are written beside the ledgers, and the hook prints nothing
 
 #### Scenario: A second turn ends
 
@@ -296,7 +293,12 @@ writes no question log for the session.
 #### Scenario: An update reaches its time limit
 
 - **WHEN** storing has not finished at the configured time limit
-- **THEN** the update stops there, records that it was stopped, and the next turn's end continues from what was stored
+- **THEN** the update stops there, records that it was stopped and how many rows remain to read, and the next turn's end continues from what was stored and the next projection says rows remain
+
+#### Scenario: A row the update cannot read
+
+- **WHEN** the Hermes read leaves rows it cannot read
+- **THEN** the update is recorded as failed naming the count, the next projection says the update failed and why, and the turn is not blocked
 
 #### Scenario: The payload cannot be read
 
@@ -305,14 +307,11 @@ writes no question log for the session.
 
 ### Requirement: The Codex hook serves only the sessions it is configured for
 
-The Codex hook SHALL act only for a session whose working directory lies inside the scope of a record
-in the person's configuration, or that a record names while it also declares a scope, and only until
-that record's end date.
+The Codex hook SHALL act only for a session whose working directory lies inside the scope of a record in the person's configuration, or that a record names while it also declares a scope, and only until that record's end date.
 
 #### Scenario: A session not listed
 
-- **WHEN** the hook runs for a session id no record lists and whose working directory lies inside no
-  record's scope
+- **WHEN** the hook runs for a session id no record lists and whose working directory lies inside no record's scope
 - **THEN** it prints nothing and exits successfully
 
 #### Scenario: A session inside a scope
@@ -322,14 +321,18 @@ that record's end date.
 
 #### Scenario: A session outside every scope
 
-- **WHEN** the hook runs for a session whose working directory lies inside no record's scope and no
-  record names it
+- **WHEN** the hook runs for a session whose working directory lies inside no record's scope and no record names it
 - **THEN** it prints nothing and exits successfully
 
 #### Scenario: A record past its end date
 
 - **WHEN** the only record that would serve the session ended before today
 - **THEN** it prints nothing and writes no delivery log
+
+#### Scenario: A configuration fault on any session start
+
+- **WHEN** `config.toml` cannot be used and a session starts with any source, including `startup`
+- **THEN** the hook returns the system message naming the configuration and the fault, and does not stay silent
 
 ### Requirement: The Codex hook projects the record when the client turns to the model
 
@@ -562,15 +565,12 @@ stored only when the record's agree list matches the whole message and a restate
 
 ### Requirement: The proposals ledger is listed for the person
 
-`symphron proposals` SHALL read the proposals beside the ledgers of each record in force, or of
-the record named by `--record`, and SHALL print one card per proposal with its message text, one
-line per abstention with its reason, and a count of `unrelated` answers. It SHALL read only.
+`symphron proposals` SHALL read the proposals beside the ledgers of each record in force, or of the record named by `--record`, and SHALL print one card per message from its latest answer, one line per abstention with its reason, and a count of `unrelated` answers. `--limit` SHALL cap the cards of each record. A ledger it cannot read SHALL be reported as an error naming the fault, without a traceback. It SHALL read only.
 
 #### Scenario: Proposals were stored
 
 - **WHEN** `symphron proposals` runs for records whose proposals ledger holds entries
-- **THEN** it prints each proposal's kind, reading, confidence and evidence with the message it
-  judged, each abstention's reason, and the count of `unrelated` answers, and exits 0
+- **THEN** it prints each proposal's kind, reading, confidence and evidence with the message it judged, each abstention's reason, and the count of `unrelated` answers, and exits 0
 
 #### Scenario: A named record and a limit
 
@@ -581,6 +581,21 @@ line per abstention with its reason, and a count of `unrelated` answers. It SHAL
 
 - **WHEN** no record has a proposals ledger
 - **THEN** it prints one line saying no proposal has been stored and exits 0
+
+#### Scenario: A message judged again
+
+- **WHEN** a message has more than one answer in the proposals ledger, such as a hook proposal and a rejudge entry
+- **THEN** one card is printed for it, from its latest answer
+
+#### Scenario: A limit on each record
+
+- **WHEN** `--limit N` is given with more than one record in force
+- **THEN** each record lists at most `N` cards
+
+#### Scenario: A ledger that cannot be read
+
+- **WHEN** a proposals, words or reviews ledger of a listed record does not fit its chain
+- **THEN** the command prints an error naming the fault and exits 1, without a traceback
 
 ### Requirement: The judge's context is found from the end of the session record
 
@@ -657,21 +672,27 @@ card was shown. A message with a stored verdict SHALL not be shown again.
 
 ### Requirement: A review judges again what the hook could not answer in time
 
-Before showing cards, a review SHALL judge again each message whose latest answer is an
-abstention whose reason starts with one of the conventions' retry reasons, with the review's time
-limit, and SHALL append the answer to `proposals.jsonl` as a `rejudge` entry, leaving the earlier
-entries as they were.
+Before showing cards, a review SHALL judge again each message whose latest answer is an abstention whose reason starts with one of the conventions' retry reasons, with the review's time limit, and SHALL append the answer to `proposals.jsonl` as a `rejudge` entry, leaving the earlier entries as they were.
 
 #### Scenario: An abstention for the deadline
 
 - **WHEN** a message's latest answer is an abstention because the deadline was reached
-- **THEN** the review runs the judge for it once, stores a `rejudge` entry, and shows its card when
-  the new answer proposes a level
+- **THEN** the review runs the judge for it once, stores a `rejudge` entry, and shows its card when the new answer proposes a level
 
 #### Scenario: An abstention for another reason
 
 - **WHEN** a message's latest answer is an abstention for a reason not on the list
 - **THEN** it is not judged again
+
+#### Scenario: The person interrupts the re-judging
+
+- **WHEN** the person presses Ctrl-C while the judge runs for a message
+- **THEN** the review stops judging the rest, says the remaining messages stay for the next review, and prints no traceback
+
+#### Scenario: No judge is configured
+
+- **WHEN** a message is waiting to be judged again and no judge is configured
+- **THEN** the review says so once and stops judging, leaving the messages for the next review
 
 ### Requirement: The review measures are printed
 
@@ -686,9 +707,7 @@ mean seconds per card, and the cards and abstentions still waiting.
 
 ### Requirement: Accepted cards not yet in the body are listed and counted for the agent
 
-`symphron proposals --accepted` SHALL list the accepted cards whose message no item of the body
-quotes, with the level and reading to write. When there are any, the projection delivered to the
-agent SHALL carry one line with their number and that command.
+`symphron proposals --accepted` SHALL list the accepted cards whose message no item of the body quotes, with the level and reading to write, and SHALL say when a card's message is not stored. A quote counts for a card whose message it is in alone, or that is contained in another accepted message or repeated. When there are any, the projection delivered to the agent SHALL carry one line with their number and that command.
 
 #### Scenario: An accepted card not yet written
 
@@ -700,31 +719,36 @@ agent SHALL carry one line with their number and that command.
 - **WHEN** an item of the body quotes the accepted message
 - **THEN** `--accepted` does not list it and the projection has no waiting line
 
+#### Scenario: A quote two accepted messages share
+
+- **WHEN** a body quote occurs in an accepted message that is contained in another accepted message, or in two accepted messages with the same text
+- **THEN** the contained or repeated message counts as written, and only the longer message stays waiting when the body holds no quote unique to it
+
+#### Scenario: An accepted card whose message is not stored
+
+- **WHEN** an accepted card's message is not in the words ledger
+- **THEN** `--accepted` keeps listing the card and states that its message is not stored
+
 ### Requirement: A proposal that cannot be stored is recorded in the session status
 
-When a judge's answer cannot be appended to the proposals ledger, the hook SHALL record the
-failure in the served session's status without blocking the turn, and the next projection of
-that session SHALL state that the proposal was not stored and why, from the same status write
-that records the update's outcome. A message whose proposal entry is already stored SHALL keep
-that entry and record no failure.
+When a judge's answer cannot be appended to the proposals ledger, the hook SHALL record the failure in the served session's status without blocking the turn, and the next projection of that session SHALL state that the proposal was not stored and why, from the same status write that records the update's outcome. A message whose proposal entry is already stored SHALL keep that entry and record no failure.
 
 #### Scenario: The proposal cannot be stored
 
-- **WHEN** the proposal entry cannot be appended to the proposals ledger, for example because
-  another writer holds its lock past the wait or the folder cannot be written
-- **THEN** the words stored in that update stay stored, the session's status records the failure,
-  the next projection of that session states that the proposal was not stored and why, and the
-  hook exits successfully
+- **WHEN** the proposal entry cannot be appended to the proposals ledger, for example because another writer holds its lock past the wait or the folder cannot be written
+- **THEN** the words stored in that update stay stored, the session's status records the failure, the next projection of that session states that the proposal was not stored and why, and the hook exits successfully
 
 #### Scenario: The failure joins the update's outcome
 
-- **WHEN** a turn ends with a judge configured and the proposal cannot be stored, or the judge
-  fails in a way its own handling does not catch
-- **THEN** the session's status is written twice in that turn's end, once as the update starts and
-  once with the update's outcome and the failure together, and the outcome stays successful
+- **WHEN** a turn ends with a judge configured and the proposal cannot be stored, or the judge fails in a way its own handling does not catch
+- **THEN** the session's status is written twice in that turn's end, once as the update starts and once with the update's outcome and the failure together, and the outcome stays successful
 
 #### Scenario: A message whose proposal is already stored
 
-- **WHEN** `Stop` runs again for a message that already has a proposal entry and the new entry
-  differs from the stored one
+- **WHEN** `Stop` runs again for a message that already has a proposal entry and the new entry differs from the stored one
 - **THEN** the stored entry stays, no second entry is written, and the status records no failure
+
+#### Scenario: A stored word that lacks a judge field
+
+- **WHEN** the latest stored word of the session lacks a field the judge needs
+- **THEN** no proposal is made, the session's status records the failure naming the missing fields, and the turn is not blocked
