@@ -13,5 +13,6 @@
 
 ## 2. Verification
 
-- [x] 2.1 Run the suite, ruff check and format, strict OpenSpec validation and
-      `ethos lane format --check`; done when all pass.
+- [x] 2.1 Run the suite, `ethos prove --readiness` (its `static` and `source-format`
+      gates run ETHOS's Ruff), strict OpenSpec validation and `ethos lane format --check`;
+      done when all pass.

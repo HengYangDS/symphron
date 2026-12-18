@@ -8,7 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from install_case import CLAUDE, CODEX_AGENTS, HERMES_SOUL, InstallCase
+from install_case import CLAUDE, CODEX_AGENTS, CODEX_HOOKS, HERMES_SOUL, InstallCase
 
 from symphron.cli import main
 from symphron.install import apply
@@ -17,22 +17,40 @@ from symphron.install import apply
 class Command(InstallCase):
     # The command.
 
+    def call(self, *argv):
+        """Run the command against the invented home and records folder only; the exit status,
+        standard output and standard error."""
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
+            mock.patch("symphron.cli.Path.home", return_value=self.home),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def assert_refused(self, *argv):
+        before = self.digest(CLAUDE)
+        code, _, err = self.call(*argv)
+        self.assertEqual(code, 2)
+        self.assertIn("usage: symphron install", err)
+        self.assertEqual(self.digest(CLAUDE), before)
+        self.assertEqual(self.runs(), [])
+
     def test_the_command_reads_a_plan_from_its_arguments(self):
-        out = io.StringIO()
-        with redirect_stdout(out):
-            self.assertEqual(main(["install", "--json"]), 0)
-        report = json.loads(out.getvalue())
+        code, out, _ = self.call("install", "--json")
+        self.assertEqual(code, 0)
+        report = json.loads(out)
         self.assertEqual(
             [agent["name"] for agent in report["agents"]], ["claude-code", "codex", "hermes"]
         )
 
     def test_the_command_refuses_two_operations(self):
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["install", "--apply", "--uninstall"]), 2)
+        self.assert_refused("install", "--apply", "--uninstall")
 
     def test_the_command_refuses_a_reply_form_that_is_another_flag(self):
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["install", "--reply-form", "--apply"]), 2)
+        self.assert_refused("install", "--reply-form", "--apply")
 
     def test_the_check_prints_the_folder_and_the_hermes_gateway(self):
         apply(self.home, self.state)
@@ -63,14 +81,9 @@ class Command(InstallCase):
         self.assertNotIn("Traceback", text)
 
     def run_command(self, *argv):
-        out = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
-            mock.patch("symphron.cli.Path.home", return_value=self.home),
-            redirect_stdout(out),
-        ):
-            self.assertEqual(main(list(argv)), 0)
-        return out.getvalue()
+        code, out, err = self.call(*argv)
+        self.assertEqual(code, 0, err)
+        return out
 
     def test_the_check_prints_an_unreleased_run_by_name(self):
         (self.state / "install" / "20260101T000000Z-1").mkdir(parents=True)
@@ -89,8 +102,8 @@ class Command(InstallCase):
         text = self.run_command("install", "--apply")
         run = self.runs()[0]
         self.assertIn(f"claude-code: {self.home / CLAUDE} — written\n", text)
-        self.assertIn("hermes: ", text)
-        self.assertIn(" — absent\n", text)
+        self.assertIn(f"codex: {self.home / CODEX_HOOKS} — written\n", text)
+        self.assertIn(f"hermes: {self.home / '.hermes/config.yaml'} — absent\n", text)
         self.assertIn(f"run {run} recorded; `symphron install --uninstall` removes it", text)
         self.assertNotIn("reply form", text)
 
@@ -101,19 +114,28 @@ class Command(InstallCase):
             ["install", "--bogus"],
         ):
             with self.subTest(argv=argv):
-                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    self.assertEqual(main(argv), 2)
+                self.assert_refused(*argv)
 
     def test_the_command_prints_an_install_fault_and_returns_one(self):
         missing = Path(self.folder.name) / "missing.md"
-        err = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
-            mock.patch("symphron.cli.Path.home", return_value=self.home),
-            redirect_stderr(err),
-        ):
-            self.assertEqual(main(["install", "--reply-form", str(missing)]), 1)
-        self.assertIn("symphron install:", err.getvalue())
+        code, _, err = self.call("install", "--reply-form", str(missing))
+        self.assertEqual(code, 1)
+        self.assertIn("symphron install:", err)
+
+    def test_the_uninstall_text_names_each_restored_file_and_no_run_left(self):
+        before = {relative: self.digest(relative) for relative in (CLAUDE, CODEX_HOOKS)}
+        apply(self.home, self.state, reply_form=self.reply())
+        text = self.run_command("install", "--uninstall")
+        for relative, digest in before.items():
+            with self.subTest(file=relative):
+                self.assertIn(
+                    f"{self.home / relative}: restored (before {digest}; now {digest})\n", text
+                )
+        # a file the install created is removed, and its line carries no hashes
+        self.assertIn(f"{self.home / CODEX_AGENTS}: restored\n", text)
+        self.assertFalse((self.home / CODEX_AGENTS).exists())
+        self.assertTrue(text.endswith("runs: \n"), text)
+        self.assertEqual(self.runs(), [])
 
     def test_the_uninstall_text_names_the_before_and_now_hashes_of_a_changed_file(self):
         before_hash = self.digest(CLAUDE)
