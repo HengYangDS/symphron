@@ -69,7 +69,7 @@ class Note(unittest.TestCase):
         with mock.patch.object(os, "replace", side_effect=failing):
             code, out = self.init()
         self.assertTrue(attempted, "the note was written in place instead of being replaced")
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("declared", out)
         self.assertEqual(self.note.read_text(encoding="utf-8"), '{"body": "previous"}\n')
         leftovers = [p.name for p in self.ledgers.iterdir() if p.name.endswith(".tmp")]
@@ -87,7 +87,7 @@ class Note(unittest.TestCase):
         outside = self.home.parent / "outside"
         outside.mkdir()
         code, out = self.init(extra=["--name", "new"], scope=outside)
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("share the ledgers", out)
         self.assertIn("'old'", out)
         self.assertIn("'new'", out)
@@ -97,7 +97,7 @@ class Note(unittest.TestCase):
         note = held / "declared.json"
         note.write_text('{"body": "previous"}\n', encoding="utf-8")
         code, out = self.init(extra=["--name", "new"], scope=outside)
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(config.read_bytes(), before)
         self.assertEqual(note.read_text(encoding="utf-8"), '{"body": "previous"}\n')
 
@@ -114,7 +114,7 @@ class Note(unittest.TestCase):
         code, out = self.init(
             extra=["--session", "sess-1", "--name", "new"], scope=outside, until="2020-01-01"
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("'old' already serves sess-1", out)
         self.assertEqual(config.read_bytes(), before)
 
@@ -129,7 +129,7 @@ class Note(unittest.TestCase):
         outside = self.home.parent / "outside"
         outside.mkdir()
         code, out = self.init(extra=["--session", "sess-1", "--name", "new"], scope=outside)
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("'old' already serves sess-1", out)
         self.assertEqual(config.read_bytes(), before)
 
@@ -144,7 +144,7 @@ class Note(unittest.TestCase):
         outside = self.home.parent / "outside"
         outside.mkdir()
         code, out = self.init(extra=["--conversation", "conv-1", "--name", "new"], scope=outside)
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("'old' already serves conv-1", out)
         self.assertEqual(config.read_bytes(), before)
 

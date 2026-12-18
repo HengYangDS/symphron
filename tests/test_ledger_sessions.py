@@ -155,7 +155,7 @@ class Init(unittest.TestCase):
         declared = tomllib.loads((self.home / "config.toml").read_text())["record"][0]
         self.assertEqual(declared["sessions"], [FIRST, SECOND])
         self.assertEqual(declared["conversations"], [CONVERSATION])
-        self.assertNotIn("scope", declared)
+        self.assertEqual(set(declared), {"name", "body", "sessions", "conversations", "until"})
 
     def test_a_session_another_record_serves_is_refused(self):
         self.assertEqual(self.init("--session", FIRST), 0)

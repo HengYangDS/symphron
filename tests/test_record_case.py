@@ -87,7 +87,7 @@ class NamesAndLedgers(Case):
             "--name",
             "NOTES",
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("two records are named", out)
         self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
 

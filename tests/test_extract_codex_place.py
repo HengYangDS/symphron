@@ -119,7 +119,6 @@ class ReadFromAPlace(unittest.TestCase):
         self.write([meta(), turn("composer"), completed("One.", "i-1")])
         first = read_codex(self.path)
         self.assertEqual(first.messages, [])
-        self.assertNotIn("One.", json.dumps(first.place))
         self.assertEqual(
             first.place["completed"],
             {
@@ -209,7 +208,18 @@ class ReadFromAPlace(unittest.TestCase):
         ]
         self.write([turn("composer", "t-2"), stated("Two.", "m-2", "t-2")])
         third = read_codex(self.path, old)
-        self.assertNotIn("One.", json.dumps(third.place))
+        self.assertEqual(
+            third.place["completed"],
+            {
+                "t-1": [
+                    {
+                        "id": "i-1",
+                        "timestamp": "2031-01-02T03:04:02.000Z",
+                        "sha256": hashlib.sha256(b"One.").hexdigest(),
+                    }
+                ]
+            },
+        )
         self.assertEqual([m.text for m in third.messages], ["Two."])
 
     def test_an_unchanged_log_returns_an_old_place_without_its_text(self):
@@ -221,7 +231,6 @@ class ReadFromAPlace(unittest.TestCase):
         }
         again = read_codex(self.path, old)
         self.assertEqual(again.messages, [])
-        self.assertNotIn("secret", json.dumps(again.place))
         self.assertEqual(
             again.place["completed"],
             {

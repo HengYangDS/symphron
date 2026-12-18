@@ -145,10 +145,7 @@ class HermesHooks(unittest.TestCase):
         path = self.home / CONFIG
         path.write_text(self.text().replace("timeout: 180", "timeout: 240"), encoding="utf-8")
         report = uninstall(self.state)
-        self.assertNotIn(OURS, self.text())
-        self.assertIn("timeout: 240", self.text())
-        self.assertIn("other-tool pre", self.text())
-        self.assertNotIn("post_llm_call:", self.text())
+        self.assertEqual(self.text(), FOREIGN.replace("timeout: 180", "timeout: 240"))
         self.assertTrue(any(item["status"] == "mismatch" for item in report["files"]))
 
     def test_the_apply_writes_the_expected_lines(self):
@@ -247,11 +244,13 @@ class HermesHooks(unittest.TestCase):
         ).replace("timeout: 180", "timeout: 360")
         self.write(drifted)
         uninstall(self.state)
-        text = self.text()
-        self.assertIn("# person note", text)
-        self.assertNotIn(OURS, text)
-        self.assertNotIn("post_llm_call:", text)
-        self.assertIn("timeout: 360", text)
+        self.assertEqual(
+            self.text(),
+            FOREIGN.replace(
+                "      timeout: 3\n  output_spill:",
+                "      timeout: 3\n    # person note\n  output_spill:",
+            ).replace("timeout: 180", "timeout: 360"),
+        )
 
     def test_the_uninstall_after_a_drift_removes_a_comment_indented_under_our_entry(self):
         apply(self.home, self.state)
@@ -261,11 +260,7 @@ class HermesHooks(unittest.TestCase):
         ).replace("timeout: 180", "timeout: 360")
         self.write(drifted)
         uninstall(self.state)
-        text = self.text()
-        self.assertNotIn("# note about ours", text)
-        self.assertNotIn(OURS, text)
-        self.assertIn("other-tool pre", text)
-        self.assertIn("timeout: 360", text)
+        self.assertEqual(self.text(), FOREIGN.replace("timeout: 180", "timeout: 360"))
 
     def test_a_new_event_lands_after_a_comment_trailing_the_last_item(self):
         original = (
@@ -347,13 +342,11 @@ class HermesHooks(unittest.TestCase):
         self.assertIn(written, text)
         self.write(text.replace(written, edited, 1) + "terminal:\n  timeout: 9\n")
         report = uninstall(self.state)
-        result = self.text()
-        self.assertNotIn(OURS, result)
-        self.assertNotIn("extra: kept-out", result)
-        self.assertNotIn("timeout: 15", result)
-        self.assertNotIn("post_llm_call:", result)
-        self.assertIn("other-tool pre", result)
-        self.assertTrue(result.endswith("terminal:\n  timeout: 9\n"))
+        self.assertEqual(
+            self.text(),
+            "hooks:\n  pre_llm_call:\n    - command: 'other-tool pre'\n      timeout: 3\n"
+            "terminal:\n  timeout: 9\n",
+        )
         self.assertTrue(any(item["status"] == "mismatch" for item in report["files"]))
 
     def test_the_apply_refuses_a_list_at_another_indent(self):
@@ -380,11 +373,14 @@ class HermesHooks(unittest.TestCase):
         hermes = self.hermes(plan(self.home))
         self.assertEqual(hermes["entries"], {"pre_llm_call": "stale", "post_llm_call": "missing"})
         apply(self.home, self.state)
-        text = self.text()
-        self.assertEqual(text.count(OURS), 2)
-        self.assertIn("other-tool pre", text)
-        self.assertNotIn("timeout: 1\n", text)
-        self.assertEqual(text.count("timeout: 15"), 2)
+        self.assertEqual(
+            self.text(),
+            "hooks:\n  pre_llm_call:\n"
+            "    - command: 'other-tool pre'\n      timeout: 3\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n"
+            "  post_llm_call:\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n",
+        )
         uninstall(self.state)
         self.assertEqual(self.text(), original)
 

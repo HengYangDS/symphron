@@ -24,13 +24,11 @@ class Packaging(unittest.TestCase):
     def test_the_wheel_takes_the_whole_package_directory(self):
         project = _project()
         self.assertEqual(project["build-system"]["build-backend"], "hatchling.build")
-        build = project.get("tool", {}).get("hatch", {}).get("build", {})
-        wheel = build.get("targets", {}).get("wheel", {})
-        self.assertEqual(wheel.get("packages"), ["src/symphron"])
-        for settings in (build, wheel):
-            for narrowing in ("exclude", "only-include", "include"):
-                with self.subTest(setting=narrowing):
-                    self.assertNotIn(narrowing, settings)
+        # the whole build table: one package directory and no setting that narrows it
+        self.assertEqual(
+            project["tool"]["hatch"]["build"],
+            {"targets": {"wheel": {"packages": ["src/symphron"]}}},
+        )
 
     def test_no_data_file_is_ignored(self):
         # hatchling leaves out what the repository ignores, so no data file may match an ignore line
@@ -57,8 +55,19 @@ class Packaging(unittest.TestCase):
 
     def test_the_version_is_written_only_in_the_version_file(self):
         project = _project()
-        self.assertNotIn("version", project["project"])
-        self.assertIn("version", project["project"].get("dynamic", []))
+        self.assertEqual(
+            set(project["project"]),
+            {
+                "name",
+                "dynamic",
+                "description",
+                "license",
+                "requires-python",
+                "dependencies",
+                "scripts",
+            },
+        )
+        self.assertEqual(project["project"]["dynamic"], ["version"])
         source = project.get("tool", {}).get("hatch", {}).get("version", {})
         self.assertEqual(source.get("path"), "VERSION")
         text = (ROOT / "VERSION").read_text(encoding="utf-8")
@@ -68,10 +77,10 @@ class Packaging(unittest.TestCase):
         # The release tooling reads VERSION as the version and one newline, nothing else.
         self.assertEqual(text, found.group("version") + "\n")
 
-    def test_the_lockfile_names_no_version_for_the_project(self):
+    def test_the_lockfile_entry_of_the_project_holds_its_source_and_no_version(self):
         lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
         entry = next(p for p in lock["package"] if p["name"] == "symphron")
-        self.assertNotIn("version", entry)
+        self.assertEqual(set(entry), {"name", "source", "dev-dependencies", "metadata"})
 
 
 class Version(unittest.TestCase):

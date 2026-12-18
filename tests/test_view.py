@@ -112,21 +112,33 @@ class Body(unittest.TestCase):
         self.assertEqual(items[0].limited_by, ["G-2", "G-3"])
 
     def test_the_conventions_fill_their_identifier_patterns(self):
+        import tomllib
+        from importlib import resources
+
         from symphron.extraction import conventions
 
         rules = conventions()
-        self.assertIn("[A-Z]+-\\d+", rules["marker"])
-        for pattern in (
-            rules["marker"],
-            rules["approval_marker"],
-            rules["body"]["heading"],
-            rules["body"]["serves"],
-            rules["body"]["limited_by"],
-        ):
-            self.assertNotIn("{id}", pattern)
-            self.assertNotIn("{prefix}", pattern)
-        self.assertIn("run_timeout_seconds", rules["redaction"])
-        self.assertNotIn("deadline_seconds", rules["redaction"])
+        written = tomllib.loads(
+            (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
+        )
+        # each template is filled with the identifier form and the escaped heading prefix
+        self.assertEqual(written["body"]["item_id"], r"[A-Z]+-\d+")
+        self.assertEqual(written["body"]["item_prefix"], "### ")
+
+        def filled(template):
+            return template.replace("{id}", r"[A-Z]+-\d+").replace("{prefix}", r"\#\#\#\ ")
+
+        self.assertEqual(rules["marker"], r"\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]")
+        for name in ("marker", "approval_marker"):
+            with self.subTest(pattern=name):
+                self.assertEqual(rules[name], filled(written[name]))
+        for name in ("heading", "serves", "limited_by"):
+            with self.subTest(pattern=name):
+                self.assertEqual(rules["body"][name], filled(written["body"][name]))
+        self.assertEqual(
+            set(rules["redaction"]),
+            {"scanner", "minimum_version", "run_timeout_seconds", "batch_texts", "mark"},
+        )
 
 
 class Versions(unittest.TestCase):
@@ -448,21 +460,19 @@ class SecondReview(unittest.TestCase):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Reading: First part. Second part.\n"
         ).text
-        self.assertIn("First part. […]", text)
+        self.assertIn("- D-1 reading (not restated): First part. […]", text.splitlines())
 
     def test_a_chinese_reading_is_cut_at_its_first_full_stop(self):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Reading: 第一句。第二句。\n"
         ).text
-        self.assertIn("第一句。 […]", text)
-        self.assertNotIn("第二句", text)
+        self.assertIn("- D-1 reading (not restated): 第一句。 […]", text.splitlines())
 
     def test_a_chinese_reading_with_one_sentence_is_not_marked_cut(self):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Reading: 可以加新字段。\n"
         ).text
-        self.assertIn("可以加新字段。", text)
-        self.assertNotIn(" […]", text)
+        self.assertIn("- D-1 reading (not restated): 可以加新字段。", text.splitlines())
 
     def test_a_full_stop_before_a_closing_quote_or_bracket_is_not_a_sentence_end(self):
         for reading in ("他说：「走。」", "（见前条。）"):
@@ -470,8 +480,7 @@ class SecondReview(unittest.TestCase):
                 text = self.run_projection(
                     f"### D-1 · decision · active\n\n- Reading: {reading}\n"
                 ).text
-                self.assertIn(reading, text)
-                self.assertNotIn(" […]", text)
+                self.assertIn(f"- D-1 reading (not restated): {reading}", text.splitlines())
 
     def test_a_readings_entry_without_its_fields(self):
         append(self.ledgers.readings, [{}])

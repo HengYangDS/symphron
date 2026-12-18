@@ -59,8 +59,7 @@ class LocalTime(HookCase):
             json.dumps({"state": "done", "updated_at": "0001-01-01T00:00:00Z"}), encoding="utf-8"
         )
         context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z", zone=SEASONAL)
-        self.assertIn("Ledgers updated 0001-01-01T00:00:00Z.", context)
-        self.assertNotIn("the projection failed", context)
+        self.assertEqual(context.splitlines()[1], "Ledgers updated 0001-01-01T00:00:00Z.")
 
     def test_a_compacted_session_says_when_the_projection_was_made(self):
         lines = self.context("SessionStart", "2031-01-01T18:15:00Z", source="compact").splitlines()

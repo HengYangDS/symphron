@@ -32,7 +32,7 @@ class ReviewFindings(unittest.TestCase):
             "Yes", 2, "rec-a1", source="control", control="AskUserQuestion", question=question
         ) | {"timestamp": at_seconds(2, 0)}
         self.ledgers.add(questions=[q], words=[a])
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_an_answer_at_the_same_time_as_the_reading_confirms_nothing(self):
         self.ledgers.add(readings=[reading(version=2, minute=5)])
@@ -52,7 +52,7 @@ class ReviewFindings(unittest.TestCase):
                 )
             ],
         )
-        self.assertNotEqual(self.state(("D-1", 2)).state, "confirmed")
+        self.assertEqual(self.state(("D-1", 2)).state, "not restated")
 
     def test_an_answer_names_the_call_that_asked_it(self):
         question = "Keep the old name? [D-1 v1]"
@@ -95,7 +95,7 @@ class ReviewFindings(unittest.TestCase):
                 )
             ],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_a_prose_question_in_an_earlier_record_of_the_turn(self):
         self.ledgers.add(
@@ -121,7 +121,7 @@ class ReviewFindings(unittest.TestCase):
                 )
             ],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
         self.assertIn("rec-a1", self.state().to_verify)
 
     def test_a_typed_yes_after_a_record_that_also_restated_an_unstored_version(self):
@@ -147,7 +147,7 @@ class ReviewFindings(unittest.TestCase):
             ],
             words=[said("Yes", 3, "rec-t1")],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_one_typed_message_after_two_restating_records_confirms_neither(self):
         self.ledgers.add(
@@ -172,7 +172,7 @@ class ReviewFindings(unittest.TestCase):
             ],
             words=[said("认可 [D-1 v1]", 4, "rec-t1")],
         )
-        self.assertNotEqual(self.state(("D-2", 1)).state, "confirmed")
+        self.assertEqual(self.state(("D-2", 1)).state, "awaiting answer")
 
     def test_a_phrase_that_is_only_the_start_of_a_word(self):
         self.ledgers.add(
@@ -188,7 +188,7 @@ class ReviewFindings(unittest.TestCase):
             ],
             words=[said("Yesterday was quiet.", 3, "rec-t1")],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_an_approval_question_that_also_names_another_reading(self):
         self.ledgers.add(
@@ -252,7 +252,7 @@ class ReviewFindings(unittest.TestCase):
                 )
             ],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_a_hash_that_is_not_the_texts_stops_the_computation(self):
         question = "Keep the old name? [D-1 v1]"

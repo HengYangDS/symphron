@@ -220,9 +220,8 @@ class Measures(ReviewCase):
         for mode in ("--stats", "--accepted"):
             with self.subTest(mode=mode):
                 code, out, err = self.listing(mode)
-                self.assertEqual(code, 1)
-                self.assertIn("reviews.jsonl", err)
-                self.assertNotIn("Traceback", out + err)
+                self.assertEqual((code, out), (1, ""))
+                self.assertEqual(err, f"symphron proposals: {path}: line 1 is not a ledger entry\n")
 
     def test_a_rejudged_message_is_listed_once(self):
         self.mode("not_ready")
@@ -233,9 +232,15 @@ class Measures(ReviewCase):
         self.assertEqual(code, 0, err)
         code, out, err = self.listing()
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.count("Keep the public API unchanged."), 1)
-        self.assertNotIn("abstain", out)
-        self.assertIn("constraint", out)
+        self.assertEqual(
+            out,
+            "invented:\n"
+            "[invented] 'Keep the public API unchanged.'\n"
+            "  constraint (confidence 0.80)\n"
+            "  reading: The public API stays unchanged.\n"
+            "  evidence: API unchanged\n"
+            "unrelated: 0\n",
+        )
 
     def test_a_missing_body_is_reported_not_raised(self):
         self.two_cards()
@@ -243,9 +248,10 @@ class Measures(ReviewCase):
         self.assertEqual(code, 0, err)
         self.body.unlink()
         code, out, err = self.listing("--accepted")
-        self.assertEqual(code, 1)
-        self.assertIn("cannot be read", err)
-        self.assertNotIn("Traceback", out + err)
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(
+            err.startswith(f"symphron proposals: {self.body.resolve()} cannot be read ("), err
+        )
 
     def test_the_projection_shows_a_reviews_ledger_it_cannot_read(self):
         self.two_cards()

@@ -250,7 +250,7 @@ class AgreementState(unittest.TestCase):
                 )
             ],
         )
-        self.assertNotEqual(self.state(("D-1", 2)).state, "confirmed")
+        self.assertEqual(self.state(("D-1", 2)).state, "not restated")
 
     def test_an_answer_to_an_older_version(self):
         question = "Keep the old name? [D-1 v1]"
@@ -431,8 +431,8 @@ class AgreementState(unittest.TestCase):
             ],
             words=[said("认可，按这个做", 3, "rec-t1")],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
-        self.assertNotEqual(self.state(("D-2", 1)).state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
+        self.assertEqual(self.state(("D-2", 1)).state, "awaiting answer")
 
     def test_a_typed_confirmation_that_is_not_the_persons_own(self):
         self.ledgers.add(
@@ -448,7 +448,7 @@ class AgreementState(unittest.TestCase):
             ],
             words=[said("认可，按这个做", 3, "rec-t1", source="pending")],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_a_typed_confirmation_that_is_not_the_first_message_after(self):
         self.ledgers.add(
@@ -464,7 +464,7 @@ class AgreementState(unittest.TestCase):
             ],
             words=[said("wait", 3, "rec-t0"), said("认可，按这个做", 4, "rec-t1")],
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_an_answer_that_may_belong_to_another_question(self):
         self.ledgers.add(
@@ -492,7 +492,7 @@ class AgreementState(unittest.TestCase):
             ],
         )
         result = self.state()
-        self.assertNotEqual(result.state, "confirmed")
+        self.assertEqual(result.state, "awaiting answer")
         self.assertIn("rec-a1", result.to_verify)
 
     def test_a_hand_written_state(self):

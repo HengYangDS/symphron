@@ -104,8 +104,8 @@ class JudgePick(judge_tests.JudgeCase):
         self.assertEqual(entry["answer"]["kind"], "ambiguous")
         self.assertIn("unknown kind", entry["answer"]["abstain_reason"])
         status = json.loads((self.ledgers / "status" / f"{SESSION}.json").read_text())
+        self.assertEqual(set(status), {"state", "updated_at", "behind", "missing", "waiting"})
         self.assertEqual(status["state"], "done")
-        self.assertNotIn("proposal_error", status)
 
 
 if __name__ == "__main__":

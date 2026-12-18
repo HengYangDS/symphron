@@ -396,12 +396,9 @@ class Redaction(unittest.TestCase):
     def test_a_text_with_a_secret(self):
         store_words(self.path, [message(f"use this token: {TOKEN} for the run")])
         entry = next(entries(self.path))
-        self.assertNotIn(TOKEN, entry["text"])
-        self.assertTrue(
-            entry["text"].startswith("use this token: ") and entry["text"].endswith(" for the run")
+        self.assertEqual(
+            (entry["text"], entry["redacted"]), ("use this token: [已遮:github-pat] for the run", 1)
         )
-        self.assertIn("github-pat", entry["text"])
-        self.assertEqual(entry["redacted"], 1)
         self.assertEqual(entry["sha256"], hashlib.sha256(entry["text"].encode()).hexdigest())
 
     def test_a_text_without_a_secret(self):
@@ -445,8 +442,9 @@ class Redaction(unittest.TestCase):
         self.assertEqual(
             (stored["rec-2"]["text"], stored["rec-2"]["redacted"]), ("keep the old name", 0)
         )
-        self.assertNotIn(TOKEN, stored["rec-1"]["text"])
-        self.assertEqual(stored["rec-1"]["redacted"], 1)
+        self.assertEqual(
+            (stored["rec-1"]["text"], stored["rec-1"]["redacted"]), ("token [已遮:github-pat]", 1)
+        )
 
     def test_batches_follow_the_declared_size(self):
         from unittest import mock
@@ -559,8 +557,9 @@ class Carry(unittest.TestCase):
         questions = Path(self.folder.name) / "questions.jsonl"
         store_questions(questions, QuestionLog(questions=[question]))
         stored = list(entries(questions))
-        self.assertNotIn(TOKEN, stored[0]["text"])
-        self.assertEqual(stored[0]["redacted"], 1)
+        self.assertEqual(
+            (stored[0]["text"], stored[0]["redacted"]), ("is this your token [已遮:github-pat]?", 1)
+        )
         self.assertEqual(
             stored[0]["sha256"], hashlib.sha256(stored[0]["text"].encode()).hexdigest()
         )

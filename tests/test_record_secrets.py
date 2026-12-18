@@ -38,9 +38,10 @@ class Secrets(unittest.TestCase):
             ],
         )
         entry = next(entries(self.path))
-        self.assertNotIn(TOKEN, entry["question"])
-        self.assertIn("github-pat", entry["question"])
-        self.assertEqual((entry["text"], entry["redacted"]), ("yes", 1))
+        self.assertEqual(
+            (entry["text"], entry["question"], entry["redacted"]),
+            ("yes", "is this your token [已遮:github-pat]?", 1),
+        )
 
     def test_a_secret_found_in_one_batch_is_redacted_in_the_next(self):
 
@@ -55,9 +56,13 @@ class Secrets(unittest.TestCase):
         with mock.patch.object(redact, "_redaction", return_value=rules):
             store_words(self.path, batch)
         stored = {entry["message_id"]: entry for entry in entries(self.path)}
-        self.assertNotIn(secret, stored["rec-1"]["text"])
-        self.assertNotIn(secret, stored["rec-2"]["text"])
-        self.assertEqual((stored["rec-1"]["redacted"], stored["rec-2"]["redacted"]), (1, 1))
+        self.assertEqual(
+            [(stored[r]["text"], stored[r]["redacted"]) for r in ("rec-1", "rec-2")],
+            [
+                ('api_key = "[已遮:generic-api-key]"', 1),
+                ("I rotated [已遮:generic-api-key] today", 1),
+            ],
+        )
 
     def test_a_secret_crossing_the_join_between_two_texts_is_redacted_in_both(self):
         body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" * 3
@@ -187,8 +192,9 @@ class Secrets(unittest.TestCase):
             finally:
                 os.chdir(here)
         entry = next(entries(self.path))
-        self.assertNotIn(TOKEN, entry["text"])
-        self.assertEqual(entry["redacted"], 1)
+        self.assertEqual(
+            (entry["text"], entry["redacted"]), ("token [已遮:github-pat] // gitleaks:allow", 1)
+        )
 
     def test_two_form_answers_whose_questions_redact_alike_are_both_stored(self):
 
@@ -211,6 +217,7 @@ class Secrets(unittest.TestCase):
         stored = list(entries(self.path))
         self.assertEqual([(e["text"], e["index"]) for e in stored], [("yes", 0), ("no", 1)])
         self.assertEqual(stored[0]["question"], stored[1]["question"])
+        # boundary: the raw secret reaches no byte the product writes or sends, in any field
         self.assertNotIn(TOKEN, self.path.read_text(encoding="utf-8"))
         self.assertNotIn(other, self.path.read_text(encoding="utf-8"))
         with mock.patch.object(record, "redact_texts", side_effect=AssertionError("scanned")):

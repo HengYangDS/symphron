@@ -160,11 +160,18 @@ class GuideFiles(unittest.TestCase):
         self.assertEqual(names["en"], names["zh"])
         self.assertLessEqual({"guide.md", "case.md"}, set(names["en"]))
 
-    def test_the_readme_links_the_guides_and_keeps_no_install_steps(self):
+    def test_the_readme_points_to_the_guides_for_installing_and_use(self):
+        """The install steps live in the guides only; the README's section is the links."""
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for language in LANGUAGES:
-            self.assertIn(f"](docs/{language}/guide.md)", readme)
-        self.assertNotIn("symphron install", readme)
+        headings = [line for line in readme.splitlines() if line.startswith("#")]
+        self.assertEqual(
+            headings, ["# Symphron", "## Install and use", "## Run the tests", "## License"]
+        )
+        section = readme.split("## Install and use\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(
+            re.findall(r"\]\(([^)]+)\)", section),
+            [f"docs/{language}/{page}.md" for page in ("guide", "case") for language in LANGUAGES],
+        )
 
     def test_a_guide_names_no_version(self):
         for language in LANGUAGES:

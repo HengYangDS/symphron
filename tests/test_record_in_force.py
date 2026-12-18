@@ -129,7 +129,9 @@ class ServingByScope(Case):
     def test_the_same_record_served_by_scope_is_not_an_ambiguity(self):
         self.write_config(scope=[self.inside], sessions=[SESSION])
         output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
-        self.assertNotIn("served by records", json.dumps(output, ensure_ascii=False))
+        # a projection and no fault: one record serves, so the output is the hook's context only
+        self.assertEqual(list(output), ["hookSpecificOutput"])
+        self.assertEqual(output["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
 
 
 class ASessionStartOutsideEveryScope(Case):
@@ -152,9 +154,11 @@ class ASessionStartOutsideEveryScope(Case):
     def test_a_start_inside_a_scope_delivers_and_says_no_such_thing(self):
         self.write_config(scope=[self.inside])
         output = handle(self.start(self.inside, source="resume"), self.home, today="2026-12-10")
-        text = json.dumps(output, ensure_ascii=False)
-        self.assertIn("Keep the public API unchanged.", text)
-        self.assertNotIn("No record covers", text)
+        # the projection alone: no system message naming an uncovered directory
+        self.assertEqual(list(output), ["hookSpecificOutput"])
+        self.assertIn(
+            "Keep the public API unchanged.", output["hookSpecificOutput"]["additionalContext"]
+        )
 
     def test_a_configuration_of_session_ids_only_says_nothing(self):
         self.write_config(sessions=[SESSION])
@@ -237,16 +241,17 @@ class CreatingTheRecord(Case):
             "--until",
             "2099-12-31",
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("declared", out)
 
     def test_init_refuses_a_body_that_is_not_absolute(self):
         code, _ = self.run_cli("record", "init", "--body", "record.md", "--scope", str(self.inside))
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertFalse((self.home / "config.toml").exists())
 
     def test_init_refuses_a_scope_another_record_holds(self):
         self.write_config(scope=[self.root])
+        before = (self.home / "config.toml").read_text(encoding="utf-8")
         code, out = self.run_cli(
             "record",
             "init",
@@ -259,9 +264,9 @@ class CreatingTheRecord(Case):
             "--name",
             "second",
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("overlap", out.lower())
-        self.assertFalse("second" in (self.home / "config.toml").read_text(encoding="utf-8"))
+        self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
 
     def test_init_refuses_a_scope_that_holds_another_records(self):
         self.write_config(scope=[self.inside])
@@ -277,7 +282,7 @@ class CreatingTheRecord(Case):
             "--name",
             "second",
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("overlap", out.lower())
 
 

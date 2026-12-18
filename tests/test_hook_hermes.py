@@ -75,8 +75,14 @@ class HermesHook(unittest.TestCase):
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
         ]
         self.assertEqual(len(log), 1)
-        self.assertNotIn("ok", log[0])
-        self.assertEqual(log[0]["session"], SESSION)
+        self.assertEqual(
+            set(log[0]),
+            {"at", "event", "agent", "source", "session", "chars", "shortened", "cut", "exceeded"},
+        )
+        self.assertEqual(
+            {key: log[0][key] for key in ("event", "agent", "source", "session")},
+            {"event": "pre_llm_call", "agent": "hermes", "source": None, "session": SESSION},
+        )
 
     def test_the_output_is_one_context_object(self):
         output = handle_hermes(self.payload(), self.home, store=self.store)

@@ -276,7 +276,8 @@ class Configuration(HookCase):
     def assert_refused(self, text, phrase):
         self.write_config(text)
         output = self.run_hook("UserPromptSubmit")
-        self.assertNotIn("hookSpecificOutput", output)
+        # a fault, not a projection: the output is the one system message naming the file
+        self.assertEqual(list(output), ["systemMessage"])
         self.assertIn("config.toml", output["systemMessage"])
         self.assertIn(phrase, output["systemMessage"])
         self.assertIsNone(self.run_hook("Stop"))
@@ -315,7 +316,7 @@ class Configuration(HookCase):
     def test_a_startup_session_start_also_reports_a_configuration_fault(self):
         self.write_config("[[record]\nname = ")
         output = self.run_hook("SessionStart", source="startup")
-        self.assertNotIn("hookSpecificOutput", output)
+        self.assertEqual(list(output), ["systemMessage"])
         self.assertIn("config.toml", output["systemMessage"])
         self.assertIn("cannot be used", output["systemMessage"])
 
@@ -376,8 +377,11 @@ class Update(HookCase):
             '{"state": "done", "updated_at": "2031-01-02T03:00:00Z", "deep": ' + deep + "}"
         )
         context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("cannot be read", context)
-        self.assertNotIn("Ledgers updated", context)
+        self.assertEqual(
+            context.splitlines()[1],
+            f"The ledger status at {self.ledgers / 'status' / f'{SESSION}.json'} cannot be "
+            "read; quotes are checked against the words stored so far.",
+        )
 
     def test_a_session_record_that_cannot_be_read(self):
         from unittest import mock

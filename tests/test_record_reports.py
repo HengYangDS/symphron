@@ -56,7 +56,7 @@ class DefectsFoundByReview(Case):
             "--until",
             "2099-12-31",
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("overlap", out.lower())
         self.assertFalse((self.home / "config.toml").exists())
 
@@ -67,7 +67,7 @@ class DefectsFoundByReview(Case):
             encoding="utf-8",
         )
         code, out = self.run_cli("record", "status")
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("absolute", out)
         output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
         self.assertIn("absolute", json.dumps(output, ensure_ascii=False))
@@ -117,7 +117,7 @@ class DefectsFoundByReview(Case):
             "--until",
             "2099-12-31",
         )
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("cannot be created", out)
         self.assertFalse((self.home / "config.toml").exists())
 
@@ -193,7 +193,7 @@ class DefectsFoundByReview(Case):
     def test_extend_refuses_a_name_no_record_holds(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
         code, out = self.run_cli("record", "extend", "--name", "missing", "--until", "2099-12-31")
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("missing", out)
 
     def test_extend_finds_the_until_line_written_above_the_name(self):
@@ -204,15 +204,17 @@ class DefectsFoundByReview(Case):
         )
         code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
         self.assertEqual(code, 0, out)
-        written = (self.home / "config.toml").read_text(encoding="utf-8")
-        self.assertIn('until = "2099-12-31"', written)
-        self.assertNotIn('until = "2020-01-01"', written)
+        self.assertEqual(
+            (self.home / "config.toml").read_text(encoding="utf-8"),
+            f'[[record]]\nuntil = "2099-12-31"\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.inside}"]\n',
+        )
 
     def test_extend_refuses_a_date_that_has_already_passed(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
         before = (self.home / "config.toml").read_text(encoding="utf-8")
         code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2020-02-01")
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("passed", out)
         self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
 
@@ -225,7 +227,7 @@ class DefectsFoundByReview(Case):
             )
         before = (self.home / "config.toml").read_text(encoding="utf-8")
         code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("both in force", out)
         self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
 
@@ -269,7 +271,7 @@ class DefectsFoundByReview(Case):
                 f'sessions = ["{SESSION}"]\nuntil = "2099-12-31"\n'
             )
         code, out = self.run_cli("record", "status")
-        self.assertNotEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertIn("both in force", out)
 
     def test_extend_accepts_todays_date(self):
