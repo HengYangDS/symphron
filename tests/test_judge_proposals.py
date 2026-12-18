@@ -349,6 +349,39 @@ class Proposes(JudgeCase):
         self.assertEqual(answer["kind"], "ambiguous")
         self.assertIn("JSON", answer["abstain_reason"])
 
+    def test_json_that_is_not_an_object_is_an_abstention(self):
+        for raw in (["constraint"], "constraint", 3, None):
+            with self.subTest(raw=raw):
+                answer = judge_module._answer_from(raw)
+                self.assertEqual(answer["kind"], "ambiguous")
+                self.assertEqual(answer["abstain_reason"], "output is not a JSON object")
+
+    def test_a_deadline_already_passed_abstains_without_running_the_sidecar(self):
+        import time
+
+        text = "Keep the public API unchanged."
+        message = Message(
+            "own",
+            text,
+            hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "claude-code",
+            SESSION,
+            "u-1",
+            "2031-01-02T03:04:05.000Z",
+            "typed",
+        )
+        answer = judge_module.judge_message(
+            self.home,
+            {"name": "invented", "ledgers": self.ledgers},
+            SESSION,
+            message,
+            self.transcript,
+            deadline=time.monotonic() - 1,
+        )
+        self.assertEqual(answer["kind"], "ambiguous")
+        self.assertIn("deadline reached before the judge ran", answer["abstain_reason"])
+        self.assertFalse((self.bin / "calls").exists())
+
     def test_a_slow_sidecar_is_stopped_and_recorded_as_an_abstention(self):
         self.mode("sleep")
         (self.home / "config.toml").write_text(

@@ -261,6 +261,82 @@ class ExtractHermesAnswers(HermesStore):
         )
         self.assertEqual(result.left_out, {"a copy in a branch session": 2})
 
+    def test_a_control_row_the_client_marked_is_left_out(self):
+        row = {
+            "role": "tool",
+            "tool_name": "clarify",
+            "content": clarify(response("Ship it?", "answered", "Yes.")),
+        }
+        marks = (
+            ({"observed": 1}, "observed only"),
+            ({"display_kind": "hidden"}, "display kind hidden"),
+            ({"_compressed_summary": 1}, "compaction summary"),
+        )
+        for mark, reason in marks:
+            with self.subTest(reason=reason):
+                result = self.run_on([session()], [row | mark])
+                self.assertEqual(result.messages, [])
+                self.assertEqual(result.left_out, {reason: 1})
+        delegated = session("desktop", model_config=json.dumps({"_delegate_from": "sess-parent"}))
+        result = self.run_on([delegated], [row])
+        self.assertEqual(result.messages, [])
+        self.assertEqual(result.left_out, {"delegate session": 1})
+
+    def test_a_clarify_row_that_is_malformed_stops_the_run(self):
+        payloads = (
+            ("[]", "content that is not an object"),
+            (json.dumps({"responses": [response("Ship it?", "answered", "Yes.")]}), "no outcome"),
+            (
+                json.dumps({"responses": ["not an object"], "outcome": "submitted"}),
+                "a response that is not an object",
+            ),
+            (
+                json.dumps(
+                    {
+                        "responses": [{"status": "answered", "user_response": "Yes."}],
+                        "outcome": "submitted",
+                    }
+                ),
+                "a response without a question",
+            ),
+            (
+                json.dumps(
+                    {
+                        "responses": [{"question": "Ship it?", "status": "answered"}],
+                        "outcome": "submitted",
+                    }
+                ),
+                "an answered question without an answer",
+            ),
+        )
+        for content, fault in payloads:
+            with self.subTest(content=content):
+                with self.assertRaises(UnknownFormat) as raised:
+                    self.run_on(
+                        [session()],
+                        [{"role": "tool", "tool_name": "clarify", "content": content}],
+                    )
+                self.assertIn("uid-1", str(raised.exception))
+                self.assertIn(fault, str(raised.exception))
+
+    def test_a_branch_cycle_stops_the_run(self):
+        first = session("desktop", "sess-a", model_config=json.dumps({"_branched_from": "sess-b"}))
+        second = session("desktop", "sess-b", model_config=json.dumps({"_branched_from": "sess-a"}))
+        rows = [{"content": "Keep the public API unchanged.", "session_id": "sess-a"}]
+        with self.assertRaises(UnknownFormat) as raised:
+            self.run_on([first, second], rows)
+        self.assertIn("own branch ancestor", str(raised.exception))
+
+    def test_a_branch_parent_that_is_not_a_session_id_stops_the_run(self):
+        child = session("desktop", "sess-child", model_config=json.dumps({"_branched_from": 7}))
+        self.stops([child], [], "not a session id")
+
+    def test_a_branch_parent_not_in_the_store_stops_the_run(self):
+        child = session(
+            "desktop", "sess-child", model_config=json.dumps({"_branched_from": "sess-gone"})
+        )
+        self.stops([child], [], "not in the store")
+
     def test_a_weixin_or_wecom_session_is_pending_with_its_source(self):
         for source in ("weixin", "wecom", "gui"):
             with self.subTest(source=source):

@@ -92,6 +92,137 @@ class NamesAndLedgers(Case):
         self.assertEqual((self.home / "config.toml").read_text(encoding="utf-8"), before)
 
 
+class ConfigChecks(Case):
+    def table(self, **fields):
+        lines = ["[[record]]"]
+        for key, value in fields.items():
+            lines.append(f"{key} = {value}")
+        return "\n".join(lines) + "\n"
+
+    def test_a_body_or_scope_or_ledgers_that_is_relative_is_refused(self):
+        base = {
+            "name": '"invented"',
+            "body": f'"{self.body}"',
+            "scope": f'["{self.inside}"]',
+            "until": '"2099-12-31"',
+        }
+        cases = {
+            "body": base | {"body": '"record.md"'},
+            "ledgers": base | {"ledgers": '"records"'},
+        }
+        for field, fields in cases.items():
+            with self.subTest(field=field):
+                with self.assertRaises(ConfigFault) as raised:
+                    records(self.home, dt.date(2031, 1, 2), self.table(**fields))
+                self.assertIn(f"`{field}` that is not an absolute path", str(raised.exception))
+        with self.assertRaises(ConfigFault) as raised:
+            records(
+                self.home,
+                dt.date(2031, 1, 2),
+                self.table(
+                    name='"invented"',
+                    body=f'"{self.body}"',
+                    scope='["relative"]',
+                    until='"2099-12-31"',
+                ),
+            )
+        self.assertIn("`scope` that is not an absolute path", str(raised.exception))
+
+    def test_a_missing_body_or_until_is_refused(self):
+        with self.assertRaises(ConfigFault) as raised:
+            records(
+                self.home,
+                dt.date(2031, 1, 2),
+                self.table(name='"invented"', scope=f'["{self.inside}"]', until='"2099-12-31"'),
+            )
+        self.assertIn("needs `body`", str(raised.exception))
+        for until in ('""', '"2099-13-40"', "2099"):
+            with self.subTest(until=until):
+                with self.assertRaises(ConfigFault) as raised:
+                    records(
+                        self.home,
+                        dt.date(2031, 1, 2),
+                        self.table(
+                            name='"invented"',
+                            body=f'"{self.body}"',
+                            scope=f'["{self.inside}"]',
+                            until=until,
+                        ),
+                    )
+                self.assertIn("needs `until`", str(raised.exception))
+        with self.assertRaises(ConfigFault) as raised:
+            records(
+                self.home,
+                dt.date(2031, 1, 2),
+                self.table(name='"invented"', body=f'"{self.body}"', scope=f'["{self.inside}"]'),
+            )
+        self.assertIn("needs `until`", str(raised.exception))
+
+    def test_a_record_with_no_scope_and_no_ids_is_refused(self):
+        with self.assertRaises(ConfigFault) as raised:
+            records(
+                self.home,
+                dt.date(2031, 1, 2),
+                self.table(name='"invented"', body=f'"{self.body}"', until='"2099-12-31"'),
+            )
+        self.assertIn("needs `scope`", str(raised.exception))
+        for scope in ("[]", '"x"'):
+            with self.subTest(scope=scope):
+                with self.assertRaises(ConfigFault) as raised:
+                    records(
+                        self.home,
+                        dt.date(2031, 1, 2),
+                        self.table(
+                            name='"invented"',
+                            body=f'"{self.body}"',
+                            scope=scope,
+                            until='"2099-12-31"',
+                        ),
+                    )
+                self.assertIn("not a list of directories", str(raised.exception))
+
+    def test_a_budget_that_is_not_a_positive_number_is_refused(self):
+        for budget in ("0", "-5", "true", '"80"'):
+            with self.subTest(budget=budget):
+                with self.assertRaises(ConfigFault) as raised:
+                    records(
+                        self.home,
+                        dt.date(2031, 1, 2),
+                        self.table(
+                            name='"invented"',
+                            body=f'"{self.body}"',
+                            scope=f'["{self.inside}"]',
+                            budget=budget,
+                            until='"2099-12-31"',
+                        ),
+                    )
+                self.assertIn("positive number", str(raised.exception))
+
+    def test_ids_that_are_not_lists_of_names_are_refused(self):
+        for field in ("sessions", "conversations"):
+            for value in ('"one"', '["bad id"]', "[5]"):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ConfigFault) as raised:
+                        records(
+                            self.home,
+                            dt.date(2031, 1, 2),
+                            self.table(
+                                name='"invented"',
+                                body=f'"{self.body}"',
+                                until='"2099-12-31"',
+                                **{field: value},
+                            ),
+                        )
+                    self.assertIn(f"not a list of {field[:-1]}", str(raised.exception))
+
+    def test_a_record_key_that_is_not_a_list_of_tables_is_refused(self):
+        for text in ('record = "x"\n', "record = [1]\n"):
+            with self.subTest(text=text):
+                with self.assertRaises(ConfigFault) as raised:
+                    records(self.home, dt.date(2031, 1, 2), text)
+                self.assertIn("must be a list of [[record]] tables", str(raised.exception))
+
+
 class DiskSpelling(Case):
     def test_a_scope_typed_in_another_case_takes_the_disks_spelling(self):
         projects = self.root / "Projects"

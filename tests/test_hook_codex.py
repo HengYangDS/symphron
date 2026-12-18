@@ -208,6 +208,17 @@ class CodexHook(unittest.TestCase):
             ["Keep the public API unchanged.", "And the CLI."],
         )
 
+    def test_an_unreadable_transcript_line_fails_the_turn_and_stores_nothing(self):
+        with self.transcript.open("a", encoding="utf-8") as log:
+            log.write("this is not JSON\n")
+        self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        status = json.loads(
+            (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "failed")
+        self.assertIn("lines of the Codex transcript are not readable JSON", status["error"])
+        self.assertFalse((self.ledgers / "words.jsonl").exists())
+
     def test_a_stop_the_store_stopped_leaves_the_place_unmoved(self):
         self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
         place = next((self.ledgers / "cursors" / "codex").glob("*.json"))

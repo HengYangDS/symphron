@@ -282,6 +282,27 @@ class Install(InstallCase):
         uninstall(self.state)
         self.assertEqual(path.read_bytes(), b"Line1\r\nLine2\nMore\r\n")
 
+    def test_block_helpers_handle_empty_and_reversed_markers(self):
+        begin, end = install_module.BEGIN, install_module.END
+        block = f"{begin}\nbody\n{end}"
+        self.assertEqual(install_module._with_block("", "body\n"), block + "\n")
+        self.assertEqual(
+            install_module._with_block("Text\n\n\n", "body"), "Text\n\n" + block + "\n"
+        )
+        self.assertEqual(
+            install_module._with_block(f"head {block} tail", "new"),
+            f"head {begin}\nnew\n{end} tail",
+        )
+        self.assertEqual(install_module._without_block("plain\n"), "plain\n")
+        self.assertEqual(install_module._without_block(block), "")
+        self.assertEqual(install_module._without_block(f"head\n{block}\ntail"), "head\ntail\n")
+        for broken in (f"{end}\n{begin}", f"{begin} twice {begin}{end}"):
+            with self.subTest(text=broken):
+                with self.assertRaises(InstallFault):
+                    install_module._with_block(broken, "body")
+                with self.assertRaises(InstallFault):
+                    install_module._without_block(broken)
+
     def test_a_failed_run_keeps_a_dangling_symbolic_link(self):
         soul = self.home / HERMES_SOUL
         soul.parent.mkdir()

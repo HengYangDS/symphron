@@ -227,6 +227,14 @@ class Secrets(unittest.TestCase):
         self.assertFalse(redacted_matches("a [已遮:github-pat] b", "a ghp_abc"))
         self.assertTrue(redacted_matches("plain", "plain"))
         self.assertFalse(redacted_matches("plain", "other"))
+        self.assertFalse(redacted_matches("a [已遮:github-pat] b", "a b"))
+        self.assertFalse(redacted_matches("prefix [已遮:github-pat] suffix", "x suffix"))
+        self.assertTrue(redacted_matches("a [已遮:github-pat", "a [已遮:github-pat"))
+        self.assertFalse(redacted_matches("a [已遮:github-pat", "a ghp_abc"))
+        self.assertTrue(redacted_matches("a [已遮:github-pat]", "a [已遮:github-pat"))
+        self.assertTrue(redacted_matches("[已遮:github-pat]", ""))
+        self.assertTrue(redacted_matches("a [已遮:a] x [已遮:b] b", "a 1 x 22 b"))
+        self.assertFalse(redacted_matches("a [已遮:a] x [已遮:b] b", "a 1 b x 22"))
 
     def test_a_store_cut_at_its_deadline_stores_the_rest_on_a_reread(self):
 
@@ -327,6 +335,73 @@ class Secrets(unittest.TestCase):
                     ),
                 )
         self.assertEqual(scanned, [[asked_again]])
+
+    def test_a_question_store_cut_at_its_deadline_leaves_the_rest_for_a_reread(self):
+
+        from symphron import record as record_package
+        from symphron.record import Unfinished
+
+        fields = dict(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2031-01-02T03:01:00.000Z",
+            kind="question",
+        )
+        texts = ["first question?", "second question?"]
+        shown = [
+            Shown(
+                text=text,
+                sha256=hashlib.sha256(text.encode()).hexdigest(),
+                position=index,
+                **fields,
+            )
+            for index, text in enumerate(texts)
+        ]
+        questions = Path(self.folder.name) / "questions.jsonl"
+        real = record_package.redact_texts
+
+        def cut(values, deadline=None):
+            return real(values, deadline)[:1]
+
+        with mock.patch.object(record_package, "redact_texts", side_effect=cut):
+            with self.assertRaises(Unfinished) as raised:
+                store_questions(questions, QuestionLog(questions=shown))
+        self.assertEqual((raised.exception.stored, raised.exception.left), (1, 1))
+        self.assertEqual([entry["text"] for entry in entries(questions)], texts[:1])
+        scanned = []
+
+        def recorded(values, deadline=None):
+            scanned.append(list(values))
+            return real(values, deadline)
+
+        with mock.patch.object(record_package, "redact_texts", side_effect=recorded):
+            self.assertEqual(store_questions(questions, QuestionLog(questions=shown)), (1, 1))
+        self.assertEqual(scanned, [texts[1:]])
+
+    def test_a_question_store_without_a_scanner_stores_nothing(self):
+
+        from symphron.record import RedactionUnavailable, redact
+
+        text = "is this right?"
+        question = Shown(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2031-01-02T03:01:00.000Z",
+            position=0,
+            text=text,
+            sha256=hashlib.sha256(text.encode()).hexdigest(),
+            kind="question",
+        )
+        questions = Path(self.folder.name) / "questions.jsonl"
+        with (
+            mock.patch.object(redact, "_scanner", return_value=None),
+            self.assertRaises(RedactionUnavailable) as raised,
+        ):
+            store_questions(questions, QuestionLog(questions=[question]))
+        self.assertIn("is not on PATH", str(raised.exception))
+        self.assertFalse(questions.exists())
 
 
 class StoreChecks(unittest.TestCase):
