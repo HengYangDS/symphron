@@ -4,7 +4,8 @@ import io
 import json
 import os
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 from install_case import CLAUDE, CODEX_AGENTS, HERMES_SOUL, InstallCase
@@ -83,6 +84,36 @@ class Command(InstallCase):
         text = self.run_command("install", "--check")
         self.assertIn(f"unreleased run {run}\n", text)
         self.assertNotIn("(no manifest)", text)
+
+    def test_the_apply_text_lists_each_agent_and_records_the_run(self):
+        text = self.run_command("install", "--apply")
+        run = self.runs()[0]
+        self.assertIn(f"claude-code: {self.home / CLAUDE} — written\n", text)
+        self.assertIn("hermes: ", text)
+        self.assertIn(" — absent\n", text)
+        self.assertIn(f"run {run} recorded; `symphron install --uninstall` removes it", text)
+        self.assertNotIn("reply form", text)
+
+    def test_the_command_refuses_options_outside_their_operation(self):
+        for argv in (
+            ["install", "--uninstall", "--reply-form", "x"],
+            ["install", "--apply", "--output-style", "x"],
+            ["install", "--bogus"],
+        ):
+            with self.subTest(argv=argv):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(argv), 2)
+
+    def test_the_command_prints_an_install_fault_and_returns_one(self):
+        missing = Path(self.folder.name) / "missing.md"
+        err = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
+            mock.patch("symphron.cli.Path.home", return_value=self.home),
+            redirect_stderr(err),
+        ):
+            self.assertEqual(main(["install", "--reply-form", str(missing)]), 1)
+        self.assertIn("symphron install:", err.getvalue())
 
     def test_the_uninstall_text_names_the_before_and_now_hashes_of_a_changed_file(self):
         before_hash = self.digest(CLAUDE)

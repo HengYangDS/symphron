@@ -62,6 +62,46 @@ class RefusedFlags(unittest.TestCase):
         self.assertIn("usage:", out)
         self.assertEqual((self.home / "config.toml").read_bytes(), before)
 
+    def test_record_refuses_a_missing_or_unknown_subcommand_and_stray_arguments(self):
+        before = (self.home / "config.toml").read_bytes()
+        scope = str(self.inside)
+        for argv in (
+            ["record"],
+            ["record", "remove"],
+            ["record", "status", "--json"],
+            ["record", "init", "--body"],
+            ["record", "init", "--body", "--scope", scope],
+            ["record", "init", "--colour", "red"],
+            ["record", "extend", "--name", "invented", "--scope", scope],
+            ["record", "extend", "--name", "invented", "--session", "s-1"],
+            ["record", "extend", "--name", "invented", "--budget", "80"],
+        ):
+            with self.subTest(argv=argv):
+                code, out = self.run_cli(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("usage: symphron record init", out)
+        self.assertEqual((self.home / "config.toml").read_bytes(), before)
+
+    def test_record_status_and_extend_print_a_fault_and_return_one(self):
+        for argv, fault in (
+            (["record", "extend", "--until", "2099-12-31"], "needs `--name`"),
+            (["record", "extend", "--name", "invented"], "needs `--until`"),
+            (
+                ["record", "extend", "--name", "other", "--until", "2099-12-31"],
+                "no record is named",
+            ),
+        ):
+            with self.subTest(argv=argv):
+                code, out = self.run_cli(*argv)
+                self.assertEqual(code, 1)
+                self.assertIn("symphron record: ", out)
+                self.assertIn(fault, out)
+        (self.home / "config.toml").write_text("not: [valid toml\n", encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 1)
+        self.assertIn("symphron record: ", out)
+        self.assertIn("is not valid TOML", out)
+
     def test_proposals_review_refuses_a_mode_flag(self):
         for flag in ("--stats", "--accepted"):
             with self.subTest(flag=flag):

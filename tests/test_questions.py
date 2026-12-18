@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import UnknownFormat, read_claude_code_questions
+from symphron.extraction import UnknownFormat, read_claude_code, read_claude_code_questions
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 
@@ -26,6 +26,25 @@ def text(value):
 
 def tool(name, tool_input, tool_id="toolu_1"):
     return {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}
+
+
+def tool_result(uuid, *tool_use_ids, refused=False):
+    block = {"type": "tool_result"}
+    if refused:
+        block |= {
+            "is_error": True,
+            "content": "<tool_use_error>InputValidationError: header</tool_use_error>",
+        }
+    return {
+        "type": "user",
+        "uuid": uuid,
+        "sessionId": SESSION,
+        "timestamp": "2031-01-02T03:04:06.000Z",
+        "message": {
+            "role": "user",
+            "content": [block | {"tool_use_id": tool_use_id} for tool_use_id in tool_use_ids],
+        },
+    }
 
 
 class QuestionLog(unittest.TestCase):
@@ -153,6 +172,43 @@ class QuestionLog(unittest.TestCase):
         log = self.read(assistant("a-1", tool("AskUserQuestion", form)), refused)
         self.assertEqual(log.questions, [])
         self.assertEqual(log.counts["refused before shown"], 1)
+
+    def continued(self, *records):
+        """The questions each line logs when the record is read on from where the last read
+        stopped, as the hook reads it, so an assistant record waits in the cursor."""
+        logged, cursor = [], None
+        self.path.write_text("", encoding="utf-8")
+        for record in records:
+            with self.path.open("a", encoding="utf-8") as file:
+                file.write(json.dumps(record) + "\n")
+            found = read_claude_code(self.path, cursor)
+            logged.append([(q.text, q.position) for q in found.questions])
+            cursor = found.cursor
+        return logged
+
+    def test_a_record_waits_for_every_control_call_it_asked(self):
+        form = {"questions": [{"question": "Keep it?", "header": "Scope"}]}
+        asked = assistant(
+            "a-1",
+            tool("AskUserQuestion", form, tool_id="toolu_1"),
+            tool("AskUserQuestion", form, tool_id="toolu_2"),
+        )
+        logged = self.continued(asked, tool_result("u-1", "toolu_1"), tool_result("u-2", "toolu_2"))
+        self.assertEqual(logged, [[], [], [("Keep it?", 0), ("Keep it?", 1)]])
+
+    def test_one_refused_call_does_not_release_a_record_still_waiting(self):
+        form = {"questions": [{"question": "Keep it?", "header": "Scope"}]}
+        asked = assistant(
+            "a-1",
+            tool("AskUserQuestion", form, tool_id="toolu_1"),
+            tool("AskUserQuestion", form, tool_id="toolu_2"),
+        )
+        refused, answered = (
+            tool_result("u-1", "toolu_1", refused=True),
+            tool_result("u-2", "toolu_2"),
+        )
+        self.assertEqual(self.continued(asked, refused, answered), [[], [], [("Keep it?", 0)]])
+        self.assertEqual(self.read(asked, refused, answered).counts["refused before shown"], 1)
 
     def test_questions_that_are_not_a_list_stop_the_run(self):
         with self.assertRaises(UnknownFormat):

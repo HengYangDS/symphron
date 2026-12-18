@@ -87,6 +87,29 @@ class Measures(ReviewCase):
         self.assertIn("accepted: 0", out)
         self.assertIn("waiting: 2 cards, 0 abstentions", out)
 
+    def test_stats_median_of_an_even_count_averages_the_middle_two(self):
+        self.put_reviews(
+            [
+                ("accepted", False, False, 1.0),
+                ("accepted", False, False, 2.0),
+                ("rejected", False, False, 5.0),
+                ("rejected", False, False, 8.0),
+            ]
+        )
+        code, out, err = self.listing("--stats")
+        self.assertEqual(code, 0, err)
+        self.assertIn("median 3.5", out)
+        self.assertIn("mean 4.0 (4)", out)
+
+    def test_stats_counts_abstentions_still_waiting(self):
+        self.mode("no_reading")
+        self.write_transcript([user("Keep the public API unchanged.", "u-1")])
+        self.run_hook("Stop")
+        self.assertEqual(self.proposals()[0]["answer"]["kind"], "ambiguous")
+        code, out, err = self.listing("--stats")
+        self.assertEqual(code, 0, err)
+        self.assertIn("waiting: 0 cards, 1 abstentions", out)
+
     def test_accepted_lists_only_cards_the_body_does_not_quote(self):
         self.two_cards()
         code, _, err = self.review(["", ""])
