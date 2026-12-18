@@ -30,6 +30,12 @@ and fixed in its own Change.
 
 ## Capabilities
 
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
 None: the tests cover accepted behavior, so no specification changes.
 
 ## Impact
