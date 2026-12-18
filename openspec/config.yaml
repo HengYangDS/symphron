@@ -25,7 +25,7 @@ rules:
     - The full proof is such an effect too, and none of them is a task. On its Work Lane a Change is
       archived first, then its archived head gets one full proof, then it lands, so no commit falls
       after the proof.
-    - Run the repository format check on the files a Change edits before its archive commit; the
+    - Run `ethos lane format --check` on the files a Change edits before its archive commit; the
       proof's source-format gate runs after the archive, and a drift found there forces a
       compensate cycle.
   proposal:

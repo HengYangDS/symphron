@@ -175,20 +175,33 @@ class GuideFiles(unittest.TestCase):
 
     def test_the_readme_and_indexes_name_the_judge_proposals_section(self):
         pages = {
-            ROOT / "README.md": "judge",
-            DOCS / "en" / "README.md": "judge",
-            DOCS / "zh" / "README.md": "判断侧车",
+            ROOT / "README.md": "reading proposals from a judge sidecar",
+            DOCS / "en" / "README.md": "reading proposals from a judge sidecar",
+            DOCS / "zh" / "README.md": "看判断侧车给的提案",
         }
-        for page, word in pages.items():
+        for page, phrase in pages.items():
             with self.subTest(page=str(page.relative_to(ROOT))):
-                self.assertIn(word, page.read_text(encoding="utf-8"))
-
-    def test_each_guide_states_the_supported_platforms(self):
-        for language in LANGUAGES:
+                self.assertIn(phrase, page.read_text(encoding="utf-8"))
+        headings = {
+            "en": "## Reading proposals from a judge sidecar",
+            "zh": "## 看判断侧车给的提案",
+        }
+        for language, heading in headings.items():
             with self.subTest(language=language):
                 text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
-                for name in ("macOS", "Linux", "Windows"):
-                    self.assertIn(name, text)
+                self.assertIn(heading, text)
+
+    def test_each_guide_states_the_supported_platforms(self):
+        statements = {
+            "en": "Symphron supports macOS (Apple silicon) and Linux (x64 and arm64); "
+            "other platforms, including Windows, are not supported.",
+            "zh": "Symphron 支持 macOS（Apple 芯片）和 Linux（x64、arm64）；"
+            "其他平台（包括 Windows）不支持。",
+        }
+        for language, statement in statements.items():
+            with self.subTest(language=language):
+                text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
+                self.assertIn(statement, text)
 
     def test_every_relative_link_resolves(self):
         for page in sorted(DOCS.rglob("*.md")):
