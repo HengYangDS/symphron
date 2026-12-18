@@ -312,6 +312,13 @@ class Configuration(HookCase):
     def test_a_configuration_that_cannot_be_parsed(self):
         self.assert_refused("[[record]\nname = ", "cannot be used")
 
+    def test_a_startup_session_start_also_reports_a_configuration_fault(self):
+        self.write_config("[[record]\nname = ")
+        output = self.run_hook("SessionStart", source="startup")
+        self.assertNotIn("hookSpecificOutput", output)
+        self.assertIn("config.toml", output["systemMessage"])
+        self.assertIn("cannot be used", output["systemMessage"])
+
     def test_a_configuration_that_cannot_be_read(self):
         import os
 

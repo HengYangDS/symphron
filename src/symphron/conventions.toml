@@ -1,9 +1,9 @@
 # Conventions of the record: how an agent marks, in what it shows the person, the entry and the
 # version of the reading it restates or asks about, and the phrases that make a text a restatement.
-# The marker must capture `entry` and `version`.
-marker = '\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]'
+# The marker must capture `entry` and `version`; `{id}` is filled from `body.item_id`.
+marker = '\[(?P<entry>{id}) v(?P<version>\d+)\]'
 # An approval question names the action of a version with this marker, e.g. [A:D-14 v2].
-approval_marker = '\[A:(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]'
+approval_marker = '\[A:(?P<entry>{id}) v(?P<version>\d+)\]'
 restatement_phrases = ["我这样理解", "I read this as"]
 
 # Words are redacted before they are stored. The scanner is gitleaks, run through its `stdin` mode on
@@ -14,7 +14,8 @@ restatement_phrases = ["我这样理解", "I read this as"]
 scanner = "gitleaks"
 # The flags and packaged configuration the scan uses were verified on gitleaks 8.30.1.
 minimum_version = "8.30.1"
-deadline_seconds = 60
+# The limit of one scanner run, in seconds.
+run_timeout_seconds = 60
 batch_texts = 32
 mark = "[已遮:{rule}]"
 
@@ -60,7 +61,7 @@ approve_answers = ["批准", "同意", "Approve", "Yes"]
 [body]
 item_prefix = "### "
 section_prefix = "## "
-heading = '^### (?P<id>\S+) · (?P<level>\w+) · (?P<state>\w+)\s*$'
+heading = '^{prefix}(?P<id>\S+) · (?P<level>\w+) · (?P<state>\w+)\s*$'
 levels = ["goal", "task", "question", "constraint", "decision"]
 states = ["active", "deferred", "done", "replaced", "withdrawn"]
 projected_states = ["active", "deferred"]
@@ -70,8 +71,8 @@ relations_label = "Relations"
 quote = '「([^」]*)」'
 gloss = '」 \(([^)]*)\)'
 item_id = '[A-Z]+-\d+'
-serves = '[Ss]erves ((?:[A-Z]+-\d+(?:, | and )?)+)'
-limited_by = '(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:[A-Z]+-\d+(?:, | and )?)+)'
+serves = '\b[Ss]erves ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
+limited_by = '\b(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
 # The one required field whose value names a file the item must appear in.
 plan_label = "Plan"
 

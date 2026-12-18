@@ -160,6 +160,42 @@ class Ledger(unittest.TestCase):
         append(self.path, [{"key": "c"}])
         self.assertEqual(verify(self.path), 2)
 
+    def test_seen_is_not_trusted_when_the_head_is_gone(self):
+        append(self.path, [{"key": "a"}])
+        self.path.with_name("words.jsonl.head").unlink()
+        with self.assertRaises(LedgerFault):
+            append(self.path, [{"key": "b"}], seen=([], 0))
+        self.assertEqual(len(self.path.read_text().splitlines()), 1)
+
+    def test_a_committed_read_retries_when_the_head_appears_meanwhile(self):
+        from unittest import mock
+
+        append(self.path, [{"key": "a"}])
+        head = self.path.with_name("words.jsonl.head")
+        exists, seen = Path.exists, []
+
+        def race(path, *args, **kwargs):
+            if path == head and not seen:
+                seen.append(True)
+                return False
+            return exists(path)
+
+        with mock.patch.object(Path, "exists", race):
+            self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
+
+    def test_an_append_compares_a_repeated_key_through_a_same_predicate(self):
+        append(self.path, [{"key": "a", "text": "v1"}], key=lambda e: e["key"])
+
+        def same(stored, incoming):
+            return stored["key"] == incoming["key"]
+
+        self.assertEqual(
+            append(self.path, [{"key": "a", "text": "v2"}], key=lambda e: e["key"], same=same),
+            (0, 1),
+        )
+        with self.assertRaises(RewrittenWords):
+            append(self.path, [{"key": "a", "text": "v3"}], key=lambda e: e["key"])
+
     def test_a_ledger_whose_head_is_gone(self):
         append(self.path, [{"key": "a"}])
         self.path.with_name("words.jsonl.head").unlink()
@@ -395,13 +431,13 @@ class Redaction(unittest.TestCase):
     def test_several_texts_are_scanned_in_one_run(self):
         from unittest import mock
 
-        from symphron.record import record
+        from symphron.record import redact
 
         batch = [
             message(f"token {TOKEN}", record="rec-1"),
             message("keep the old name", record="rec-2"),
         ]
-        with mock.patch.object(record.subprocess, "run", wraps=record.subprocess.run) as run:
+        with mock.patch.object(redact.subprocess, "run", wraps=redact.subprocess.run) as run:
             store_words(self.path, batch)
 
         self.assertEqual([call.args[0][1] for call in run.call_args_list], ["version", "stdin"])
@@ -415,13 +451,13 @@ class Redaction(unittest.TestCase):
     def test_batches_follow_the_declared_size(self):
         from unittest import mock
 
-        from symphron.record import record
+        from symphron.record import redact
 
-        rules = record._redaction() | {"batch_texts": 2}
+        rules = redact._redaction() | {"batch_texts": 2}
         batch = [message(f"text {number}", record=f"rec-{number}") for number in range(5)]
         with (
-            mock.patch.object(record, "_redaction", return_value=rules),
-            mock.patch.object(record.subprocess, "run", wraps=record.subprocess.run) as run,
+            mock.patch.object(redact, "_redaction", return_value=rules),
+            mock.patch.object(redact.subprocess, "run", wraps=redact.subprocess.run) as run,
         ):
             store_words(self.path, batch)
 
@@ -448,10 +484,10 @@ class Redaction(unittest.TestCase):
     def test_the_scanner_cannot_run(self):
         from unittest import mock
 
-        from symphron.record import record
+        from symphron.record import RedactionUnavailable, redact
 
-        with mock.patch.object(record, "_scanner", return_value="/nonexistent/gitleaks"):
-            with self.assertRaises(record.RedactionUnavailable):
+        with mock.patch.object(redact, "_scanner", return_value="/nonexistent/gitleaks"):
+            with self.assertRaises(RedactionUnavailable):
                 store_words(self.path, [message("keep the old name")])
         self.assertFalse(self.path.exists())
 
@@ -500,10 +536,10 @@ class Carry(unittest.TestCase):
         import time
         from unittest import mock
 
-        from symphron.record import record
+        from symphron.record import redact
 
-        with mock.patch.object(record.subprocess, "run") as run:
-            stored = record.redact_texts(["anything"], time.monotonic() - 1)
+        with mock.patch.object(redact.subprocess, "run") as run:
+            stored = redact.redact_texts(["anything"], time.monotonic() - 1)
         self.assertEqual(stored, [])
         run.assert_not_called()
 

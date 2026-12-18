@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .record import append, conventions, entries, form_controls, redacted_matches
+from .record import append, conventions, entries, form_controls
+from .redact import redacted_matches
 
 
 class StateFault(Exception):
@@ -68,9 +69,9 @@ def collapse(text: str) -> str:
 
 def answer_text(text: str) -> str:
     """An answer as it is matched against the lists: collapsed, without trailing sentence
-    punctuation. The delivery hook's judge matches agreement through this too, so one rule
-    decides what counts as an answer in both places."""
-    return _SENTENCE_END.sub("", collapse(text))
+    punctuation, with letter case folded. The delivery hook's judge matches agreement through this
+    too, so one rule decides what counts as an answer in both places."""
+    return _SENTENCE_END.sub("", collapse(text)).casefold()
 
 
 def reading_key(entry: dict) -> tuple:
@@ -212,6 +213,13 @@ def compute(
         checked_rows(list(entries(questions_path)), "question-log", QUESTION_FIELDS),
         key=lambda s: (s["_at"], s["position"]),
     )
+    for item in shown:
+        where = f"question-log entry {item['message_id']!r}"
+        if item["kind"] not in ("question", "restatement"):
+            raise StateFault(f"{where} has a kind that is neither question nor restatement")
+        for name in ("control", "call_id"):
+            if name in item and not (isinstance(item[name], str) and item[name]):
+                raise StateFault(f"{where} has a {name} that is not a non-empty text")
     readings = []
     stored: set[tuple[str, int]] = set()
     for number, row in enumerate(entries(readings_path), start=1):
@@ -297,6 +305,9 @@ def compute(
 
     # Every answer that binds a version is a candidate; the latest decides (see below).
     candidates: dict[tuple[str, int], list[tuple[datetime, str, dict, str]]] = defaultdict(list)
+    approval_candidates: dict[tuple[str, int], list[tuple[datetime, str, dict, str]]] = defaultdict(
+        list
+    )
 
     def report(keys: Iterable[tuple[str, int] | None], answer: dict) -> None:
         for key in sorted({key for key in keys if key is not None}):
@@ -345,13 +356,18 @@ def compute(
                 and key in states
                 and states[key].approval
                 and written[key] < question["_at"]
-                and answer_text(answer["text"]) in approve
             ):
-                states[key].approval = "granted"
-                states[key].approval_evidence = {
-                    "answer": (answer["message_id"], answer["sha256"]),
-                    "question": question["message_id"],
-                }
+                approval_candidates[key].append(
+                    (
+                        answer["_at"],
+                        "granted" if answer_text(answer["text"]) in approve else "not granted",
+                        {
+                            "answer": (answer["message_id"], answer["sha256"]),
+                            "question": question["message_id"],
+                        },
+                        f"{answer['message_id']} ({answer['question']!r})",
+                    )
+                )
             continue
         versions = named(question["text"])
         if len(versions) > 1:
@@ -375,15 +391,18 @@ def compute(
             )
         )
 
+    # A typed rejection by the same turn conditions as a typed confirmation blocks the promotion of
+    # its version from awaiting an answer to not contradicted.
+    typed_rejections: set[tuple[str, int]] = set()
+
     # Typed confirmation: the person's own words; what the agent showed since the person's previous
     # message restated exactly one version, every restatement in it named a stored version, and
     # nothing else was asked.
     for answer in words:
-        if (
-            answer["source"] != "own"
-            or "control" in answer
-            or answer_text(answer["text"]) not in confirm
-        ):
+        if answer["source"] != "own" or "control" in answer:
+            continue
+        text = answer_text(answer["text"])
+        if text not in confirm and text not in reject:
             continue
         place, at = (answer["agent"], answer["session"]), answer["_at"]
         times = word_times[place]
@@ -402,6 +421,9 @@ def compute(
         ):
             continue
         key = bound(restated[0])
+        if text in reject:
+            typed_rejections.add(key)
+            continue
         candidates[key].append(
             (
                 at,
@@ -428,9 +450,28 @@ def compute(
             )
         states[key].state, states[key].evidence = final[-1][1], final[-1][2]
 
-    # Restated long ago and never answered: not contradicted.
+    # The latest answer to an approval question decides; answers at the same latest moment that
+    # disagree stop the computation like any other answer.
+    for key, found in approval_candidates.items():
+        last = max(at for at, *_ in found)
+        final = [c for c in found if c[0] == last]
+        if len({state for _, state, _, _ in final}) > 1:
+            raise StateFault(
+                f"{key[0]} v{key[1]} has approval answers at one moment that disagree: "
+                + ", ".join(sorted(record for *_, record in final))
+            )
+        states[key].approval, states[key].approval_evidence = final[-1][1], final[-1][2]
+
+    # A version that is void or corrected authorizes nothing, whatever an earlier answer granted.
+    for state in states.values():
+        if state.state in ("void", "corrected") and state.approval is not None:
+            state.approval = "not granted"
+            state.approval_evidence = {}
+
+    # Restated long ago and never answered: not contradicted, unless an answer waits to be
+    # verified or the first message after the restatement rejected it.
     for key, state in states.items():
-        if state.state == "awaiting answer":
+        if state.state == "awaiting answer" and not state.to_verify and key not in typed_rejections:
             item = latest[key]
             times = own_times.get((item["agent"], item["session"]), [])
             if len(times) - bisect_right(times, item["_at"]) >= agreement["not_contradicted_after"]:

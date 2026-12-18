@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import unittest
+from unittest import mock
 
 import test_questions as questions
 from judge_case import SESSION, JudgeCase, user
@@ -214,6 +215,43 @@ class Proposes(JudgeCase):
         answer = self.proposals()[-1]["answer"]
         self.assertEqual(answer["kind"], "confirm")
         self.assertEqual(answer["target"], {"entry": "D-1", "version": 1})
+
+    def test_a_confirm_in_another_letter_case_is_kept(self):
+        self.mode("confirm")
+        self.write_transcript(
+            [
+                user("Keep the public API unchanged.", "u-1"),
+                questions.assistant("a-1", questions.text("我这样理解：接口不变。[D-1 v1]")),
+                {
+                    "type": "assistant",
+                    "uuid": "a-2",
+                    "sessionId": SESSION,
+                    "timestamp": "2031-01-02T03:04:06.000Z",
+                    "message": {
+                        "role": "assistant",
+                        "model": "m",
+                        "content": [{"type": "text", "text": "Understood."}],
+                    },
+                },
+                user("yes", "u-3"),
+            ]
+        )
+        self.run_hook("Stop")
+        answer = self.proposals()[-1]["answer"]
+        self.assertEqual(answer["kind"], "confirm")
+        self.assertEqual(answer["target"], {"entry": "D-1", "version": 1})
+
+    def test_the_stub_reads_a_non_ascii_message_under_an_ascii_stdout_encoding(self):
+        self.mode("confirm")
+        self.write_transcript(
+            [
+                user("接口不变。", "u-1"),
+                questions.assistant("a-1", questions.text("我这样理解：接口不变。[D-1 v1]")),
+            ]
+        )
+        with mock.patch.dict(os.environ, {"PYTHONIOENCODING": "ascii"}):
+            self.run_hook("Stop")
+        self.assertEqual(self.last_input()["message"]["text"], "接口不变。")
 
     def test_no_judge_writes_no_proposals(self):
         self.configure(judge=False)

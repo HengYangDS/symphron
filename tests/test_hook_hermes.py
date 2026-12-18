@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from hermes_store import SESSION, append, session, store
 from local_zone import OFFSET, local_zone
@@ -15,6 +16,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_hermes
+from symphron.extraction import Read
 from symphron.record import entries
 
 SESSION = SESSION
@@ -139,6 +141,38 @@ class HermesHook(unittest.TestCase):
             lambda: handle_hermes(self.payload("post_llm_call"), self.home, store=self.store),
         )
         self.assertAlmostEqual(share, 0.5, delta=0.05)
+
+    def test_a_turn_end_stopped_by_its_limit_counts_the_rows_left(self):
+        append(self.store, [{"content": "And the CLI."}, {"content": "One more."}])
+        with mock.patch("symphron.delivery.hook._read_deadline", return_value=0.0):
+            self.assertIsNone(
+                handle_hermes(self.payload("post_llm_call"), self.home, store=self.store)
+            )
+        status = json.loads(
+            (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "done")
+        self.assertEqual(status["behind_rows"], 2)
+        context = handle_hermes(self.payload(), self.home, store=self.store)["context"]
+        self.assertIn("2 rows", context)
+        self.assertIn("still to be read", context)
+
+    def test_rows_the_store_leaves_unreadable_fail_the_update(self):
+        with mock.patch(
+            "symphron.delivery.hook.read_hermes",
+            return_value=Read([], 2, {"through": 0}, False, 0),
+        ):
+            self.assertIsNone(
+                handle_hermes(self.payload("post_llm_call"), self.home, store=self.store)
+            )
+        status = json.loads(
+            (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "failed")
+        self.assertIn("2 rows", status["error"])
+        self.assertIn("not readable", status["error"])
+        context = handle_hermes(self.payload(), self.home, store=self.store)["context"]
+        self.assertIn("Ledger update failed", context)
 
     def test_a_payload_without_an_event_prints_nothing(self):
         self.assertIsNone(handle_hermes({"session_id": SESSION}, self.home, store=self.store))

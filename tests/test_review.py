@@ -223,6 +223,27 @@ class Review(ReviewCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(seen, [float(conventions()["judge"]["review_timeout_seconds"])])
 
+    def test_ctrl_c_while_judging_again_stops_cleanly(self):
+        self.mode("not_ready")
+        self.write_transcript([user("Keep the public API unchanged.", "u-1")])
+        self.run_hook("Stop")
+        with mock.patch.object(review_module, "judge_message", side_effect=KeyboardInterrupt):
+            code, out, err = self.review([])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Traceback", out + err)
+        self.assertIn("interrupted", out)
+        self.assertIn("next review", out)
+
+    def test_no_judge_configured_is_stated_once_and_the_rest_stay(self):
+        self.mode("not_ready")
+        self.two_cards()
+        with mock.patch.object(review_module, "judge_message", return_value=None) as judged:
+            code, out, err = self.review([])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(judged.call_count, 1)
+        self.assertEqual(out.count("no judge is configured"), 1)
+        self.assertEqual(len(self.proposals()), 2)
+
     def test_a_message_answered_by_buttons_is_found(self):
         """A control that is not a form keeps its question raw in the words ledger, while the
         words key nulls it; the card must still find its message."""

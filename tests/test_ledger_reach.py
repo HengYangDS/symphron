@@ -419,7 +419,7 @@ class ScanDeadline(unittest.TestCase):
         import subprocess
         import time
 
-        from symphron.record import record
+        from symphron.record import redact
 
         real = subprocess.run
         calls = []
@@ -430,18 +430,18 @@ class ScanDeadline(unittest.TestCase):
                 raise subprocess.TimeoutExpired(argv, named.get("timeout"))
             return real(argv, **named)
 
-        rules = record._redaction() | {"batch_texts": 1}
+        rules = redact._redaction() | {"batch_texts": 1}
         with (
-            mock.patch.object(record, "_redaction", return_value=rules),
-            mock.patch.object(record.subprocess, "run", side_effect=run),
+            mock.patch.object(redact, "_redaction", return_value=rules),
+            mock.patch.object(redact.subprocess, "run", side_effect=run),
         ):
-            scanned = record.redact_texts(["one", "two", "three"], time.monotonic() + 30)
+            scanned = redact.redact_texts(["one", "two", "three"], time.monotonic() + 30)
         self.assertEqual([text for text, _ in scanned], ["one"])
 
     def test_a_scan_that_overruns_its_own_limit_still_fails(self):
         import subprocess
 
-        from symphron.record import record
+        from symphron.record import RedactionUnavailable, redact
 
         real = subprocess.run
 
@@ -450,9 +450,9 @@ class ScanDeadline(unittest.TestCase):
                 raise subprocess.TimeoutExpired(argv, named.get("timeout"))
             return real(argv, **named)
 
-        with mock.patch.object(record.subprocess, "run", side_effect=run):
-            with self.assertRaises(record.RedactionUnavailable):
-                record.redact_texts(["one"])
+        with mock.patch.object(redact.subprocess, "run", side_effect=run):
+            with self.assertRaises(RedactionUnavailable):
+                redact.redact_texts(["one"])
 
 
 if __name__ == "__main__":

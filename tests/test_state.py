@@ -6,7 +6,15 @@ import unittest
 from pathlib import Path
 
 from symphron.extraction import question_key
-from symphron.record import Reading, RewrittenWords, append, compute, store_readings, word_key
+from symphron.record import (
+    Reading,
+    RewrittenWords,
+    StateFault,
+    append,
+    compute,
+    store_readings,
+    word_key,
+)
 
 AGENT, SESSION = "claude-code", "sess-invented"
 
@@ -281,6 +289,109 @@ class AgreementState(unittest.TestCase):
         result = self.state()
         self.assertEqual((result.state, result.evidence["how"]), ("confirmed", "typed"))
         self.assertEqual(result.evidence["answer"], ("rec-t1", sha("认可")))
+
+    def test_an_answer_in_another_letter_case_confirms(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "YES",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        self.assertEqual(self.state().state, "confirmed")
+
+    def test_a_rejection_in_another_letter_case_voids_the_version(self):
+        question = "Keep the old name? [D-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(question, 2, "rec-q1", entry="D-1", version=1, control="AskUserQuestion")
+            ],
+            words=[
+                said(
+                    "no",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="AskUserQuestion",
+                    question=question,
+                )
+            ],
+        )
+        self.assertEqual(self.state().state, "void")
+
+    def test_an_answer_to_verify_blocks_promotion(self):
+        self.ledgers.add(
+            questions=[
+                shown("Is the build green?", 2, "rec-p1"),
+                shown(
+                    "Keep the old name? [D-1 v1]",
+                    2,
+                    "rec-q1",
+                    entry="D-1",
+                    version=1,
+                    control="mcp__ccd_turn__wrap_up",
+                    position=1,
+                ),
+            ],
+            words=[
+                said(
+                    "Yes",
+                    3,
+                    "rec-a1",
+                    source="control",
+                    control="mcp__ccd_turn__wrap_up",
+                    question="Keep the old name? [D-1 v1]",
+                ),
+                *[said(f"another thing {n}", 4 + n, f"rec-x{n}") for n in range(5)],
+            ],
+        )
+        result = self.state()
+        self.assertIn("rec-a1", result.to_verify)
+        self.assertEqual(result.state, "awaiting answer")
+
+    def test_a_typed_rejection_blocks_promotion(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：Keep the old name. [D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                )
+            ],
+            words=[
+                said("不认可", 3, "rec-t1"),
+                *[said(f"another thing {n}", 4 + n, f"rec-x{n}") for n in range(5)],
+            ],
+        )
+        self.assertEqual(self.state().state, "awaiting answer")
+
+    def test_a_question_log_row_of_an_unknown_kind_stops_the_computation(self):
+        append(self.ledgers.questions, [shown("Anything?", 2, "rec-x", kind="note")])
+        with self.assertRaises(StateFault):
+            self.ledgers.state()
+
+    def test_a_question_log_row_whose_control_or_call_id_is_not_text_stops_the_computation(self):
+        for bad in ({"control": 5}, {"control": ""}, {"call_id": []}):
+            with self.subTest(bad=bad):
+                folder = tempfile.TemporaryDirectory()
+                ledgers = Ledgers(folder.name)
+                ledgers.add(words=[said("Keep the old name.", 0, "rec-w1")], readings=[reading()])
+                append(ledgers.questions, [shown("Anything?", 2, "rec-x") | bad])
+                with self.assertRaises(StateFault):
+                    ledgers.state()
+                folder.cleanup()
 
     def test_a_typed_confirmation_after_two_restatements(self):
         self.ledgers.add(

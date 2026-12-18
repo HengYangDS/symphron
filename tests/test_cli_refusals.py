@@ -69,6 +69,24 @@ class RefusedFlags(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("usage:", out)
 
+    def test_top_level_usage_lists_every_command(self):
+        (self.home / "config.toml").unlink()
+        code, out = self.run_cli()
+        self.assertEqual(code, 2)
+        for phrase in (
+            "hook claude-code|codex|hermes",
+            "symphron install",
+            "record init",
+            "record extend",
+            "record status",
+            "proposals --stats",
+            "proposals --accepted",
+            "proposals review",
+            "--version",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, out)
+
     def test_install_refuses_flags_its_operation_does_not_take(self):
         for arguments in (
             ("install", "--output-style", "style.md"),

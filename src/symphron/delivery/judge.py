@@ -55,13 +55,25 @@ def _held(ledgers: Path, name: str, stored: tuple[dict, ...] | None):
     return tuple(entries(path)) if path.exists() else ()
 
 
+# The fields of a stored word the judge's message carries, in order.
+MESSAGE_FIELDS = (
+    "source",
+    "text",
+    "sha256",
+    "agent",
+    "session",
+    "message_id",
+    "timestamp",
+    "evidence",
+)
+
+
 def message_from_word(word: dict) -> Message | None:
     """The stored word as the judge's message; None when it lacks a field the judge needs."""
-    names = ("source", "text", "sha256", "agent", "session", "message_id", "timestamp", "evidence")
-    if not all(isinstance(word.get(name), str) for name in names):
+    if not all(isinstance(word.get(name), str) for name in MESSAGE_FIELDS):
         return None
     return Message(
-        *[word[name] for name in names],
+        *[word[name] for name in MESSAGE_FIELDS],
         sender=word.get("sender"),
         control=word.get("control"),
         question=word.get("question"),
@@ -126,6 +138,7 @@ def last_restated(
     when = _moment(restatement.get("timestamp"))
     ago = 0
     if when is not None and at is not None:
+        counted: set[tuple] = set()
         for word in _held(ledgers, "words.jsonl", read.words):
             if word.get("agent") != "claude-code" or word.get("session") != session:
                 continue
@@ -133,7 +146,11 @@ def last_restated(
                 continue
             moment = _moment(word.get("timestamp"))
             if moment is not None and when < moment < at:
-                ago += 1
+                # a form answer is stored as one entry per sub-question of one message
+                identity = (word.get("message_id"), word.get("timestamp"))
+                if identity not in counted:
+                    counted.add(identity)
+                    ago += 1
     return {
         "entry": restatement["entry"],
         "version": restatement["version"],
@@ -397,21 +414,8 @@ def propose(
         return None
     message = message_from_word(latest)
     if message is None:
-        missing = [
-            name
-            for name in (
-                "source",
-                "text",
-                "sha256",
-                "agent",
-                "session",
-                "message_id",
-                "timestamp",
-                "evidence",
-            )
-            if not isinstance(latest.get(name), str)
-        ]
-        raise ValueError(f"the latest stored word of session {session} lacks {', '.join(missing)}")
+        missing = [name for name in MESSAGE_FIELDS if not isinstance(latest.get(name), str)]
+        return f"the latest stored word of session {session} lacks {', '.join(missing)}"[:300]
     key = proposal_key(answer_entry("proposal", record, message, now, {}))
     if _already_proposed(ledger, key):
         return None

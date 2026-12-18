@@ -46,10 +46,11 @@ def _refuse_past_the_limit(text: str) -> None:
     if text.count("[") + text.count("{") <= MAX_DEPTH:
         return  # nesting cannot pass the limit without that many opening brackets
     depth = 0
-    for token in _TOKEN.findall(text):
-        if token[0] == '"':
+    for match in _TOKEN.finditer(text):
+        first = text[match.start()]
+        if first == '"':
             continue
-        if token in "[{":
+        if first in "[{":
             depth += 1
             if depth > MAX_DEPTH:
                 raise NestedTooDeep(f"the JSON text is nested deeper than {MAX_DEPTH} levels")

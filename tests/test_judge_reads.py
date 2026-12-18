@@ -60,3 +60,56 @@ class LedgerReads(judge_tests.JudgeCase):
         self.assertIsNone(
             last_restated(self.ledgers, judge_tests.SESSION, message, Ledgers((), ()))
         )
+
+    def test_a_form_answer_counts_once_in_messages_ago(self):
+        from symphron.extraction import Message
+        from symphron.record import append
+
+        append(
+            self.ledgers / "questions.jsonl",
+            [
+                {
+                    "kind": "restatement",
+                    "agent": "claude-code",
+                    "session": judge_tests.SESSION,
+                    "message_id": "rec-r1",
+                    "timestamp": "2031-01-02T03:00:00.000Z",
+                    "position": 0,
+                    "text": "我这样理解：接口不变。[D-1 v1]",
+                    "entry": "D-1",
+                    "version": 1,
+                }
+            ],
+        )
+        append(
+            self.ledgers / "words.jsonl",
+            [
+                {
+                    "kind": "words",
+                    "agent": "claude-code",
+                    "session": judge_tests.SESSION,
+                    "message_id": "rec-f",
+                    "timestamp": "2031-01-02T03:01:00.000Z",
+                    "source": "control",
+                    "control": "AskUserQuestion",
+                    "question": f"Question {index}?",
+                    "index": index,
+                    "text": f"Answer {index}",
+                    "sha256": "0" * 64,
+                    "redacted": 0,
+                }
+                for index in range(2)
+            ],
+        )
+        message = Message(
+            "own",
+            "Yes",
+            "0" * 64,
+            "claude-code",
+            judge_tests.SESSION,
+            "u-2",
+            "2031-01-02T03:02:00.000Z",
+            "typed",
+        )
+        found = last_restated(self.ledgers, judge_tests.SESSION, message)
+        self.assertEqual(found["messages_ago"], 1)

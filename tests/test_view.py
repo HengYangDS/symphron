@@ -63,6 +63,50 @@ class Body(unittest.TestCase):
                     parse_body(BODY.replace("### D-1 · decision · active", bad))
                 self.assertIn("line", str(raised.exception))
 
+    def test_a_section_heading_or_field_indented_up_to_three_spaces(self):
+        items = parse_body(
+            "### D-1 · decision · active\n\n"
+            "  - Reading: First.\n\n"
+            "  ## Other\n\n"
+            "- Reading: Second.\n"
+        )
+        self.assertEqual([(i.id, i.reading) for i in items], [("D-1", "First.")])
+
+    def test_an_indented_grammar_field_is_read(self):
+        items = parse_body("### D-1 · decision · active\n\n   - Words: 「alpha」\n")
+        self.assertEqual(items[0].quotes, ["alpha"])
+
+    def test_relation_separators_and_a_verb_inside_a_word(self):
+        items = parse_body(
+            "### D-1 · decision · active\n\n"
+            "- Relations: serves G-1, G-2 and G-3, and G-4、G-5 和 G-6 & G-7\n"
+        )
+        self.assertEqual(items[0].serves, ["G-1", "G-2", "G-3", "G-4", "G-5", "G-6", "G-7"])
+        items = parse_body("### D-1 · decision · active\n\n- Relations: observes G-1\n")
+        self.assertEqual(items[0].serves, [])
+        items = parse_body(
+            "### D-1 · decision · active\n\n"
+            "- Relations: unlimited by G-1. Limited by G-2 and G-3.\n"
+        )
+        self.assertEqual(items[0].limited_by, ["G-2", "G-3"])
+
+    def test_the_conventions_fill_their_identifier_patterns(self):
+        from symphron.extraction import conventions
+
+        rules = conventions()
+        self.assertIn("[A-Z]+-\\d+", rules["marker"])
+        for pattern in (
+            rules["marker"],
+            rules["approval_marker"],
+            rules["body"]["heading"],
+            rules["body"]["serves"],
+            rules["body"]["limited_by"],
+        ):
+            self.assertNotIn("{id}", pattern)
+            self.assertNotIn("{prefix}", pattern)
+        self.assertIn("run_timeout_seconds", rules["redaction"])
+        self.assertNotIn("deadline_seconds", rules["redaction"])
+
 
 class Versions(unittest.TestCase):
     def setUp(self):
@@ -91,6 +135,12 @@ class Versions(unittest.TestCase):
     def test_a_reading_unchanged(self):
         sync_readings(parse_body(BODY), self.readings, now=at(1))
         self.assertEqual(sync_readings(parse_body(BODY), self.readings, now=at(2)), 0)
+
+    def test_a_trailing_space_edit_keeps_one_reading_version(self):
+        sync_readings(parse_body(BODY), self.readings, now=at(1))
+        spaced = BODY.replace("through long work.\n", "through long work.  \n")
+        self.assertEqual(sync_readings(parse_body(spaced), self.readings, now=at(2)), 0)
+        self.assertEqual(parse_body(spaced)[0].reading.endswith("work."), True)
 
 
 class Quotes(unittest.TestCase):

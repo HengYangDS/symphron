@@ -28,8 +28,8 @@ STUB = textwrap.dedent(
     import json, sys, time
     from pathlib import Path
     here = Path(__file__).resolve().parent
-    payload = json.loads(sys.stdin.read())
-    (here / "last_input.json").write_text(json.dumps(payload, ensure_ascii=False))
+    payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    (here / "last_input.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     with (here / "calls").open("a") as calls:
         calls.write("call\\n")
     mode = (here / "mode").read_text().strip() if (here / "mode").exists() else "proposal"
