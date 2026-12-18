@@ -36,7 +36,14 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
-            "input)\n       symphron proposals [--record NAME] [--limit N]\n"
+            "input)\n       symphron install [--plan] [--apply] [--check] [--uninstall]\n"
+            "       symphron record init --body PATH (--scope DIR | --session ID | "
+            "--conversation ID)... --until YYYY-MM-DD\n"
+            "       symphron record extend --name NAME --until YYYY-MM-DD\n"
+            "       symphron record status\n"
+            "       symphron proposals [--record NAME] [--limit N]\n"
+            "       symphron proposals --stats [--record NAME]\n"
+            "       symphron proposals --accepted [--record NAME]\n"
             "       symphron proposals review [--record NAME]\n"
             "       symphron --version",
             file=sys.stderr,
@@ -178,7 +185,8 @@ def _record(argv: list[str]) -> int:
 def _status_lines(found: list[dict]) -> str:
     if not found:
         return (
-            "no record is declared; `symphron record init --body PATH --scope DIR` declares one\n"
+            "no record is declared; `symphron record init --body PATH --scope DIR "
+            "--until YYYY-MM-DD` declares one\n"
         )
     lines = []
     for record in found:
@@ -222,7 +230,7 @@ def _proposals(argv: list[str]) -> int:
     only, except review, which stores the person's verdicts in `reviews.jsonl`."""
     import datetime as dt
 
-    from symphron.record import ConfigFault, entries, records
+    from symphron.record import ConfigFault, LedgerFault, records
 
     usage = (
         "usage: symphron proposals [--record NAME] [--limit N]\n"
@@ -276,106 +284,116 @@ def _proposals(argv: list[str]) -> int:
         if not declared:
             print(f"symphron proposals: no record named {name}", file=sys.stderr)
             return 1
-    if reviewing:
-        from symphron.delivery import review
+    try:
+        if reviewing:
+            from symphron.delivery import review
 
-        return review.review(home, declared)
-    if mode == "stats":
-        from symphron.delivery import review
+            return review.review(home, declared)
+        if mode == "stats":
+            from symphron.delivery import review
 
-        _write("\n".join(review.measures(declared)) + "\n")
-        return 0
-    if mode == "accepted":
-        from symphron.delivery import review
-        from symphron.record import BodyFault
+            _write("\n".join(review.measures(declared)) + "\n")
+            return 0
+        if mode == "accepted":
+            from symphron.delivery import review
+            from symphron.record import BodyFault
 
-        lines = []
-        try:
-            for record in declared:
-                waiting = review.accepted_waiting(record)
-                if not waiting:
-                    continue
-                lines.append(f"{record['name']}:")
-                for card in waiting:
-                    lines.append(f"  {card['level']}: {card['reading']}")
-                    lines.append(f"    message: {card['text']!r}")
-                    proposed = card.get("proposed") or {}
-                    if proposed.get("kind") != card["level"] or (
-                        proposed.get("reading") != card["reading"]
-                    ):
-                        lines.append(
-                            f"    proposed: {proposed.get('kind')} — {proposed.get('reading')}"
-                        )
-        except BodyFault as fault:
-            print(f"symphron proposals: {fault}", file=sys.stderr)
-            return 1
-        _write("\n".join(lines) + "\n" if lines else "no accepted card is waiting for the body\n")
-        return 0
-    from symphron.delivery import review
-
-    lines, cards, unrelated, abstentions, stored = [], 0, 0, 0, 0
-    for record in declared:
-        ledgers = record["ledgers"]
-        path = ledgers / "proposals.jsonl"
-        if not path.exists():
-            continue
-        texts = {
-            identity: word.get("text", "")
-            for identity, word in review.words_by_identity(ledgers / "words.jsonl").items()
-        }
-        record_lines = []
-        for entry in entries(path):
-            stored += 1
-            answer = entry.get("answer") or {}
-            text = texts.get(review.message_identity(entry), "")
-            kind = answer.get("kind")
-            if kind == "ambiguous":
-                abstentions += 1
-                record_lines.append(
-                    f"  abstain: {text!r} — {answer.get('abstain_reason') or 'no reason given'}"
-                )
-                continue
-            if kind == "unrelated":
-                unrelated += 1
-                record_lines.append(f"  unrelated: {text!r}")
-                continue
-            if limit is not None and cards >= limit:
-                continue
-            cards += 1
-            target = answer.get("target")
-            where = (
-                f" -> {target['entry']} v{target.get('version')}"
-                if isinstance(target, dict) and target.get("entry")
-                else ""
+            lines = []
+            try:
+                for record in declared:
+                    waiting = review.accepted_waiting(record)
+                    if not waiting:
+                        continue
+                    lines.append(f"{record['name']}:")
+                    for card in waiting:
+                        lines.append(f"  {card['level']}: {card['reading']}")
+                        if card["text"]:
+                            lines.append(f"    message: {card['text']!r}")
+                        else:
+                            lines.append("    message: not stored")
+                        proposed = card.get("proposed") or {}
+                        if proposed.get("kind") != card["level"] or (
+                            proposed.get("reading") != card["reading"]
+                        ):
+                            lines.append(
+                                f"    proposed: {proposed.get('kind')} — {proposed.get('reading')}"
+                            )
+            except BodyFault as fault:
+                print(f"symphron proposals: {fault}", file=sys.stderr)
+                return 1
+            text = (
+                "\n".join(lines) + "\n" if lines else "no accepted card is waiting for the body\n"
             )
-            confidence = answer.get("confidence")
-            shown = f"{confidence:.2f}" if isinstance(confidence, (int, float)) else "—"
-            card = [
-                f"[{record['name']}] {text!r}",
-                f"  {kind}{where} (confidence {shown})",
-            ]
-            if answer.get("reading"):
-                card.append(f"  reading: {answer['reading']}")
-            if answer.get("evidence_span"):
-                card.append(f"  evidence: {answer['evidence_span']}")
-            for part in answer.get("answers") or []:
-                if isinstance(part, dict):
-                    card.append(
-                        f"  answer: {part.get('question')} -> {part.get('answer')}"
-                        f" ({part.get('verdict')})"
+            _write(text)
+            return 0
+        from symphron.delivery import review
+
+        lines, unrelated, abstentions, stored = [], 0, 0, 0
+        for record in declared:
+            ledgers = record["ledgers"]
+            path = ledgers / "proposals.jsonl"
+            if not path.exists():
+                continue
+            texts = {
+                identity: word.get("text", "")
+                for identity, word in review.words_by_identity(ledgers / "words.jsonl").items()
+            }
+            record_lines, cards = [], 0
+            for entry in review.latest_answers(path).values():
+                stored += 1
+                answer = entry.get("answer") or {}
+                text = texts.get(review.message_identity(entry), "")
+                kind = answer.get("kind")
+                if kind == "ambiguous":
+                    abstentions += 1
+                    record_lines.append(
+                        f"  abstain: {text!r} — {answer.get('abstain_reason') or 'no reason given'}"
                     )
-            record_lines.append("\n".join(card))
-        if record_lines:
-            lines.append(f"{record['name']}:")
-            lines.extend(record_lines)
-    if stored == 0:
-        _write("no proposal has been stored yet\n")
+                    continue
+                if kind == "unrelated":
+                    unrelated += 1
+                    record_lines.append(f"  unrelated: {text!r}")
+                    continue
+                if limit is not None and cards >= limit:
+                    continue
+                cards += 1
+                target = answer.get("target")
+                where = (
+                    f" -> {target['entry']} v{target.get('version')}"
+                    if isinstance(target, dict) and target.get("entry")
+                    else ""
+                )
+                confidence = answer.get("confidence")
+                shown = f"{confidence:.2f}" if isinstance(confidence, (int, float)) else "—"
+                card = [
+                    f"[{record['name']}] {text!r}",
+                    f"  {kind}{where} (confidence {shown})",
+                ]
+                if answer.get("reading"):
+                    card.append(f"  reading: {answer['reading']}")
+                if answer.get("evidence_span"):
+                    card.append(f"  evidence: {answer['evidence_span']}")
+                for part in answer.get("answers") or []:
+                    if isinstance(part, dict):
+                        card.append(
+                            f"  answer: {part.get('question')} -> {part.get('answer')}"
+                            f" ({part.get('verdict')})"
+                        )
+                record_lines.append("\n".join(card))
+            if record_lines:
+                lines.append(f"{record['name']}:")
+                lines.extend(record_lines)
+        if stored == 0:
+            _write("no proposal has been stored yet\n")
+            return 0
+        lines.append(f"unrelated: {unrelated}")
+        if abstentions:
+            lines.append(f"abstentions: {abstentions}")
+        _write("\n".join(lines) + "\n")
         return 0
-    lines.append(f"unrelated: {unrelated}")
-    if abstentions:
-        lines.append(f"abstentions: {abstentions}")
-    _write("\n".join(lines) + "\n")
-    return 0
+    except LedgerFault as fault:
+        print(f"symphron proposals: {fault}", file=sys.stderr)
+        return 1
 
 
 def _install(argv: list[str]) -> int:

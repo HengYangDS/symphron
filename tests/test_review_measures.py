@@ -117,7 +117,8 @@ class Measures(ReviewCase):
         self.assertNotIn("proposals --accepted", after)
 
     def test_accepted_keeps_a_card_whose_quote_two_messages_share(self):
-        """A body quote inside two accepted messages names neither of them."""
+        """The longer message keeps a quote the shorter one also holds, since the quote names
+        neither; the shorter message is part of the longer one, so the quote clears it."""
         self.body.write_text(
             "### D-1 · decision · active\n\n"
             "- Words: 「Publish the draft」\n"
@@ -136,7 +137,7 @@ class Measures(ReviewCase):
                 questions.assistant("a-1", questions.text("Noted.")),
                 user("Publish the draft after the checks.", "u-1"),
                 questions.assistant("a-2", questions.text("Noted.")),
-                user("Publish the draft.", "u-2"),
+                user("Publish the draft", "u-2"),
             ]
         )
         self.run_hook("Stop")
@@ -145,7 +146,73 @@ class Measures(ReviewCase):
         code, out, err = self.listing("--accepted")
         self.assertEqual(code, 0, err)
         self.assertIn("Publish the draft after the checks.", out)
-        self.assertIn("Publish the draft.", out)
+        self.assertNotIn("'Publish the draft'", out)
+
+    def test_a_repeated_message_is_cleared_by_a_quote_in_it(self):
+        self.body.write_text(
+            "### D-1 · decision · active\n\n"
+            "- Words: 「Publish the draft」\n"
+            "- Reading: The draft is published on acceptance.\n",
+            encoding="utf-8",
+        )
+        self.write_transcript(
+            [
+                questions.assistant("a-1", questions.text("Noted.")),
+                user("Publish the draft.", "u-1"),
+            ]
+        )
+        self.run_hook("Stop")
+        self.write_transcript(
+            [
+                questions.assistant("a-1", questions.text("Noted.")),
+                user("Publish the draft.", "u-1"),
+                questions.assistant("a-2", questions.text("Noted.")),
+                user("Publish the draft.", "u-2"),
+            ]
+        )
+        self.run_hook("Stop")
+        code, _, err = self.review(["", ""])
+        self.assertEqual(code, 0, err)
+        code, out, err = self.listing("--accepted")
+        self.assertEqual(code, 0, err)
+        self.assertIn("no accepted card is waiting", out)
+
+    def test_a_card_whose_message_is_not_stored_stays_waiting(self):
+        self.two_cards()
+        code, _, err = self.review(["", ""])
+        self.assertEqual(code, 0, err)
+        (self.ledgers / "words.jsonl").unlink()
+        code, out, err = self.listing("--accepted")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.count("message: not stored"), 2)
+
+    def test_a_damaged_reviews_ledger_is_reported_in_each_mode(self):
+        self.two_cards()
+        code, _, err = self.review(["", ""])
+        self.assertEqual(code, 0, err)
+        path = self.ledgers / "reviews.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines[0] = '{"kind": "review"}\n'
+        path.write_text("".join(lines), encoding="utf-8")
+        for mode in ("--stats", "--accepted"):
+            with self.subTest(mode=mode):
+                code, out, err = self.listing(mode)
+                self.assertEqual(code, 1)
+                self.assertIn("reviews.jsonl", err)
+                self.assertNotIn("Traceback", out + err)
+
+    def test_a_rejudged_message_is_listed_once(self):
+        self.mode("not_ready")
+        self.write_transcript([user("Keep the public API unchanged.", "u-1")])
+        self.run_hook("Stop")
+        self.mode("proposal")
+        code, _, err = self.review([""])
+        self.assertEqual(code, 0, err)
+        code, out, err = self.listing()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.count("Keep the public API unchanged."), 1)
+        self.assertNotIn("abstain", out)
+        self.assertIn("constraint", out)
 
     def test_a_missing_body_is_reported_not_raised(self):
         self.two_cards()

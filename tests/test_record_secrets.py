@@ -44,32 +44,104 @@ class Secrets(unittest.TestCase):
 
     def test_a_secret_found_in_one_batch_is_redacted_in_the_next(self):
 
-        from symphron.record import record
+        from symphron.record import redact
 
         secret = "Zq8v9Xk2Lm4Np6Qr8St0"
         batch = [
             message(f'api_key = "{secret}"', record="rec-1"),
             message(f"I rotated {secret} today", record="rec-2"),
         ]
-        rules = record._redaction() | {"batch_texts": 1}
-        with mock.patch.object(record, "_redaction", return_value=rules):
+        rules = redact._redaction() | {"batch_texts": 1}
+        with mock.patch.object(redact, "_redaction", return_value=rules):
             store_words(self.path, batch)
         stored = {entry["message_id"]: entry for entry in entries(self.path)}
         self.assertNotIn(secret, stored["rec-1"]["text"])
         self.assertNotIn(secret, stored["rec-2"]["text"])
         self.assertEqual((stored["rec-1"]["redacted"], stored["rec-2"]["redacted"]), (1, 1))
 
+    def test_a_secret_crossing_the_join_between_two_texts_is_redacted_in_both(self):
+        body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" * 3
+        first = "-----BEGIN PRIVATE KEY-----\n" + body[:40]
+        second = body[40:] + "\n-----END PRIVATE KEY-----"
+        store_words(self.path, [message(first, record="rec-1"), message(second, record="rec-2")])
+        stored = {entry["message_id"]: entry for entry in entries(self.path)}
+        for record, piece in (("rec-1", body[:40]), ("rec-2", body[40:])):
+            self.assertIn("private-key", stored[record]["text"])
+            self.assertEqual(stored[record]["redacted"], 1)
+            self.assertNotIn(piece, stored[record]["text"])
+        self.assertNotIn("BEGIN PRIVATE KEY", stored["rec-1"]["text"])
+        self.assertNotIn("END PRIVATE KEY", stored["rec-2"]["text"])
+
+    def test_a_report_that_is_not_a_list_of_findings_stores_nothing(self):
+        import subprocess
+
+        from symphron.record import RedactionUnavailable, redact
+
+        for report in ('{"findings": []}', '[{"Secret": 5, "RuleID": "rule"}]'):
+            with self.subTest(report=report):
+
+                def run(argv, report=report, **named):
+                    stdout = "8.30.1\n" if argv[1] == "version" else report
+                    return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+                with (
+                    mock.patch.object(redact.subprocess, "run", side_effect=run),
+                    self.assertRaises(RedactionUnavailable),
+                ):
+                    store_words(self.path, [message("anything", record="rec-1")])
+                self.assertFalse(self.path.exists())
+
+    def test_a_reported_secret_found_in_no_text_fails_closed(self):
+        import json
+        import subprocess
+
+        from symphron.record import RedactionUnavailable, redact
+
+        hidden = "never-scanned-secret-value"
+        report = json.dumps([{"Secret": hidden, "RuleID": "generic-api-key"}])
+
+        def run(argv, **named):
+            stdout = "8.30.1\n" if argv[1] == "version" else report
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+        with (
+            mock.patch.object(redact.subprocess, "run", side_effect=run),
+            self.assertRaises(RedactionUnavailable) as raised,
+        ):
+            store_words(self.path, [message("anything", record="rec-1")])
+        self.assertNotIn(hidden, str(raised.exception))
+        self.assertFalse(self.path.exists())
+
+    def test_a_message_stored_meanwhile_with_another_redaction_is_present(self):
+        from dataclasses import asdict
+
+        from symphron.record import append, record, word_key
+
+        secret = "Zq8v9Xk2Lm4Np6Qr8St0"
+        raw = f"token {secret} here"
+        made = message(raw, record="rec-1")
+        fields = {name: value for name, value in asdict(made).items() if value is not None}
+        stored_first = {"kind": "words"} | fields | {"redacted": 0}
+
+        def scan(texts, deadline=None):
+            append(self.path, [stored_first], key=word_key)
+            return [(text.replace(secret, "[已遮:generic-api-key]"), 1) for text in texts]
+
+        with mock.patch.object(record, "redact_texts", side_effect=scan):
+            self.assertEqual(store_words(self.path, [made]), (0, 1))
+        self.assertEqual(len(list(entries(self.path))), 1)
+
     def test_a_redacted_message_stored_again_without_its_neighbour_is_present(self):
 
-        from symphron.record import record
+        from symphron.record import record, redact
 
         secret = "Zq8v9Xk2Lm4Np6Qr8St0"
         batch = [
             message(f'api_key = "{secret}"', record="rec-1"),
             message(f"I rotated {secret} today", record="rec-2"),
         ]
-        rules = record._redaction() | {"batch_texts": 1}
-        with mock.patch.object(record, "_redaction", return_value=rules):
+        rules = redact._redaction() | {"batch_texts": 1}
+        with mock.patch.object(redact, "_redaction", return_value=rules):
             store_words(self.path, batch)
         with mock.patch.object(record, "redact_texts", side_effect=AssertionError("scanned")):
             self.assertEqual(store_words(self.path, batch[1:]), (0, 1))

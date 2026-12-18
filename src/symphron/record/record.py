@@ -11,10 +11,6 @@ import functools
 import hashlib
 import json
 import os
-import re
-import shutil
-import subprocess
-import tempfile
 import time
 import tomllib
 from collections.abc import Iterable, Iterator
@@ -25,6 +21,7 @@ from pathlib import Path
 from symphron import reading
 
 from ..extraction import Message, conventions
+from .redact import redact_texts, redacted_matches
 
 GENESIS = ""
 
@@ -39,10 +36,6 @@ class LedgerFault(Exception):
 
 class RewrittenWords(Exception):
     """An entry comes back under a stored key with a different text."""
-
-
-class RedactionUnavailable(Exception):
-    """The secret scanner cannot run, so words are not stored."""
 
 
 class LedgerBusy(Exception):
@@ -128,45 +121,52 @@ def _committed(path: Path, *, strict: bool) -> tuple[list[tuple[str, dict]], int
     The head is written after the lines it commits, so a reader that reads it first sees a whole
     append or none of it; bytes after the committed lines are an interrupted append and are not
     read, unless `strict`, which checks them as lines and requires the head to pin the whole
-    file."""
-    head_exists = _head_path(path).exists()
-    lines, last = _read_head(path)
-    try:
-        ledger = open(path, "rb")
-    except FileNotFoundError:
-        if lines:
-            raise LedgerFault(path, lines, "is missing, but its head records lines") from None
-        if strict and last != GENESIS:
-            raise LedgerFault(
-                path, 0, "does not match the head (0 lines recorded, or the last line differs)"
-            ) from None
-        return [], 0
-    out, prev, size = [], GENESIS, 0
-    with ledger:
-        if not head_exists and ledger.read(1):
-            raise LedgerFault(path, 1, "has lines but no head")
-        ledger.seek(0)
-        number = 0
-        for number in range(1, lines + 1):
-            line = ledger.readline()
-            if not line.endswith(b"\n"):
-                raise LedgerFault(path, number, f"is missing; the head records {lines} lines")
-            prev, entry = _checked(path, number, line, prev)
-            out.append((prev, entry))
-            size += len(line)
-        if strict:
-            for number, line in enumerate(ledger, start=lines + 1):
-                prev, _ = _checked(path, number, line, prev)
-            if number != lines or prev != last:
+    file. Lines with no head are read once more when the head appears meanwhile, the window of
+    another process's first append, and otherwise raise LedgerFault."""
+    for attempt in range(2):
+        head_exists = _head_path(path).exists()
+        lines, last = _read_head(path)
+        try:
+            ledger = open(path, "rb")
+        except FileNotFoundError:
+            if lines:
+                raise LedgerFault(path, lines, "is missing, but its head records lines") from None
+            if strict and last != GENESIS:
                 raise LedgerFault(
                     path,
-                    max(lines, number),
-                    f"does not match the head ({lines} lines recorded, {number} found, "
-                    "or the last line differs)",
-                )
-        elif prev != last:
-            raise LedgerFault(path, lines, "does not match the head (the last line differs)")
-    return out, size
+                    0,
+                    "does not match the head (0 lines recorded, or the last line differs)",
+                ) from None
+            return [], 0
+        out, prev, size = [], GENESIS, 0
+        with ledger:
+            if not head_exists and ledger.read(1):
+                if attempt == 0 and _head_path(path).exists():
+                    continue
+                raise LedgerFault(path, 1, "has lines but no head")
+            ledger.seek(0)
+            number = 0
+            for number in range(1, lines + 1):
+                line = ledger.readline()
+                if not line.endswith(b"\n"):
+                    raise LedgerFault(path, number, f"is missing; the head records {lines} lines")
+                prev, entry = _checked(path, number, line, prev)
+                out.append((prev, entry))
+                size += len(line)
+            if strict:
+                for number, line in enumerate(ledger, start=lines + 1):
+                    prev, _ = _checked(path, number, line, prev)
+                if number != lines or prev != last:
+                    raise LedgerFault(
+                        path,
+                        max(lines, number),
+                        f"does not match the head ({lines} lines recorded, {number} found, "
+                        "or the last line differs)",
+                    )
+            elif prev != last:
+                raise LedgerFault(path, lines, "does not match the head (the last line differs)")
+        return out, size
+    raise AssertionError("unreachable: the second attempt returns or raises")
 
 
 def committed_entries(path: Path) -> tuple[list[tuple[str, dict]], int]:
@@ -218,6 +218,7 @@ def append(
     batch: Iterable[dict] = (),
     *,
     key=None,
+    same=None,
     prepare=None,
     wait: float | None = None,
     seen: tuple[list[tuple[str, dict]], int] | None = None,
@@ -226,21 +227,28 @@ def append(
     """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy after
     that). With `prepare`, the batch is made under the lock from the committed entries, so what it
     decides from them is still true when it is written. With `key`, an entry whose key is stored
-    with the same entry adds nothing, and one stored with a different entry stops the whole batch.
+    adds nothing when it equals the stored entry or `same(stored, incoming)` holds, and one whose
+    key is stored with a different entry stops the whole batch.
     `seen` is an earlier `committed_entries` read of this ledger (its entries with their line
     hashes, and their length); it is used instead of reading the ledger again when the head still
-    pins it, and cannot be given with `prepare`, whose batch is decided under the lock from the
-    committed entries. Bytes left after the committed lines by an interrupted append are moved to
-    `<ledger>.uncommitted` first. Every line is encoded before anything is written, and written with
-    one call, so a failure writes nothing. Returns (added, already present), and with `with_entries`
-    also every entry the ledger holds after this call, as a tuple."""
+    pins it and the head file is there, and cannot be given with `prepare`, whose batch is decided
+    under the lock from the committed entries. Bytes left after the committed lines by an
+    interrupted append are moved to `<ledger>.uncommitted` first. Every line is encoded before
+    anything is written, and written with one call, so a failure writes nothing. Returns (added,
+    already present), and with `with_entries` also every entry the ledger holds after this call,
+    as a tuple."""
     if seen is not None and prepare is not None:
         raise ValueError("append cannot take seen with prepare")
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
         _lock(descriptor, path, wait)
-        if seen is not None and _pinned(path, seen, os.fstat(descriptor).st_size):
+        size_now = os.fstat(descriptor).st_size
+        if (
+            seen is not None
+            and (size_now == 0 or _head_path(path).exists())
+            and _pinned(path, seen, size_now)
+        ):
             committed, size = seen
         else:
             committed, size = committed_entries(path)
@@ -274,7 +282,9 @@ def append(
                 continue
             identity = key(entry)
             if identity in stored:
-                if stored[identity] != entry:
+                if stored[identity] != entry and (
+                    same is None or not same(stored[identity], entry)
+                ):
                     raise RewrittenWords(
                         f"{path.name}: {identity!r} is stored with a different entry; "
                         "stored entries are never rewritten"
@@ -342,158 +352,6 @@ def word_key(entry: dict) -> tuple:
     )
 
 
-def _redaction() -> dict:
-    return conventions()["redaction"]
-
-
-def _scanner() -> str | None:
-    return shutil.which(_redaction()["scanner"])
-
-
-def redacted_matches(stored: str, raw: str) -> bool:
-    """Whether `raw` is `stored` with each redaction mark standing for any text. The literal
-    pieces between the marks are found in order, so the cost stays linear in the text."""
-    before, found, after = _redaction()["mark"].partition("{rule}")
-    if not found:
-        return stored == raw
-    pieces, end, pos = [], 0, 0
-    while (start := stored.find(before, pos)) >= 0:
-        stop = stored.find(after, start + len(before) + 1)
-        if stop < 0:
-            break  # no later start can find a closing after either
-        pieces.append(stored[end:start])
-        end = pos = stop + len(after)
-    if not pieces:
-        return stored == raw
-    pieces.append(stored[end:])
-    first, last = pieces[0], pieces[-1]
-    if len(raw) < len(first) + len(last):
-        return False
-    if not (raw.startswith(first) and raw.endswith(last)):
-        return False
-    pos, stop = len(first), len(raw) - len(last)
-    for piece in pieces[1:-1]:
-        at = raw.find(piece, pos, stop)
-        if at < 0:
-            return False
-        pos = at + len(piece)
-    return True
-
-
-def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[str, int]]:
-    """Each text with every secret the scanner finds replaced by a mark naming its rule, and the
-    number of places replaced. The texts go to the scanner in batches of the declared size, with
-    the packaged configuration from an empty directory, so neither the working directory nor its
-    environment nor an allow comment in the text decides what is found; a scanner that cannot run
-    raises RedactionUnavailable. Every secret any batch reports is replaced in every text scanned.
-    With a deadline (a `time.monotonic()` value), scanning stops there, at a batch boundary or
-    before another text is replaced, and the texts finished so far are returned, so the result may
-    be shorter than `texts`; a run cut short by the deadline is the deadline reached, while a run
-    that outlasts the scanner's own limit is a scanner that did not finish."""
-    rules, scanner = _redaction(), _scanner()
-    if scanner is None or not os.access(scanner, os.X_OK):
-        raise RedactionUnavailable(f"{rules['scanner']} is not on PATH, so words are not stored")
-
-    def left() -> float:
-        return float("inf") if deadline is None else deadline - time.monotonic()
-
-    def limit() -> tuple[float, bool]:
-        """A run's timeout, and whether it is the deadline rather than the scanner's limit."""
-        remaining = left()
-        return min(rules["deadline_seconds"], remaining), remaining < rules["deadline_seconds"]
-
-    if left() <= 0:
-        return []
-    timeout, by_deadline = limit()
-    try:
-        version = subprocess.run(
-            [scanner, "version"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired as error:
-        if by_deadline:
-            return []
-        raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
-    except OSError as error:
-        raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
-    found = tuple(int(n) for n in re.findall(r"\d+", version.stdout)[:3])
-    if version.returncode != 0 or found < tuple(
-        int(n) for n in rules["minimum_version"].split(".")
-    ):
-        raise RedactionUnavailable(
-            f"{rules['scanner']} {version.stdout.strip()!r} is older than "
-            f"{rules['minimum_version']} or failed"
-        )
-    config = str(resources.files("symphron") / "gitleaks-rules.toml")
-    size, secrets, scanned = int(rules["batch_texts"]), set(), []
-    with tempfile.TemporaryDirectory() as empty:
-        for start in range(0, len(texts), size):
-            if left() <= 0:
-                break
-            batch = texts[start : start + size]
-            timeout, by_deadline = limit()
-            try:
-                run = subprocess.run(
-                    [
-                        scanner,
-                        "stdin",
-                        "--no-banner",
-                        "--no-color",
-                        "--log-level",
-                        "error",
-                        "--redact=0",
-                        "--report-format",
-                        "json",
-                        "--report-path",
-                        "-",
-                        "--exit-code",
-                        "0",
-                        "--config",
-                        config,
-                        "--ignore-gitleaks-allow",
-                    ],
-                    input="\n".join(batch),
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout,
-                    cwd=empty,
-                )
-            except subprocess.TimeoutExpired as error:
-                if by_deadline:
-                    break
-                raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
-            except OSError as error:
-                raise RedactionUnavailable(f"{rules['scanner']} did not finish: {error}") from None
-            if run.returncode != 0:
-                raise RedactionUnavailable(
-                    f"{rules['scanner']} exited {run.returncode}: {run.stderr.strip()[:200]}"
-                )
-            try:
-                findings = reading.loads(run.stdout or "[]")
-            except ValueError:
-                raise RedactionUnavailable(
-                    f"{rules['scanner']} wrote a report that is not JSON"
-                ) from None
-            secrets.update((f["Secret"], f["RuleID"]) for f in findings if f.get("Secret"))
-            scanned.extend(batch)
-    secrets = sorted(secrets, key=lambda pair: -len(pair[0]))
-    out = []
-    for text in scanned:
-        if out and left() <= 0:
-            break
-        redacted, places = text, 0
-        for secret, rule in secrets:
-            count = redacted.count(secret)
-            if count:
-                redacted = redacted.replace(secret, rules["mark"].format(rule=rule))
-                places += count
-        out.append((redacted, places))
-    return out
-
-
 def word_matches(entry: dict, fields: dict) -> bool:
     """Whether a stored words entry is the incoming message: identical when it was stored without
     a redaction, or the same when each redaction mark of the stored entry stands for any text."""
@@ -512,6 +370,17 @@ def word_matches(entry: dict, fields: dict) -> bool:
     if "question" in entry and not redacted_matches(entry["question"], fields["question"]):
         return False
     return redacted_matches(entry["text"], fields["text"])
+
+
+def _same_words(stored: dict, incoming: dict) -> bool:
+    """Whether a stored words entry and an incoming one are the same message, comparing through
+    the redaction marks of each side, so two stores of one message that redacted it differently
+    count the second as present."""
+    for first, second in ((stored, incoming), (incoming, stored)):
+        fields = {k: v for k, v in second.items() if k not in ("kind", "redacted")}
+        if word_matches(first, fields):
+            return True
+    return False
 
 
 def store_words(
@@ -590,7 +459,12 @@ def store_words(
         batch.append({"kind": "words"} | fields)
     if batch:
         added, already, *held = append(
-            path, batch, key=word_key, seen=(committed, size), with_entries=with_entries
+            path,
+            batch,
+            key=word_key,
+            same=_same_words,
+            seen=(committed, size),
+            with_entries=with_entries,
         )
     else:
         added, already, held = 0, 0, [tuple(entry for _, entry in committed)]

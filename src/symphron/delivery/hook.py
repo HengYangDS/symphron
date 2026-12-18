@@ -73,10 +73,14 @@ def _hermes_work(record: dict, session: str, store: Path):
         found = read_hermes(
             store, session, session_state.place(where), deadline=_read_deadline(deadline)
         )
+        if found.unreadable_lines:
+            raise UnknownFormat(
+                f"{found.unreadable_lines} rows of the Hermes store are not readable"
+            )
         if found.messages:
             store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
         session_state.write_json(where, {"path": str(store)} | found.place)
-        return {}
+        return {"behind_rows": found.remaining}
 
     return work
 
@@ -366,7 +370,7 @@ def handle(
                     "No record is projected until it is fixed."
                 )
             }
-            if projects
+            if projects or event == "SessionStart"
             else None
         )
     if record is None:
@@ -489,7 +493,7 @@ def handle_codex(
                     "No record is projected until it is fixed."
                 )
             }
-            if projects
+            if projects or event == CODEX_START
             else None
         )
     if record is None:

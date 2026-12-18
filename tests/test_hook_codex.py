@@ -114,6 +114,13 @@ class CodexHook(unittest.TestCase):
     def test_another_session_start_source_receives_nothing(self):
         self.assertIsNone(handle_codex(self.payload("SessionStart", source="startup"), self.home))
 
+    def test_a_startup_session_start_also_reports_a_configuration_fault(self):
+        (self.home / "config.toml").write_text("[[record]\nname = ", encoding="utf-8")
+        output = handle_codex(self.payload("SessionStart", source="startup"), self.home)
+        self.assertNotIn("hookSpecificOutput", output)
+        self.assertIn("config.toml", output["systemMessage"])
+        self.assertIn("cannot be used", output["systemMessage"])
+
     def test_the_output_is_one_hook_event_object(self):
         output = handle_codex(self.payload(), self.home)
         self.assertEqual(set(output), {"hookSpecificOutput"})

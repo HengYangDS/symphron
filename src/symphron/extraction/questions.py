@@ -59,10 +59,19 @@ class QuestionLog:
 @functools.cache
 def conventions() -> dict:
     """The packaged conventions, read once per process: they change only with an install, which
-    starts new processes. Every module of the package reads them here."""
-    return tomllib.loads(
+    starts new processes. Every module of the package reads them here. The identifier form is
+    kept once in `body.item_id`; `marker`, `approval_marker`, `body.heading`, `body.serves` and
+    `body.limited_by` are templates whose `{id}` and `{prefix}` placeholders are filled here."""
+    rules = tomllib.loads(
         (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
     )
+    body = rules["body"]
+    fill = {"id": body["item_id"], "prefix": re.escape(body["item_prefix"])}
+    rules["marker"] = rules["marker"].format(**fill)
+    rules["approval_marker"] = rules["approval_marker"].format(**fill)
+    for name in ("heading", "serves", "limited_by"):
+        body[name] = body[name].format(**fill)
+    return rules
 
 
 def question_key(entry: dict) -> tuple:

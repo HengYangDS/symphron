@@ -4,19 +4,17 @@ from .config import ConfigFault, JudgeFault, records
 from .record import (
     LedgerBusy,
     LedgerFault,
-    RedactionUnavailable,
     RewrittenWords,
     Unfinished,
     append,
     committed_entries,
     entries,
-    redact_texts,
-    redacted_matches,
     store_words,
     verify,
     word_key,
     word_matches,
 )
+from .redact import RedactionUnavailable, redact_texts, redacted_matches
 from .registry import RecordFault, declare, extend, states
 from .state import (
     Reading,

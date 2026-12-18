@@ -68,12 +68,25 @@ def place(path: Path) -> dict | None:
 
 
 def reach(status: dict) -> str:
-    """What an update left: bytes still to read, and named sessions whose record is not there."""
+    """What an update left: bytes or rows still to read, control questions waiting for their call
+    result, and named sessions whose record is not there."""
     said = ""
     if isinstance(status.get("behind"), int) and status["behind"] > 0:
         said += (
             f" {status['behind']} bytes of the session records this record reads are still to be "
             "read, so a quote not yet verified may be among them; the next turns' ends continue."
+        )
+    if isinstance(status.get("behind_rows"), int) and status["behind_rows"] > 0:
+        said += (
+            f" {status['behind_rows']} rows of the store this record reads are still to be read; "
+            "the next turns' ends continue."
+        )
+    if isinstance(status.get("waiting"), int) and status["waiting"] > 0:
+        noun = "question" if status["waiting"] == 1 else "questions"
+        verb = "waits" if status["waiting"] == 1 else "wait"
+        said += (
+            f" {status['waiting']} control {noun} {verb} for the result of their call, so the "
+            "questions of that reply are not stored yet."
         )
     if isinstance(status.get("missing"), list) and status["missing"]:
         said += (

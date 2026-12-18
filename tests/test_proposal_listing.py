@@ -1,6 +1,7 @@
 """`symphron proposals` lists the judge's cards, its abstentions and the unrelated count, on
 invented records only."""
 
+import hashlib
 import io
 import os
 import sys
@@ -8,9 +9,10 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from judge_case import JudgeCase
+from judge_case import SESSION, JudgeCase
 
 from symphron.cli import main
+from symphron.record import append
 
 
 class ProposalListing(JudgeCase):
@@ -66,6 +68,77 @@ class ProposalListing(JudgeCase):
         code, out, _ = self.listing()
         self.assertEqual(code, 0)
         self.assertIn("no proposal", out.lower())
+
+    def test_a_damaged_proposals_ledger_is_reported_without_a_traceback(self):
+        self.run_hook("Stop")
+        path = self.ledgers / "proposals.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines[0] = '{"kind": "proposal"}\n'
+        path.write_text("".join(lines), encoding="utf-8")
+        code, out, err = self.listing()
+        self.assertEqual(code, 1)
+        self.assertIn("proposals.jsonl", err)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_a_limit_applies_to_each_record(self):
+        second = self.home / "records" / "second"
+        (self.home / "config.toml").write_text(
+            (self.home / "config.toml").read_text(encoding="utf-8")
+            + f'\n[[record]]\nname = "second"\nbody = "{self.body}"\n'
+            'sessions = ["another-session"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        for name, session, ledgers in (
+            ("invented", SESSION, self.ledgers),
+            ("second", "another-session", second),
+        ):
+            words, proposals = [], []
+            for number in (1, 2):
+                text = f"{name} message {number}"
+                digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                at = f"2031-01-02T03:04:0{number}.000Z"
+                words.append(
+                    {
+                        "kind": "words",
+                        "agent": "claude-code",
+                        "session": session,
+                        "message_id": f"m-{number}",
+                        "timestamp": at,
+                        "source": "own",
+                        "text": text,
+                        "sha256": digest,
+                        "redacted": 0,
+                    }
+                )
+                proposals.append(
+                    {
+                        "kind": "proposal",
+                        "record": name,
+                        "agent": "claude-code",
+                        "session": session,
+                        "message_id": f"m-{number}",
+                        "time": at,
+                        "sha256": digest,
+                        "at": at,
+                        "answer": {
+                            "kind": "constraint",
+                            "target": None,
+                            "reading": f"reading {name} {number}",
+                            "language": "en",
+                            "confidence": 0.8,
+                            "evidence_span": "",
+                            "abstain_reason": None,
+                        },
+                    }
+                )
+            append(ledgers / "words.jsonl", words)
+            append(ledgers / "proposals.jsonl", proposals)
+        code, out, err = self.listing("--limit", "1")
+        self.assertEqual(code, 0, err)
+        for name in ("invented", "second"):
+            with self.subTest(record=name):
+                self.assertIn(f"{name} message 1", out)
+                self.assertNotIn(f"{name} message 2", out)
 
 
 if __name__ == "__main__":

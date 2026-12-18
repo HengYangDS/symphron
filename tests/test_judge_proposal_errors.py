@@ -15,7 +15,7 @@ from symphron.delivery import hook as hook_module
 from symphron.delivery import judge as judge_module
 from symphron.delivery import session_state
 from symphron.extraction import Message
-from symphron.record import entries, store_words
+from symphron.record import append, entries, store_words, word_key
 from symphron.record import record as record_module
 
 SESSION = judge_tests.SESSION
@@ -125,6 +125,33 @@ class ProposalErrors(judge_tests.JudgeCase):
         self.assertIn("Ledger update failed", line)
         self.assertIn("The judge's proposal for the last message was not stored", line)
         self.assertIn("LedgerBusy", line)
+
+    def test_a_stored_word_that_lacks_a_judge_field_is_a_failure_not_a_crash(self):
+        text = "Keep the public API unchanged."
+        word = {
+            "kind": "words",
+            "agent": "claude-code",
+            "session": SESSION,
+            "message_id": "u-1",
+            "timestamp": "2031-01-02T03:04:05.000Z",
+            "source": "own",
+            "text": text,
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "redacted": 0,
+        }
+        append(self.ledgers / "words.jsonl", [word], key=word_key)
+        record = {"name": "invented", "ledgers": self.ledgers}
+        failure = judge_module.propose(
+            self.home,
+            record,
+            SESSION,
+            self.transcript,
+            time.monotonic() + 10,
+            "2031-01-02T00:00:00Z",
+        )
+        self.assertIsInstance(failure, str)
+        self.assertIn("lacks evidence", failure)
+        self.assertFalse((self.ledgers / "proposals.jsonl").exists())
 
     def test_a_turn_end_whose_status_cannot_be_written_does_not_fail(self):
         self.ledgers.mkdir(parents=True, exist_ok=True)

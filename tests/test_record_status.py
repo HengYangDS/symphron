@@ -7,6 +7,12 @@ from test_record_in_force import BODY, Case
 
 
 class ReportingTheRecord(Case):
+    def test_the_hint_for_no_declared_record_names_the_end_date_flag(self):
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("no record is declared", out)
+        self.assertIn("--until YYYY-MM-DD", out)
+
     def test_status_names_the_record_and_counts_its_items(self):
         self.write_config(scope=[self.inside])
         code, out = self.run_cli("record", "status")

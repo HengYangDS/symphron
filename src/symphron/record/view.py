@@ -95,18 +95,18 @@ def parse_body(text: str) -> list[Item]:
             ids.add(found["id"])
             current = Item(found["id"], found["level"], found["state"], number)
             items.append(current)
-        elif indent < 4 and line.startswith(rules["section_prefix"]):
+        elif indent < 4 and stripped.startswith(rules["section_prefix"]):
             current, opened = None, None
-        elif current is not None and indent < 4 and line.startswith("- "):
-            found = labelled.match(line)
+        elif current is not None and indent < 4 and stripped.startswith("- "):
+            found = labelled.match(stripped)
             if found:
                 label, value = found.group(1) or found.group(2), found.group(3)
-            elif bold_grammar.match(line):
+            elif bold_grammar.match(stripped):
                 raise BodyFault(
                     f"line {number} writes a field the body grammar does not know: {line!r}"
                 )
-            elif ": " in line:
-                label, value = line[2:].split(": ", 1)
+            elif ": " in stripped:
+                label, value = stripped[2:].split(": ", 1)
                 label = label.split(" (")[0].split(" of ")[0]
             else:
                 opened = None
@@ -115,12 +115,12 @@ def parse_body(text: str) -> list[Item]:
                 raise BodyFault(f"line {number} gives {label} a second time for {current.id}")
             if label == rules["reading_label"] and not value.strip():
                 raise BodyFault(f"line {number} gives {current.id} an empty reading")
-            current.fields.setdefault(label, value)
+            current.fields.setdefault(label, value.rstrip())
             opened = label if label in grammar else None
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
             # (kept as written, so a stored reading keeps its hash; comparisons collapse both sides)
-            current.fields[opened] = f"{current.fields[opened]} {stripped}".strip()
+            current.fields[opened] = f"{current.fields[opened].rstrip()} {stripped.strip()}"
         else:
             opened = None
     for item in items:
@@ -171,7 +171,7 @@ def body_defects(items: list[Item], body: Path) -> list[str]:
             elif label != plan or value.strip().lower().startswith("none"):
                 continue
             else:
-                first = value.split()[0] if value.split() else value[:30]
+                first = value.split()[0]
                 if not first.endswith(".md"):
                     found.append(f"{item.id} ({item.level}) Plan {value[:30]} names no .md file")
                     continue

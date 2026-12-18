@@ -103,6 +103,15 @@ class LocalTime(HookCase):
             self.context("UserPromptSubmit", "2031-01-01T18:15:00Z"),
         )
 
+    def test_waiting_control_questions_are_counted_in_the_projection(self):
+        (self.ledgers / "status").mkdir(parents=True)
+        (self.ledgers / "status" / f"{SESSION}.json").write_text(
+            json.dumps({"state": "done", "updated_at": "2031-01-01T18:00:00Z", "waiting": 2}),
+            encoding="utf-8",
+        )
+        context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z")
+        self.assertIn("2 control questions wait", context)
+
 
 if __name__ == "__main__":
     unittest.main()

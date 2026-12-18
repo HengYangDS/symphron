@@ -140,9 +140,16 @@ def rejudge(record: dict, home: Path, now: str) -> int:
             print("  skipped: the stored words cannot name the message")
             continue
         transcript = transcripts.get(entry.get("session"))
-        answer = judge_message(home, record, entry.get("session"), message, transcript, limit=limit)
+        try:
+            answer = judge_message(
+                home, record, entry.get("session"), message, transcript, limit=limit
+            )
+        except KeyboardInterrupt:
+            print("  interrupted; the remaining messages stay for the next review")
+            break
         if answer is None:
-            continue
+            print("  no judge is configured; the remaining messages stay for the next review")
+            break
         fresh = answer_entry("rejudge", record, message, now, answer)
         append(proposals, [fresh], key=rejudge_key)
         judged += 1
@@ -360,16 +367,19 @@ def body_quotes(record: dict) -> list[str]:
 
 def accepted_waiting(record: dict, *, words: Iterable[dict] | None = None) -> list[dict]:
     """The accepted cards whose message no item of the body quotes, with the level and reading to
-    write. A quote counts for a card only when that card's message is the one accepted message
-    the quote occurs in, since a quote two accepted messages share names neither."""
+    write. A quote counts for a card when it occurs in that card's message and in no other accepted
+    message; when that message is part of another accepted message or repeated, no quote can be
+    unique to it, so any quote in it counts. A card whose message is not stored stays waiting."""
     quotes = body_quotes(record)
     cards = accepted_cards(record, words=words)
     said = [collapse(card["text"]) for card in cards]
     waiting = []
     for index, card in enumerate(cards):
-        written = any(
-            quote in said[index]
-            and all(quote not in text for rank, text in enumerate(said) if rank != index)
+        text = said[index]
+        others = [other for rank, other in enumerate(said) if rank != index]
+        shared = any(text in other for other in others)
+        written = bool(text) and any(
+            quote in text and (shared or all(quote not in other for other in others))
             for quote in quotes
         )
         if not written:
