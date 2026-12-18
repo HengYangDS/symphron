@@ -108,6 +108,7 @@ Paging needs a total count. The response already has `total`, and the agent woul
 Ning opens Codex to review the change, takes the new session's id from its transcript's file name (the id at the end of `rollout-<time>-<id>.jsonl`), and adds it to the record:
 
 ```toml
+[[record]]
 sessions = ["<Claude Code session id>", "<Codex session id>"]
 ```
 

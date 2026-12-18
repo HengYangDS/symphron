@@ -84,7 +84,7 @@ Session ids narrow a record rather than scope it. `record status` and `install -
 
 Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
 
-The ledgers (your stored words, the questions Claude Code agents showed you, the versions of each reading and a log of deliveries) are kept under `records/<name>/` in the folder that holds the configuration.
+The ledgers (your stored words, the questions Claude Code agents showed you, the versions of each reading and a log of deliveries) are kept under `records/<name>/` in the folder that holds the configuration: `~/.config/symphron/` unless `SYMPHRON_HOME` names another folder.
 
 ## Daily use
 

@@ -27,4 +27,6 @@ run = "uv lock --check && PYTHONPATH=src python3.14 -m unittest discover -s test
 
 [tasks.fix]
 description = "Regenerate the lockfiles from their manifests"
+# `locked = true` binds `mise install` to the tracked lock; this task is the verb that
+# regenerates that lock, so the pairing is intended.
 run = "uv lock && mise lock"

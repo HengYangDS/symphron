@@ -15,7 +15,7 @@ A small library and command that keeps a person's own words, an agent's marked r
 - A record whose origin cannot be shown is never recorded as the person's own words. Unknown structure stops the run with an error; it is never guessed or skipped silently.
 - Standard library only until a change states why a dependency is needed. Python 3.14 is the floor, and 3.15 is not supported.
 - Write the failing test first. Tests use `unittest` and invented fixtures.
-- Code, comments, command output and documents are in English.
+- Code, comments, command output and documents are in English; the guides and case under `docs/zh/` are the standing Chinese exception.
 
 ## Commands
 
