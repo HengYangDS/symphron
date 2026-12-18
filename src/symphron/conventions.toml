@@ -71,8 +71,8 @@ relations_label = "Relations"
 quote = '「([^」]*)」'
 gloss = '」 \(([^)]*)\)'
 item_id = '[A-Z]+-\d+'
-serves = '\b[Ss]erves ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
-limited_by = '\b(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
+serves = '(?<![A-Za-z])[Ss]erves ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
+limited_by = '(?<![A-Za-z])(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
 # The one required field whose value names a file the item must appear in.
 plan_label = "Plan"
 

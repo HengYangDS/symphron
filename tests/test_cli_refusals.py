@@ -87,6 +87,15 @@ class RefusedFlags(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, out)
 
+    def test_top_level_usage_names_the_flags_install_takes(self):
+        (self.home / "config.toml").unlink()
+        code, out = self.run_cli()
+        self.assertEqual(code, 2)
+        self.assertNotIn("--plan", out)
+        for phrase in ("[--apply|--uninstall|--check]", "--reply-form PATH", "--output-style PATH"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, out)
+
     def test_install_refuses_flags_its_operation_does_not_take(self):
         for arguments in (
             ("install", "--output-style", "style.md"),

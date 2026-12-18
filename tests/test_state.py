@@ -377,6 +377,20 @@ class AgreementState(unittest.TestCase):
         )
         self.assertEqual(self.state().state, "awaiting answer")
 
+    def test_a_typed_rejection_before_a_later_restatement_does_not_block_promotion(self):
+        restated = "我这样理解：Keep the old name. [D-1 v1]"
+        self.ledgers.add(
+            questions=[
+                shown(restated, 2, "rec-r1", kind="restatement", entry="D-1", version=1),
+                shown(restated, 4, "rec-r2", kind="restatement", entry="D-1", version=1),
+            ],
+            words=[
+                said("不认可", 3, "rec-t1"),
+                *[said(f"another thing {n}", 5 + n, f"rec-x{n}") for n in range(5)],
+            ],
+        )
+        self.assertEqual(self.state().state, "not contradicted")
+
     def test_a_question_log_row_of_an_unknown_kind_stops_the_computation(self):
         append(self.ledgers.questions, [shown("Anything?", 2, "rec-x", kind="note")])
         with self.assertRaises(StateFault):

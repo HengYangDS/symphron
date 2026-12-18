@@ -46,11 +46,11 @@ class Unfinished(Exception):
     """Storing stopped at its deadline; what was scanned is stored, the rest waits for the next
     store."""
 
-    def __init__(self, stored: int, left: int):
+    def __init__(self, stored: int, left: int, rows: int | None = None):
         super().__init__(
             f"stopped at the deadline with {left} messages not yet stored ({stored} stored)"
         )
-        self.stored, self.left = stored, left
+        self.stored, self.left, self.behind_rows = stored, left, rows
 
 
 def _line(prev: str, entry: dict) -> bytes:

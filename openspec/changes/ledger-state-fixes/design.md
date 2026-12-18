@@ -119,3 +119,32 @@ accept `, `, `,`, ` and `, `, and `, `、`, ` 和 ` and ` & ` between identifier
   OpenSpec validation and the format checks run after implementation.
 - An independent review of the whole change runs before archive; its findings are answered in
   code or in this design.
+
+## Independent review findings and answers
+
+The review of `b233c23` raised seven findings; all are answered:
+
+1. **Indented list under a body field drops the items** (`view.py`). Fixed: an indented `- `
+   line when a grammar field is open continues that field rather than starting a new field parse.
+   Test: `test_an_indented_list_under_a_field_continues_the_field`.
+2. **Typed rejection blocks promotion permanently, even after a later restatement** (`state.py`).
+   Fixed: a rejection is recorded only when the rejected restatement is `latest[key]`; a later
+   restatement resets the window.
+   Test: `test_a_typed_rejection_before_a_later_restatement_does_not_block_promotion`.
+3. **Hermes `Unfinished` during storing does not carry remaining rows** (`hook.py`). Fixed:
+   `_hermes_work` catches `Unfinished` from `store_words` and re-raises it with
+   `behind_rows = found.remaining + stop.left`; `_update` writes that field into the status.
+   Test: `test_a_turn_end_stopped_while_storing_counts_the_rows_to_read_again`.
+4. **Top-level usage advertises `--plan`, which the parser refuses** (`cli.py`). Fixed: usage
+   now matches `_install`'s own usage string.
+   Test: `test_top_level_usage_names_the_flags_install_takes`.
+5. **`\b` before relation verbs does not fire after a Chinese character** (`conventions.toml`).
+   Fixed: `\b` replaced by `(?<![A-Za-z])` in `serves` and `limited_by`.
+   Tests: `test_a_relation_verb_after_a_chinese_character_is_read`.
+6. **A reported secret that is a substring of another reported secret is never counted as used**
+   (`redact.py`). Fixed: when a span is replaced, every reported secret found within that span is
+   also marked used.
+   Test: `test_a_reported_secret_inside_another_one_is_redacted_with_it`.
+7. **A field continued from an empty label line acquires a leading space** (`view.py`). Fixed by
+   the same change as finding 1: the joined value is stripped.
+   Test: `test_a_field_continued_from_an_empty_value_starts_with_its_text`.

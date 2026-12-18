@@ -51,5 +51,5 @@
 
 - [x] 5.1 Run the full suite, ruff check and format, strict OpenSpec validation and the format
       check; done when all pass.
-- [ ] 5.2 Obtain the independent review of the change and answer every finding in code or in the
+- [x] 5.2 Obtain the independent review of the change and answer every finding in code or in the
       design; done when each finding is closed and the suite passes again.

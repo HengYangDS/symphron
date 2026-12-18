@@ -36,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
-            "input)\n       symphron install [--plan] [--apply] [--check] [--uninstall]\n"
+            "input)\n       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
+            "[--output-style PATH] [--json]\n"
             "       symphron record init --body PATH (--scope DIR | --session ID | "
             "--conversation ID)... --until YYYY-MM-DD\n"
             "       symphron record extend --name NAME --until YYYY-MM-DD\n"
