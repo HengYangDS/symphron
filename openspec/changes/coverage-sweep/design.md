@@ -29,6 +29,18 @@ the declared fault message, not from whatever the code happens to print. A test 
 fails against the current code is a defect finding: stop, record it, and decide its fix
 before continuing.
 
+### Answers to the independent review
+
+- The command tests that a refusal guards run against the invented home and records
+  folder, and assert that no file and no install run changed, so a broken refusal fails
+  the test without touching the real home.
+- The lint named in task 2.1 is the proof's own: the `static` gate runs the Ruff that
+  ETHOS ships with its rules `E,F,B,I,UP` at line length 100, and the `source-format`
+  gate runs its formatter. Another Ruff with other rules is not this repository's check.
+- `_with_block`, `_without_block` and `_answer_from` are tested directly: reversed
+  markers and a JSON value that is not an object reach them only through a new stub mode
+  or a crafted file, and the module-handle imports pass the package shape test.
+
 ## Risks / Trade-offs
 
 - A test that mirrors a bug would freeze it; this is why each assertion is taken from the

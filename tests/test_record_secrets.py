@@ -235,6 +235,7 @@ class Secrets(unittest.TestCase):
         self.assertTrue(redacted_matches("[已遮:github-pat]", ""))
         self.assertTrue(redacted_matches("a [已遮:a] x [已遮:b] b", "a 1 x 22 b"))
         self.assertFalse(redacted_matches("a [已遮:a] x [已遮:b] b", "a 1 b x 22"))
+        self.assertFalse(redacted_matches("a [已遮:a] x [已遮:b] b", "a 1 y 22 b"))
 
     def test_a_store_cut_at_its_deadline_stores_the_rest_on_a_reread(self):
 
