@@ -4,6 +4,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-18
+
+### Fixed
+
+- Records: a record table followed by any other table is no longer lost when `record extend`
+  writes; expired records no longer reserve their ids while `record init` still refuses ids a
+  record in force lists; `record extend` accepts today; a `~user` path in the configuration, a
+  body, a scope or a judge command faults with a clear message; `record init` reports an
+  unreadable body before creating ledgers; a Plan id matches only as a whole token; `record
+  status` reads the delivery log once.
+- Install: Hermes hook items are edited whole, keeping their comments, quoted event keys and
+  reordered `command:` lines, and removal drops the trailing comments an item owns; uninstall
+  drops a hook group that held only Symphron's entry; a rollback keeps the run directory and its
+  backups until the restore succeeds; a created-and-gone file reports `restored` and releases its
+  run; the check tells missing, unreadable and broken carriers apart and reports unreleased runs
+  by name; unread trust results no longer trigger waiting-fix hints.
+- Extraction: a Codex reading place pairs completed items with their messages by text
+  fingerprint across reads, so a copied or stale record no longer blocks or loses a message;
+  Hermes reads stream under their deadline, chunk long session chains within the bind-variable
+  limit and share one database snapshot; a form call keeps its question when its answer arrives;
+  a run of question marks is one sentence piece; the record view keeps closing punctuation with
+  its sentence and does not trim a reading's hash on trailing whitespace.
+- Ledger state: a secret whose match crosses the join of two batched texts is redacted in both,
+  and a scan report that is malformed or places no secret stops the store; a ledger append trusts
+  its earlier committed read only while the head file pins it; the latest answer to an approval
+  question decides, a refusal shows approval not granted, and a void or corrected version is not
+  promoted to not contradicted while answers wait or a typed rejection follows its restatement;
+  English answers match case-insensitively; indented section headings and fields are read from
+  the body; a shared body quote still counts for the contained accepted message; Ctrl-C during
+  re-judging ends it without a traceback; the top-level usage names the forms the parser takes;
+  the Hermes update reports how many rows it left unread.
+
+### Changed
+
+- The guides state where the configuration lives (`~/.config/symphron/`, or the folder
+  `SYMPHRON_HOME` names), the worked case's snippet shows its `[[record]]` table, the Chinese
+  stats sentence counts its groups truthfully, and the repository's language rule names the
+  Chinese guides as its standing exception.
+
 ## [0.6.0] - 2026-12-17
 
 ### Fixed
