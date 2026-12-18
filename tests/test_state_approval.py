@@ -310,7 +310,7 @@ class SecondReview(unittest.TestCase):
             ],
             words=[said("No", 3, "rec-t0"), said("Yes", 3, "rec-t1")],
         )
-        self.assertNotEqual(self.ledgers.state()[("D-1", 1)].state, "confirmed")
+        self.assertEqual(self.ledgers.state()[("D-1", 1)].state, "awaiting answer")
 
     def test_times_with_and_without_a_zone(self):
         entry = said("Yes", 3, "rec-t1") | {"timestamp": "2031-01-02T03:03:00"}

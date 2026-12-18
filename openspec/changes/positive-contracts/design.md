@@ -39,3 +39,25 @@ result is an absence, already asserted exactly).
 
 - An exact expected text breaks on any wording change → that is the intent: the wording is
   the contract a person reads, and a change to it is a deliberate edit of the test.
+
+## Kept absences
+
+Each absence left under `tests/` is the specified result, with the positive result asserted
+beside it:
+
+- **Secret boundary.** `test_record_secrets` and `test_judge_redaction` check that a raw
+  secret reaches no byte the product writes or sends, in any field. An absence over the whole
+  carrier is the boundary itself, since a secret may appear in any field; the exact redacted
+  text is asserted next to it.
+- **Projection placement.** `test_view`, `test_view_carry`, `test_guide` and
+  `test_state_answers` check which column or section an item belongs to. The specification
+  places an item in one place, so its absence from the other is half of that contract; its
+  presence where it belongs is asserted exactly.
+- **Review and listing selection.** `test_review`, `test_review_measures`,
+  `test_proposal_listing`, `test_ledger_sessions` and `test_every_record_is_accounted_for`
+  check that a reviewed message is not shown again, that a limit applies, and that another
+  record's words or a hidden message are not taken. The messages that must appear are
+  asserted beside each.
+- **Cleanup and packaging properties.** `test_client_process` checks that the started process
+  has ended, and `test_packaging` checks that no data file matches an ignore pattern, a
+  property over every file in the package.

@@ -209,7 +209,20 @@ class Trust(unittest.TestCase):
         report = check(self.home, self.state, codex=self.codex(hooks=self.symphron_hooks()))
         codex = self.agent(report, "codex")
         self.assertEqual(set(codex["trust"].values()), {"trusted"})
-        self.assertNotIn("trust_fix", codex)
+        self.assertEqual(
+            set(codex),
+            {
+                "block_file",
+                "entries",
+                "name",
+                "other_entries",
+                "output_style",
+                "present",
+                "reply_form",
+                "reply_form_check",
+                "trust",
+            },
+        )
 
     def test_an_entry_codex_does_not_list_or_lists_disabled(self):
         hooks = [
@@ -286,7 +299,20 @@ class Trust(unittest.TestCase):
             codex=self.codex(hooks=self.symphron_hooks(stop="x/modified/y")),
         )
         codex = self.agent(report, "codex")
-        self.assertNotIn("trust_fix", codex)
+        self.assertEqual(
+            set(codex),
+            {
+                "block_file",
+                "entries",
+                "name",
+                "other_entries",
+                "output_style",
+                "present",
+                "reply_form",
+                "reply_form_check",
+                "trust",
+            },
+        )
 
     def test_a_waiting_entry_beside_an_unread_one_still_names_the_fix(self):
         hooks = [
@@ -348,7 +374,19 @@ class Trust(unittest.TestCase):
     def test_codex_is_not_started_without_symphrons_entries(self):
         self.write(".codex/hooks.json", json.dumps({"hooks": {}}))
         report = check(self.home, self.state, codex=self.codex(hooks=[]))
-        self.assertNotIn("trust", self.agent(report, "codex"))
+        self.assertEqual(
+            set(self.agent(report, "codex")),
+            {
+                "block_file",
+                "entries",
+                "name",
+                "other_entries",
+                "output_style",
+                "present",
+                "reply_form",
+                "reply_form_check",
+            },
+        )
         self.assertIsNone(seen_by_fake(self.bin))
 
     # Hermes.
@@ -458,7 +496,20 @@ class Trust(unittest.TestCase):
         self.write(".hermes/config.yaml", "\ufeffhooks_auto_accept: true\n" + self.config)
         hermes = self.agent(check(self.home, self.state), "hermes")
         self.assertEqual(set(hermes["entries"].values()), {"unreadable"})
-        self.assertNotIn("trust", hermes)
+        self.assertEqual(
+            set(hermes),
+            {
+                "block_file",
+                "entries",
+                "hook_host",
+                "name",
+                "other_entries",
+                "output_style",
+                "present",
+                "reply_form",
+                "reply_form_check",
+            },
+        )
 
     def test_auto_accept_holds_even_when_the_allowlist_cannot_be_read(self):
         self.write(ALLOWLIST, b"{")
@@ -489,7 +540,10 @@ class Trust(unittest.TestCase):
     def test_the_json_output_carries_the_trust_states(self):
         report = json.loads(self.run_check("--json"))
         self.assertEqual(self.agent(report, "codex")["trust"]["UserPromptSubmit"], "modified")
-        self.assertNotIn("trust", self.agent(report, "claude-code"))
+        self.assertEqual(
+            set(self.agent(report, "claude-code")),
+            {"entries", "name", "present", "reply_form", "reply_form_check"},
+        )
 
 
 if __name__ == "__main__":

@@ -25,9 +25,10 @@ class RedactedJudge(judge_tests.JudgeCase):
         self.run_hook("Stop")
         sent = self.last_input()
         stored = next(iter(entries(self.ledgers / "words.jsonl")))
-        self.assertNotIn(TOKEN, stored["text"])
+        self.assertEqual(stored["text"], "use this token: [已遮:github-pat] for the run")
         self.assertEqual(sent["message"]["text"], stored["text"])
         self.assertEqual(sent["message"]["text_sha256"], stored["sha256"])
+        # boundary: the raw secret reaches no byte the product writes or sends, in any field
         self.assertNotIn(TOKEN, json.dumps(sent, ensure_ascii=False))
         proposal = self.proposals()[0]
         self.assertEqual(proposal["sha256"], stored["sha256"])
@@ -43,9 +44,7 @@ class RedactedJudge(judge_tests.JudgeCase):
         )
         self.run_hook("Stop")
         previous = self.last_input()["context"]["previous_agent_message"]
-        self.assertNotIn(TOKEN, previous)
-        self.assertIn("github-pat", previous)
-        self.assertTrue(previous.startswith("I will use "))
+        self.assertEqual(previous, "I will use [已遮:github-pat] now.")
 
     def test_a_control_reply_question_holding_a_secret_is_judged_redacted(self):
         ask = f"Publish the draft with {TOKEN}?"
@@ -75,6 +74,7 @@ class RedactedJudge(judge_tests.JudgeCase):
         )
         self.run_hook("Stop")
         sent = self.last_input()
+        # boundary: the raw secret reaches no byte the product writes or sends, in any field
         self.assertNotIn(TOKEN, json.dumps(sent, ensure_ascii=False))
         question = sent["message"]["question"]
         self.assertIn("github-pat", question)
@@ -142,6 +142,7 @@ class RedactedJudge(judge_tests.JudgeCase):
                 )
             )
         self.assertEqual([entry["index"] for entry in self.proposals()], [0, 1])
+        # boundary: the raw secret reaches no byte the product writes or sends, in any field
         raw = (self.ledgers / "proposals.jsonl").read_text(encoding="utf-8")
         self.assertNotIn(TOKEN, raw)
         self.assertNotIn(other, raw)
@@ -171,7 +172,7 @@ class RedactedJudge(judge_tests.JudgeCase):
             self.transcript,
             deadline=time.monotonic() - 1,
         )
-        self.assertNotIn("previous_agent_message", payload["context"])
+        self.assertEqual(payload["context"], {})
 
 
 if __name__ == "__main__":

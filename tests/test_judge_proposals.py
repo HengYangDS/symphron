@@ -88,8 +88,7 @@ class Proposes(JudgeCase):
         self.assertEqual(sent["message"]["message_id"], "u-1")
         self.assertEqual(sent["message"]["time"], "2031-01-02T03:04:05.000Z")
         self.assertEqual(len(sent["context"]["previous_agent_message"]), 4000)
-        self.assertEqual(sent["record"]["items"], [])
-        self.assertNotIn("last_restated", sent["record"])
+        self.assertEqual(sent["record"], {"items": []})
         self.assertEqual(sent["conventions"]["reading_limit"], 110)
         self.assertIn("(?P<entry>", sent["conventions"]["marker"])
         self.assertIn("同意", sent["conventions"]["agreement"]["confirm"])
@@ -97,7 +96,7 @@ class Proposes(JudgeCase):
         self.assertEqual(
             sent["conventions"]["restatement_phrases"], ["我这样理解", "I read this as"]
         )
-        self.assertNotIn("answered_question", sent["context"])
+        self.assertEqual(set(sent["context"]), {"previous_agent_message"})
 
     def test_previous_agent_message_holds_the_agent_text_before_the_message(self):
         self.write_transcript(

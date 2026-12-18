@@ -1,6 +1,7 @@
 """The install command's check over invented configuration files: the agents, the record in
 force, the other writers and the reply form."""
 
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -50,8 +51,8 @@ class Check(InstallCase):
         report = check(self.home, self.state)
         hermes = next(a for a in report["agents"] if a["name"] == "hermes")
         self.assertEqual(hermes["hook_host"], "gateway")
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertNotIn("hook_host", claude)
+        hosts = {a["name"]: a["hook_host"] for a in report["agents"] if "hook_host" in a}
+        self.assertEqual(hosts, {"hermes": "gateway"})
 
     def test_the_check_names_the_hermes_gateway_even_when_its_entries_are_absent(self):
         report = check(self.home / "nothing-here", self.state)
@@ -104,7 +105,9 @@ class Check(InstallCase):
 
     def test_a_machine_with_no_entries_and_no_record_is_no_fault(self):
         report = check(self.home / "nothing-here", self.state)
-        self.assertNotIn("record_fix", report)
+        self.assertEqual(
+            set(report), {"agents", "command", "fix", "records", "records_home", "runs"}
+        )
 
     def test_a_record_with_no_scope_is_reported_by_the_check(self):
         """A hand-written record that names its sessions and no scope still reads as one record:
@@ -153,8 +156,9 @@ class Check(InstallCase):
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         report = check(self.home, self.state)
         claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["other_entries"]["UserPromptSubmit"], "some-hook")
-        self.assertNotIn("xxxx", json.dumps(report))
+        self.assertEqual(
+            claude["other_entries"], {"UserPromptSubmit": "some-hook", "PreToolUse": "other-tool"}
+        )
 
     # The reply form.
 
@@ -171,7 +175,13 @@ class Check(InstallCase):
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         verdict = codex["reply_form_check"]
         self.assertEqual(verdict["state"], "different")
-        self.assertNotEqual(verdict["source"], verdict["block"])
+        self.assertEqual(
+            (verdict["source"], verdict["block"]),
+            (
+                "sha256:" + hashlib.sha256(b"Speak differently.").hexdigest(),
+                "sha256:" + hashlib.sha256(REPLY.strip().encode("utf-8")).hexdigest(),
+            ),
+        )
 
     def test_a_reply_form_source_that_cannot_be_read_is_not_verified(self):
         """A source the check cannot read makes every comparison "not verified", never a failure;
@@ -233,8 +243,10 @@ class Check(InstallCase):
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         verdict = codex["reply_form_check"]
         self.assertEqual(verdict["state"], "not verified")
-        self.assertIn(f"the file {missing} does not exist", verdict["fix"])
-        self.assertNotIn("name the file with", verdict["fix"])
+        self.assertEqual(
+            verdict["fix"],
+            f"the file {missing} does not exist; name an existing file with `--reply-form`",
+        )
 
     def test_an_output_style_that_does_not_exist_says_so(self):
         apply(self.home, self.state, reply_form=self.reply())
@@ -265,7 +277,7 @@ class Check(InstallCase):
         self.assertEqual(verdict["state"], "not verified")
         self.assertIn(str(self.home / HERMES_SOUL), verdict["fix"])
 
-    def test_a_source_that_is_a_directory_is_not_verified_without_naming_an_encoding(self):
+    def test_a_source_that_is_a_directory_is_not_verified_and_says_it_cannot_be_read(self):
         apply(self.home, self.state, reply_form=self.reply())
         folder = Path(self.folder.name) / "source-dir"
         folder.mkdir()
@@ -273,13 +285,15 @@ class Check(InstallCase):
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         verdict = codex["reply_form_check"]
         self.assertEqual(verdict["state"], "not verified")
-        self.assertIn(f"the file {folder} cannot be read", verdict["fix"])
-        self.assertNotIn("UTF-8", verdict["fix"])
+        self.assertEqual(
+            verdict["fix"], f"the file {folder} cannot be read; compare the block with it by hand"
+        )
         styled = check(self.home, self.state, reply_form=self.reply(), output_style=folder)
         claude = next(a for a in styled["agents"] if a["name"] == "claude-code")
-        fix = claude["reply_form_check"]["fix"]
-        self.assertIn(f"the file {folder} cannot be read", fix)
-        self.assertNotIn("UTF-8", fix)
+        self.assertEqual(
+            claude["reply_form_check"]["fix"],
+            f"the file {folder} cannot be read; compare it by hand with the reply form",
+        )
 
     def test_a_matching_output_style_has_the_same_source_and_block_digests(self):
         apply(self.home, self.state, reply_form=self.reply())

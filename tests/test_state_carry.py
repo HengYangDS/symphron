@@ -98,7 +98,7 @@ class Carry(unittest.TestCase):
                 ),
             ]
         )
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_a_version_stored_twice_stops_the_computation(self):
         line = {
@@ -149,7 +149,7 @@ class Carry(unittest.TestCase):
         self.restated()
         self.ledgers.add(questions=[shown("Or keep the new one?", 2, "rec-q9")])
         self.ledgers.add(words=[said("认可", 3, "rec-t1")])
-        self.assertNotEqual(self.state().state, "confirmed")
+        self.assertEqual(self.state().state, "awaiting answer")
 
     def test_an_approval_question_naming_a_version_without_an_action_grants_nothing(self):
         question = "Do it? [A:D-1 v1]"

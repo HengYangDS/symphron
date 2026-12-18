@@ -1,5 +1,6 @@
 """The lines `install --check` prints for a record: what a healthy one shows, and a faulted one."""
 
+import hashlib
 import io
 import os
 import tempfile
@@ -44,11 +45,10 @@ class CheckOutput(unittest.TestCase):
         return next(line for line in out.getvalue().splitlines() if "record invented:" in line)
 
     def test_a_record_in_force_prints_its_items_its_expiry_and_its_hash(self):
-        line = self.record_line()
-        self.assertIn("1 items", line)
-        self.assertIn("in force", line)
-        self.assertIn("body sha256", line)
-        self.assertNotIn("None", line)
+        digest = hashlib.sha256(BODY.encode("utf-8")).hexdigest()
+        self.assertEqual(
+            self.record_line(), f"  record invented: 1 items; in force; body sha256:{digest}"
+        )
 
     def test_a_record_whose_body_is_gone_prints_its_fault(self):
         self.body.unlink()

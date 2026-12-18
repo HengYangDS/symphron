@@ -179,10 +179,11 @@ class Install(InstallCase):
     def test_the_reply_form_block_is_replaced_in_place(self):
         apply(self.home, self.state, reply_form=self.reply())
         apply(self.home, self.state, reply_form=self.reply("A second reply form.\n"))
-        text = (self.home / CODEX_AGENTS).read_text(encoding="utf-8")
-        self.assertIn("A second reply form.", text)
-        self.assertNotIn(REPLY.strip(), text)
-        self.assertEqual(text.count("symphron:reply-form:begin"), 1)
+        self.assertEqual(
+            (self.home / CODEX_AGENTS).read_text(encoding="utf-8"),
+            "<!-- symphron:reply-form:begin -->\nA second reply form.\n"
+            "<!-- symphron:reply-form:end -->\n",
+        )
 
     def test_a_marker_inside_the_reply_form_is_refused(self):
         with self.assertRaises(InstallFault):

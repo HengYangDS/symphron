@@ -69,16 +69,13 @@ class Command(InstallCase):
     def test_the_check_prints_a_configuration_fault_instead_of_failing(self):
         apply(self.home, self.state)
         (self.state / "config.toml").write_text("not: [valid toml\n", encoding="utf-8")
-        out = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.state)}),
-            mock.patch("symphron.cli.Path.home", return_value=self.home),
-            redirect_stdout(out),
-        ):
-            self.assertEqual(main(["install", "--check"]), 0)
-        text = out.getvalue()
-        self.assertIn("is not valid TOML", text)
-        self.assertNotIn("Traceback", text)
+        text = self.run_command("install", "--check")
+        faults = [line for line in text.splitlines() if line.startswith("  record ")]
+        self.assertEqual(len(faults), 1)
+        self.assertTrue(
+            faults[0].startswith(f"  record —: {self.state / 'config.toml'} is not valid TOML ("),
+            faults[0],
+        )
 
     def run_command(self, *argv):
         code, out, err = self.call(*argv)
@@ -88,24 +85,32 @@ class Command(InstallCase):
     def test_the_check_prints_an_unreleased_run_by_name(self):
         (self.state / "install" / "20260101T000000Z-1").mkdir(parents=True)
         text = self.run_command("install", "--check")
-        self.assertIn("unreleased run 20260101T000000Z-1 (no manifest)\n", text)
-        self.assertNotIn("{'name'", text)
+        self.assertEqual(
+            [line for line in text.splitlines() if line.startswith("unreleased run")],
+            ["unreleased run 20260101T000000Z-1 (no manifest)"],
+        )
 
     def test_the_check_prints_an_unreleased_run_with_a_manifest(self):
         apply(self.home, self.state)
         run = self.runs()[0]
         text = self.run_command("install", "--check")
-        self.assertIn(f"unreleased run {run}\n", text)
-        self.assertNotIn("(no manifest)", text)
+        self.assertEqual(
+            [line for line in text.splitlines() if line.startswith("unreleased run")],
+            [f"unreleased run {run}"],
+        )
 
     def test_the_apply_text_lists_each_agent_and_records_the_run(self):
         text = self.run_command("install", "--apply")
         run = self.runs()[0]
-        self.assertIn(f"claude-code: {self.home / CLAUDE} — written\n", text)
-        self.assertIn(f"codex: {self.home / CODEX_HOOKS} — written\n", text)
-        self.assertIn(f"hermes: {self.home / '.hermes/config.yaml'} — absent\n", text)
-        self.assertIn(f"run {run} recorded; `symphron install --uninstall` removes it", text)
-        self.assertNotIn("reply form", text)
+        self.assertEqual(
+            text.splitlines(),
+            [
+                f"claude-code: {self.home / CLAUDE} — written",
+                f"codex: {self.home / CODEX_HOOKS} — written",
+                f"hermes: {self.home / '.hermes/config.yaml'} — absent",
+                f"run {run} recorded; `symphron install --uninstall` removes it",
+            ],
+        )
 
     def test_the_command_refuses_options_outside_their_operation(self):
         for argv in (
@@ -150,9 +155,9 @@ class Command(InstallCase):
             for line in text.splitlines()
             if ".claude/settings.json" in line and "mismatch" in line
         )
-        self.assertIn(before_hash, line)
-        self.assertIn(after_hash, line)
-        self.assertNotEqual(before_hash, after_hash)
+        self.assertEqual(
+            line, f"{self.home / CLAUDE}: mismatch (before {before_hash}; now {after_hash})"
+        )
 
     def test_the_uninstall_text_marks_an_absent_before_hash_as_absent(self):
         apply(self.home, self.state, reply_form=self.reply())
@@ -162,8 +167,7 @@ class Command(InstallCase):
         line = next(
             line for line in text.splitlines() if "AGENTS.md" in line and "mismatch" in line
         )
-        self.assertIn("before absent;", line)
-        self.assertNotIn("None", line)
+        self.assertEqual(line, f"{path}: mismatch (before absent; now {self.digest(CODEX_AGENTS)})")
 
     def test_the_check_text_names_the_hashes_of_a_reply_form_that_differs(self):
         apply(self.home, self.state, reply_form=self.reply())

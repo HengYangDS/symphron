@@ -60,25 +60,24 @@ class ProposalListing(JudgeCase):
         code, out, _ = self.listing("--record", "invented", "--limit", "0")
         self.assertEqual(code, 0)
         self.assertEqual(out, "unrelated: 0\n")
-        code, _out, err = self.listing("--record", "missing")
-        self.assertNotEqual(code, 0)
-        self.assertIn("missing", err)
+        code, out, err = self.listing("--record", "missing")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "symphron proposals: no record named missing\n")
 
     def test_no_proposals_yet(self):
         code, out, _ = self.listing()
         self.assertEqual(code, 0)
         self.assertIn("no proposal", out.lower())
 
-    def test_a_damaged_proposals_ledger_is_reported_without_a_traceback(self):
+    def test_a_damaged_proposals_ledger_is_reported_on_one_line(self):
         self.run_hook("Stop")
         path = self.ledgers / "proposals.jsonl"
         lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
         lines[0] = '{"kind": "proposal"}\n'
         path.write_text("".join(lines), encoding="utf-8")
         code, out, err = self.listing()
-        self.assertEqual(code, 1)
-        self.assertIn("proposals.jsonl", err)
-        self.assertNotIn("Traceback", out + err)
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, f"symphron proposals: {path}: line 1 is not a ledger entry\n")
 
     def test_a_limit_applies_to_each_record(self):
         second = self.home / "records" / "second"

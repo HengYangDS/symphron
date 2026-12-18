@@ -229,10 +229,13 @@ class Review(ReviewCase):
         self.run_hook("Stop")
         with mock.patch.object(review_module, "judge_message", side_effect=KeyboardInterrupt):
             code, out, err = self.review([])
-        self.assertEqual(code, 0, err)
-        self.assertNotIn("Traceback", out + err)
-        self.assertIn("interrupted", out)
-        self.assertIn("next review", out)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out,
+            "[invented] judging again 1 message (limit 120 s):\n"
+            "  interrupted; the remaining messages stay for the next review\n"
+            "waiting: 1 abstention(s) not shown\n",
+        )
 
     def test_no_judge_configured_is_stated_once_and_the_rest_stay(self):
         self.mode("not_ready")

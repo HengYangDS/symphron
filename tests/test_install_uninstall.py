@@ -59,13 +59,10 @@ class Uninstall(InstallCase):
         document["other"] = "drift"
         self.write(CODEX_HOOKS, document)
         uninstall(self.state)
-        hooks = self.read(CODEX_HOOKS)["hooks"]
         self.assertEqual(
-            hooks["SessionStart"],
-            [{"hooks": [{"type": "command", "command": "other-tool start"}]}],
+            self.read(CODEX_HOOKS)["hooks"],
+            {"SessionStart": [{"hooks": [{"type": "command", "command": "other-tool start"}]}]},
         )
-        self.assertNotIn("UserPromptSubmit", hooks)
-        self.assertNotIn("Stop", hooks)
 
     def test_a_created_file_that_is_already_gone_is_released(self):
         apply(self.home, self.state, reply_form=self.reply())

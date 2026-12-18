@@ -102,8 +102,14 @@ class CodexHook(unittest.TestCase):
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
         ]
         self.assertEqual(len(log), 1)
-        self.assertNotIn("ok", log[0])
-        self.assertEqual(log[0]["session"], SESSION)
+        self.assertEqual(
+            set(log[0]),
+            {"at", "event", "agent", "source", "session", "chars", "shortened", "cut", "exceeded"},
+        )
+        self.assertEqual(
+            {key: log[0][key] for key in ("event", "agent", "source", "session")},
+            {"event": "UserPromptSubmit", "agent": "codex", "source": None, "session": SESSION},
+        )
 
     def test_a_resumed_compacted_or_forked_session_start_receives_the_projection(self):
         for source in ("resume", "compact", "fork"):
@@ -117,7 +123,7 @@ class CodexHook(unittest.TestCase):
     def test_a_startup_session_start_also_reports_a_configuration_fault(self):
         (self.home / "config.toml").write_text("[[record]\nname = ", encoding="utf-8")
         output = handle_codex(self.payload("SessionStart", source="startup"), self.home)
-        self.assertNotIn("hookSpecificOutput", output)
+        self.assertEqual(list(output), ["systemMessage"])
         self.assertIn("config.toml", output["systemMessage"])
         self.assertIn("cannot be used", output["systemMessage"])
 

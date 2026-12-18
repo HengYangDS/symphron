@@ -131,10 +131,11 @@ class RefusedFlags(unittest.TestCase):
         (self.home / "config.toml").unlink()
         code, out = self.run_cli()
         self.assertEqual(code, 2)
-        self.assertNotIn("--plan", out)
-        for phrase in ("[--apply|--uninstall|--check]", "--reply-form PATH", "--output-style PATH"):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, out)
+        self.assertIn(
+            "       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
+            "[--output-style PATH] [--json]",
+            out.splitlines(),
+        )
 
     def test_install_refuses_flags_its_operation_does_not_take(self):
         for arguments in (
