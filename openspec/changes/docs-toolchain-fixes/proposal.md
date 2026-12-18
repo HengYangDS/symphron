@@ -15,9 +15,8 @@ one against the current guides, case, README, AGENTS.md and mise configuration. 
 - The mise `fix` task regenerates the lockfiles while `[settings] locked = true`; nothing states
   that regeneration, not installation, is what `fix` is for, so the pairing reads as a
   contradiction (W5.10).
-- The Chinese guide calls `proposals --stats` "三项指标" (three measures) and then lists four
-  groups: accepted and rejected cards, changed level and reading shares, median and mean seconds,
-  and waiting cards and abstentions (W5.11).
+- The Chinese guide calls `proposals --stats` "三项指标" (three measures) while listing more
+  than three groups, so the count is false (W5.11).
 
 ## What Changes
 
