@@ -194,36 +194,6 @@ class Labels(Base):
         self.assertEqual(load(self.ledgers)["T-1"]["fields"]["Held by"], "none (a standing rule)")
 
 
-class DamagedLedger(Base):
-    def setUp(self):
-        super().setUp()
-        ledger_path(self.ledgers).write_text("not a ledger line\n", encoding="utf-8")
-
-    def test_item_commands_report_a_damaged_ledger_without_a_traceback(self):
-        out = io.StringIO()
-        code = -1
-        with (
-            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home())}),
-            redirect_stdout(out),
-            redirect_stderr(out),
-        ):
-            pass
-        self.assertEqual(code, -1)
-
-    def home(self):
-        home = self.ledgers.parent.parent
-        inside = home / "work"
-        inside.mkdir(exist_ok=True)
-        declared = {"body": "sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest()}
-        (self.ledgers / "declared.json").write_text(json.dumps(declared), encoding="utf-8")
-        (home / "config.toml").write_text(
-            f'[[record]]\nname = "record"\nbody = "{self.body}"\n'
-            f'scope = ["{inside}"]\nuntil = "2099-12-31"\n',
-            encoding="utf-8",
-        )
-        return home
-
-
 class Cli(Base):
     def setUp(self):
         super().setUp()
