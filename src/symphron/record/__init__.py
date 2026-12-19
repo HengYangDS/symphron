@@ -1,6 +1,7 @@
 """The record: its append-only ledgers, the agreement state computed from them, the projection."""
 
 from .config import ConfigFault, JudgeFault, records
+from .destinations import DestinationFault, listing, set_destination
 from .record import (
     LedgerBusy,
     LedgerFault,
@@ -32,6 +33,7 @@ from .view import BodyFault, Item, Projection, parse_body, project, sync_reading
 __all__ = [
     "BodyFault",
     "ConfigFault",
+    "DestinationFault",
     "Item",
     "JudgeFault",
     "LedgerBusy",
@@ -52,6 +54,7 @@ __all__ = [
     "declare",
     "entries",
     "extend",
+    "listing",
     "parse_body",
     "project",
     "reading_entry",
@@ -60,6 +63,7 @@ __all__ = [
     "redact_texts",
     "redacted_matches",
     "store_readings",
+    "set_destination",
     "states",
     "store_words",
     "sync_readings",
