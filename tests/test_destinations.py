@@ -3,16 +3,21 @@ on invented words and records only."""
 
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
+from test_state import Ledgers, at, said
+
 from symphron.extraction import conventions
-from symphron.record import append, entries, word_key
+from symphron.record import append, entries, project, word_key
 from symphron.record.destinations import (
     DestinationFault,
+    applied,
     ledger_path,
     mark,
     mark_path,
     needs_destination,
+    section,
     set_destination,
 )
 
@@ -252,3 +257,146 @@ class DestinationLedger(unittest.TestCase):
         self.add_words(word("m-1", "继续"))
         self.assertIn("exactly one", self.refused("m-1"))
         self.assertIn("exactly one", self.refused("m-1", item="G-1", none="question"))
+
+    def test_section_excerpt_is_cut_and_a_missing_text_is_empty(self):
+        mark(self.ledgers)
+        long = word("m-1", "word " * 20, timestamp="2026-12-19T08:00:00.000Z")
+        bare = word("m-2", "", timestamp="2026-12-19T08:00:01.000Z")
+        del bare["text"]
+        self.add_words(long, bare)
+        local = [
+            datetime.fromisoformat(f"2026-12-19T08:00:0{n}.000Z").astimezone().isoformat(sep=" ")
+            for n in (0, 1)
+        ]
+        self.assertEqual(
+            section(self.ledgers, "main", compact=False),
+            [
+                "## No destination yet",
+                "2 of the person's messages have no destination yet. Set one with: symphron "
+                "destination set --record main --message <id> (--item <ITEM> | --none <REASON>) "
+                "--agent <agent> --session <session>",
+                f"- m-1 (codex, {local[0]}): {'word ' * 12} […]",
+                f"- m-2 (codex, {local[1]}): ",
+            ],
+        )
+
+
+class Destinations(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.ledgers = Ledgers(self.folder.name)
+        self.dir = Path(self.folder.name)
+        self.body = self.dir / "record.md"
+        self.body.write_text(BODY, encoding="utf-8")
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def run_projection(self, budget=4000, **options):
+        return project(
+            self.body,
+            self.ledgers.words,
+            self.ledgers.questions,
+            self.ledgers.readings,
+            budget=budget,
+            now=at(1),
+            **options,
+        )
+
+    def plain(self, budget=4000):
+        return self.run_projection(budget=budget).text
+
+    def with_section(self, budget=4000, name="invented"):
+        return self.run_projection(budget=budget, name=name, ledgers=self.dir).text
+
+    def inserted(self, plain, lines):
+        parts = plain.split("\n")
+        return "\n".join([*parts[:2], *lines, *parts[2:]])
+
+    def local(self, minute):
+        return datetime.fromisoformat(at(minute)).astimezone().isoformat(sep=" ")
+
+    def summary(self, total, name="invented"):
+        return (
+            f"{total} of the person's messages have no destination yet. Set one with: symphron "
+            f"destination set --record {name} --message <id> (--item <ITEM> | --none <REASON>) "
+            "--agent <agent> --session <session>"
+        )
+
+    def test_one_new_message_is_listed_with_its_details(self):
+        mark(self.dir)
+        self.ledgers.add(words=[said("ask about the plan", 5, "rec-2")])
+        lines = [
+            "## No destination yet",
+            self.summary(1),
+            f"- rec-2 (claude-code, {self.local(5)}): ask about the plan",
+        ]
+        self.assertEqual(self.with_section(), self.inserted(self.plain(), lines))
+
+    def test_an_agent_destination_hides_the_message(self):
+        mark(self.dir)
+        self.ledgers.add(words=[said("ask about the plan", 5, "rec-2")])
+        set_destination(
+            self.dir,
+            self.body,
+            message="rec-2",
+            item="G-1",
+            none=None,
+            agent="claude-code",
+            session="sess-invented",
+            now=at(1),
+        )
+        self.assertEqual(self.with_section(), self.plain())
+
+    def test_a_rule_destination_hides_the_message(self):
+        mark(self.dir)
+        self.ledgers.add(words=[said("继续", 5, "rec-2")])
+        applied(self.dir, at(1))
+        self.assertEqual(self.with_section(), self.plain())
+
+    def test_more_new_messages_than_the_limit_lists_the_most_recent(self):
+        mark(self.dir)
+        self.ledgers.add(words=[said(f"message {n}", n, f"rec-{n}") for n in range(1, 8)])
+        lines = [
+            "## No destination yet",
+            self.summary(7),
+            "2 earlier messages are not listed; list them with: symphron destination list "
+            "--record invented",
+            *[f"- rec-{n} (claude-code, {self.local(n)}): message {n}" for n in range(3, 8)],
+        ]
+        self.assertEqual(self.with_section(), self.inserted(self.plain(), lines))
+
+    def test_messages_before_the_mark_are_counted_and_not_listed(self):
+        self.ledgers.add(words=[said("first old", 1, "rec-1"), said("second old", 2, "rec-2")])
+        mark(self.dir)
+        self.ledgers.add(words=[said("new one", 3, "rec-3")])
+        lines = [
+            "## No destination yet",
+            self.summary(3),
+            f"- rec-3 (claude-code, {self.local(3)}): new one",
+            "2 older messages have no destination; list them with: symphron destination list "
+            "--record invented",
+        ]
+        self.assertEqual(self.with_section(), self.inserted(self.plain(), lines))
+
+    def test_nothing_without_a_destination_has_no_section(self):
+        mark(self.dir)
+        self.assertEqual(self.with_section(), self.plain())
+
+    def test_tight_budget_keeps_the_body_and_drops_the_section(self):
+        mark(self.dir)
+        self.ledgers.add(words=[said(f"message {n}", n, f"rec-{n}") for n in range(1, 3)])
+        plain = self.plain()
+        result = self.run_projection(budget=len(plain), name="invented", ledgers=self.dir)
+        self.assertEqual(result.text, plain)
+        self.assertEqual((result.shortened, result.cut), (0, 0))
+
+    def test_room_for_only_the_compact_section_fits_it_without_touching_items(self):
+        mark(self.dir)
+        self.ledgers.add(words=[said(f"message {n}", n, f"rec-{n}") for n in range(1, 3)])
+        plain = self.plain()
+        compact = section(self.dir, "invented", compact=True)
+        budget = len(plain) + sum(len(line) + 1 for line in compact)
+        result = self.run_projection(budget=budget, name="invented", ledgers=self.dir)
+        self.assertEqual(result.text, self.inserted(plain, compact))
+        self.assertEqual((result.shortened, result.cut), (0, 0))

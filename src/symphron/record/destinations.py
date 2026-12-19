@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 
 from .record import append, conventions, entries
@@ -231,3 +232,52 @@ def listing(ledgers: Path, now: str) -> list[dict]:
     mark(ledgers)
     applied(ledgers, now)
     return [word for _, word in undestined(ledgers)]
+
+
+def _local(stamp: object) -> str:
+    if not isinstance(stamp, str):
+        return ""
+    try:
+        return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
+    except ValueError:
+        return stamp
+
+
+def _excerpt(text: object, limit: int) -> str:
+    if not isinstance(text, str):
+        return ""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[:limit] + " […]"
+
+
+def section(ledgers: Path, name: str, *, compact: bool) -> list[str]:
+    """The projection's lines for the person's own typed messages that still have no destination."""
+    fresh, older = awaiting(ledgers)
+    total = len(fresh) + older
+    if not total:
+        return []
+    rules = conventions()["destinations"]
+    lines = [
+        "## No destination yet",
+        f"{total} of the person's messages have no destination yet. Set one with: symphron "
+        f"destination set --record {name} --message <id> (--item <ITEM> | --none <REASON>) "
+        "--agent <agent> --session <session>",
+    ]
+    if not compact:
+        limit = rules["projection_limit"]
+        if len(fresh) > limit:
+            lines.append(
+                f"{len(fresh) - limit} earlier messages are not listed; list them with: "
+                f"symphron destination list --record {name}"
+            )
+        for word in fresh[-limit:]:
+            lines.append(
+                f"- {word['message_id']} ({word.get('agent')}, {_local(word.get('timestamp'))}): "
+                f"{_excerpt(word.get('text'), rules['excerpt_limit'])}"
+            )
+    if older:
+        lines.append(
+            f"{older} older messages have no destination; list them with: "
+            f"symphron destination list --record {name}"
+        )
+    return lines

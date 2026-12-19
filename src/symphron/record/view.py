@@ -289,6 +289,8 @@ def project(
     budget: int | None = None,
     now: str | None = None,
     words: Iterable[dict] | None = None,
+    name: str | None = None,
+    ledgers: Path | None = None,
 ) -> Projection:
     rules = conventions()["projection"]
     nameable = re.compile(conventions()["body"]["item_id"])
@@ -404,10 +406,23 @@ def project(
             ]
         )
 
+    def with_destinations(output: str, exceeded: bool) -> str:
+        if ledgers is None or name is None or exceeded:
+            return output
+        from . import destinations
+
+        room = budget - len(output)
+        for compact in (False, True):
+            lines = destinations.section(ledgers, name, compact=compact)
+            if lines and sum(len(line) + 1 for line in lines) <= room:
+                parts = output.split("\n")
+                return "\n".join([*parts[:2], *lines, *parts[2:]])
+        return output
+
     kept, no_reading = list(by_keep), set()
     full = render(kept, no_reading, 0, 0, False)
     if len(full) <= budget:
-        return Projection(full, 0, 0, False)
+        return Projection(with_destinations(full, False), 0, 0, False)
     total = sum(weights[(item.id, True)] for item in by_keep)
     shortened = 0
     # Shorten first, from the last item of the keep order, and only items whose reading line is
@@ -439,4 +454,4 @@ def project(
     exceeded = len(output) > budget
     if exceeded:
         output = render(kept, no_reading, shortened, cut, True)
-    return Projection(output, shortened, cut, exceeded)
+    return Projection(with_destinations(output, exceeded), shortened, cut, exceeded)
