@@ -10,18 +10,12 @@ import hashlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
-from .record import append, conventions, entries
-from .state import (
-    Reading,
-    StateFault,
-    collapse,
-    compute,
-    reading_entry,
-    reading_key,
-)
+from .items import ItemFault, latest_texts, ledger_path, load
+from .items import render as render_items
+from .record import conventions, entries
+from .state import StateFault, collapse, compute
 
 
 class BodyFault(Exception):
@@ -185,53 +179,11 @@ def body_defects(items: list[Item], body: Path) -> list[str]:
                 except OSError, UnicodeError:
                     text = ""
                 if not re.search(
-                    r"(?<![0-9A-Za-z_-])" + re.escape(item.id) + r"(?![0-9A-Za-z_-])", text
+                    r"(?<![0-9A-Za-z_-])" + re.escape(item.id) + r"(?![0-9A-Za-z_-])",
+                    text,
                 ):
                     found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
     return found
-
-
-def _now() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
-def sync_readings(items: list[Item], readings_path: Path, *, now: str | None = None) -> int:
-    """Store each item's reading as the next version when its text differs from the latest stored
-    one. The versions are numbered under the ledger's lock, so two projections at once store a
-    new text once."""
-    stamp = now or _now()
-
-    def next_versions(stored_entries: list[dict]) -> list[dict]:
-        latest: dict[str, dict] = {}
-        for entry in stored_entries:
-            if not (
-                isinstance(entry.get("entry"), str)
-                and isinstance(entry.get("version"), int)
-                and isinstance(entry.get("sha256"), str)
-            ):
-                raise StateFault(
-                    f"a readings entry lacks its entry, version or hash: {sorted(entry)}"
-                )
-            if entry["entry"] not in latest or entry["version"] > latest[entry["entry"]]["version"]:
-                latest[entry["entry"]] = entry
-        new = []
-        for item in items:
-            stored = latest.get(item.id)
-            if item.reading and (
-                stored is None
-                or stored["sha256"] != hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
-            ):
-                new.append(
-                    reading_entry(
-                        Reading(
-                            item.id, (stored["version"] + 1) if stored else 1, item.reading, stamp
-                        )
-                    )
-                )
-        return new
-
-    added, _ = append(readings_path, prepare=next_versions, key=reading_key)
-    return added
 
 
 def verify_quotes(
@@ -295,12 +247,14 @@ def project(
     rules = conventions()["projection"]
     nameable = re.compile(conventions()["body"]["item_id"])
     budget = budget if budget is not None else rules["budget"]
-    try:
-        text = body_path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise BodyFault(f"{body_path} is not UTF-8 text ({error})") from None
+    ledgers_dir = readings_path.parent
+    if not ledger_path(ledgers_dir).exists():
+        raise ItemFault(
+            "the record has no items ledger; import its body with "
+            "`symphron record import --record NAME`"
+        )
+    text = render_items(load(ledgers_dir), latest_texts(ledgers_dir))
     items = parse_body(text)
-    sync_readings(items, readings_path, now=now)
     rows = list(entries(words_path) if words is None else words)
     verified = verify_quotes(items, words_path, words=rows)
     states = compute(words_path, questions_path, readings_path, words=rows)

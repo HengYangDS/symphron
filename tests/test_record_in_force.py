@@ -12,6 +12,7 @@ from unittest import mock
 
 from symphron.cli import main
 from symphron.delivery import handle
+from symphron.record import adopt, ledger_path
 
 # This module serves and reports records only, so its session id is its own; it borrows nothing
 # from another test module.
@@ -49,6 +50,9 @@ class Case(unittest.TestCase):
             lines.append(f"sessions = [{listed}]")
         lines.append(f'until = "{until}"')
         (self.home / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        ledgers = self.home / "records" / name
+        if not ledger_path(ledgers).exists():
+            adopt(ledgers, self.body, "2026-12-19T08:00:00Z")
 
     def prompt(self, cwd):
         return {
@@ -157,7 +161,8 @@ class ASessionStartOutsideEveryScope(Case):
         # the projection alone: no system message naming an uncovered directory
         self.assertEqual(list(output), ["hookSpecificOutput"])
         self.assertIn(
-            "Keep the public API unchanged.", output["hookSpecificOutput"]["additionalContext"]
+            "Keep the public API unchanged.",
+            output["hookSpecificOutput"]["additionalContext"],
         )
 
     def test_a_configuration_of_session_ids_only_says_nothing(self):
@@ -170,10 +175,18 @@ class ServingThroughEveryAgent(Case):
     sessions and declares no scope serves exactly those through every hook."""
 
     def hermes(self, cwd, session=SESSION):
-        return {"hook_event_name": "pre_llm_call", "session_id": session, "cwd": str(cwd)}
+        return {
+            "hook_event_name": "pre_llm_call",
+            "session_id": session,
+            "cwd": str(cwd),
+        }
 
     def codex(self, cwd, session=SESSION):
-        return {"hook_event_name": "UserPromptSubmit", "session_id": session, "cwd": str(cwd)}
+        return {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": session,
+            "cwd": str(cwd),
+        }
 
     def test_hermes_inside_a_scope_receives_the_projection(self):
         from symphron.delivery import handle_hermes

@@ -128,9 +128,7 @@ def _record(argv: list[str]) -> int:
         print(usage, file=sys.stderr)
         return 2
     if argv[0] in ("import", "render"):
-        from symphron.record.item_commands import adopt, render_body
-        from symphron.record.items import ItemFault
-        from symphron.record.registry import in_force
+        from symphron.record import ItemFault, adopt, in_force, render_body
 
         if len(argv) != 3 or argv[1] != "--record" or argv[2].startswith("-"):
             print(usage, file=sys.stderr)
@@ -158,7 +156,11 @@ def _record(argv: list[str]) -> int:
             return 1
         _write(_status_lines(found))
         return 0
-    repeated = {"--scope": "scope", "--session": "sessions", "--conversation": "conversations"}
+    repeated = {
+        "--scope": "scope",
+        "--session": "sessions",
+        "--conversation": "conversations",
+    }
     fields, index = {field: [] for field in repeated.values()}, 1
     while index < len(argv):
         item = argv[index]
@@ -224,7 +226,10 @@ def _status_lines(found: list[dict]) -> str:
     lines = []
     for record in found:
         scope = ", ".join(str(root) for root in record["scope"]) or "no scope"
-        named = [*record["sessions"], *(f"conversation {c}" for c in record["conversations"])]
+        named = [
+            *record["sessions"],
+            *(f"conversation {c}" for c in record["conversations"]),
+        ]
         sessions = ", ".join(named) or "any session inside the scope"
         lines.append(f"{record['name']}: {record['body']}")
         lines.append(
@@ -288,9 +293,11 @@ def _install(argv: list[str]) -> int:
     if len(operations) > 1:
         print(usage, file=sys.stderr)
         return 2
-    operation = {"--apply": "apply", "--uninstall": "uninstall", "--check": "check"}.get(
-        operations[0] if operations else "", "plan"
-    )
+    operation = {
+        "--apply": "apply",
+        "--uninstall": "uninstall",
+        "--check": "check",
+    }.get(operations[0] if operations else "", "plan")
     if (output_style is not None and operation != "check") or (
         reply_form is not None and operation == "uninstall"
     ):

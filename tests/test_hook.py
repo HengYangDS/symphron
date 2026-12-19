@@ -15,7 +15,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle
-from symphron.record import destinations, entries
+from symphron.record import adopt, change, destinations, entries
 
 SESSION = claude_code.SESSION
 BODY = """### D-1 · decision · active
@@ -37,6 +37,7 @@ class HookCase(unittest.TestCase):
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
         self.ledgers = self.home / "records" / "invented"
+        adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.configure()
         self.write_transcript(
             [
@@ -72,6 +73,11 @@ class HookCase(unittest.TestCase):
         } | more
         return handle(payload, self.home, today="2031-01-02")
 
+    def written(self):
+        return sorted(
+            str(path.relative_to(self.home)) for path in (self.home / "records").rglob("*")
+        )
+
     def status(self, session=SESSION):
         return json.loads((self.ledgers / "status" / f"{session}.json").read_text())
 
@@ -80,8 +86,9 @@ class Hook(HookCase):
     def test_a_session_not_listed(self):
         self.configure(sessions=("another-session",))
         self.assertIsNone(self.run_hook("UserPromptSubmit"))
+        before = self.written()
         self.assertIsNone(self.run_hook("Stop"))
-        self.assertFalse(self.ledgers.exists())
+        self.assertEqual(self.written(), before)
 
     def test_a_record_past_its_end_date(self):
         self.configure(until="2031-01-01")
@@ -124,7 +131,8 @@ class Hook(HookCase):
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
         ]
         self.assertEqual(
-            [(d["event"], d["chars"] == len(context)) for d in logged], [("UserPromptSubmit", True)]
+            [(d["event"], d["chars"] == len(context)) for d in logged],
+            [("UserPromptSubmit", True)],
         )
         self.assertEqual((self.ledgers / "deliveries.jsonl").stat().st_mode & 0o777, 0o600)
 
@@ -162,7 +170,7 @@ class Hook(HookCase):
         self.assertIn("Ledger update failed", context)
 
     def test_the_projection_fails(self):
-        self.body.unlink()
+        (self.ledgers / "items.jsonl").unlink()
         output = self.run_hook("UserPromptSubmit")
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("projection failed", context)
@@ -174,7 +182,10 @@ class Hook(HookCase):
         from unittest import mock
 
         printed = io.StringIO()
-        with mock.patch.object(sys, "stdin", io.StringIO("not json")), redirect_stdout(printed):
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO("not json")),
+            redirect_stdout(printed),
+        ):
             self.assertEqual(main(["hook", "claude-code"]), 0)
         self.assertEqual(printed.getvalue(), "")
 
@@ -183,7 +194,10 @@ class Hook(HookCase):
         from unittest import mock
 
         printed = io.StringIO()
-        with mock.patch.object(sys, "stdin", io.StringIO("[" * 100000)), redirect_stdout(printed):
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO("[" * 100000)),
+            redirect_stdout(printed),
+        ):
             self.assertEqual(main(["hook", "claude-code"]), 0)
         self.assertEqual(printed.getvalue(), "")
 
@@ -192,8 +206,13 @@ class Hook(HookCase):
         import sys
         from unittest import mock
 
-        self.body.write_text(
-            BODY.replace("Keep the public API unchanged.", "接口不变。"), encoding="utf-8"
+        change(
+            self.ledgers,
+            self.body,
+            id="D-1",
+            fields=["Words=「接口不变。」"],
+            by={"person": True},
+            now="2026-12-19T08:00:00Z",
         )
         payload = json.dumps(
             {
@@ -222,11 +241,18 @@ class Hook(HookCase):
         from unittest import mock
 
         payload = json.dumps(
-            {"hook_event_name": "UserPromptSubmit", "session_id": SESSION, "cwd": "/tmp"}
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "session_id": SESSION,
+                "cwd": "/tmp",
+            }
         )
         printed = io.StringIO()
         with (
-            mock.patch("symphron.delivery.hook.handle", side_effect=RuntimeError("broken install")),
+            mock.patch(
+                "symphron.delivery.hook.handle",
+                side_effect=RuntimeError("broken install"),
+            ),
             mock.patch.object(sys, "stdin", io.StringIO(payload)),
             redirect_stdout(printed),
         ):
@@ -275,13 +301,14 @@ class Configuration(HookCase):
 
     def assert_refused(self, text, phrase):
         self.write_config(text)
+        before = self.written()
         output = self.run_hook("UserPromptSubmit")
         # a fault, not a projection: the output is the one system message naming the file
         self.assertEqual(list(output), ["systemMessage"])
         self.assertIn("config.toml", output["systemMessage"])
         self.assertIn(phrase, output["systemMessage"])
         self.assertIsNone(self.run_hook("Stop"))
-        self.assertFalse((self.home / "records").exists())
+        self.assertEqual(self.written(), before)
 
     def test_sessions_written_as_one_text(self):
         self.assert_refused(self.record(sessions=f'"before-{SESSION}-after"'), "sessions")
@@ -331,9 +358,10 @@ class Configuration(HookCase):
             os.chmod(self.home / "config.toml", 0o600)
 
     def assert_refused_without_writing(self):
+        before = self.written()
         output = self.run_hook("UserPromptSubmit")
         self.assertIn("cannot be used", output["systemMessage"])
-        self.assertFalse((self.home / "records").exists())
+        self.assertEqual(self.written(), before)
 
     def test_no_configuration(self):
         (self.home / "config.toml").unlink()
@@ -468,17 +496,28 @@ class Destinations(HookCase):
                 (entry["message_id"], entry["to"], entry["by"])
                 for entry in entries(self.ledgers / "destinations.jsonl")
             ],
-            [("u-2", {"none": "acknowledgement"}, {"rule": "acknowledgement", "version": 1})],
+            [
+                (
+                    "u-2",
+                    {"none": "acknowledgement"},
+                    {"rule": "acknowledgement", "version": 1},
+                )
+            ],
         )
         self.assertEqual(destinations.awaiting(self.ledgers), ([], 0))
         self.run_hook("UserPromptSubmit")
         self.assertEqual(destinations.awaiting(self.ledgers), ([], 0))
 
-    def test_a_new_message_the_rule_does_not_decide_is_listed_in_the_next_projection(self):
+    def test_a_new_message_the_rule_does_not_decide_is_listed_in_the_next_projection(
+        self,
+    ):
         self.write_transcript(
             [
                 claude_code.user(
-                    "把导出格式改成 CSV", "u-2", origin={"kind": "human"}, promptSource="typed"
+                    "把导出格式改成 CSV",
+                    "u-2",
+                    origin={"kind": "human"},
+                    promptSource="typed",
                 )
             ]
         )
@@ -497,7 +536,6 @@ class Destinations(HookCase):
         self.assertIn("「Keep the public API unchanged.」", context)
 
     def test_a_failed_destination_write_leaves_the_words_and_fails_the_update(self):
-        self.ledgers.mkdir(parents=True)
         (self.ledgers / "destinations.jsonl").mkdir()
         self.assertIsNone(self.run_hook("Stop"))
         self.assertEqual(

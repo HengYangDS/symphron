@@ -149,3 +149,24 @@ def compare(body_text: str | None, expected: str) -> list[str]:
             if len(out) == 10:
                 break
     return out
+
+
+def latest_texts(ledgers: Path) -> dict[str, str]:
+    """The latest reading text stored for each item identifier."""
+    found: dict[str, tuple[int, str]] = {}
+    for entry in entries(ledgers / "readings.jsonl"):
+        if not isinstance(entry, dict) or entry.get("kind") != "reading":
+            continue
+        ident, version, text = (
+            entry.get("entry"),
+            entry.get("version"),
+            entry.get("text"),
+        )
+        if (
+            isinstance(ident, str)
+            and _is_number(version)
+            and isinstance(text, str)
+            and (ident not in found or version > found[ident][0])
+        ):
+            found[ident] = (version, text)
+    return {ident: text for ident, (_, text) in found.items()}

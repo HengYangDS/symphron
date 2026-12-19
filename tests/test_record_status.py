@@ -65,7 +65,7 @@ class ReportingTheRecord(Case):
     def test_status_reports_a_damaged_destinations_ledger_not_crashes(self):
         self.write_config(scope=[self.inside])
         ledgers = self.home / "records" / "invented"
-        ledgers.mkdir(parents=True)
+        ledgers.mkdir(parents=True, exist_ok=True)
         (ledgers / "destinations.jsonl").write_text('{"kind": "destination"}\n', encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
@@ -74,7 +74,7 @@ class ReportingTheRecord(Case):
     def test_status_reports_a_damaged_words_ledger_not_crashes(self):
         self.write_config(scope=[self.inside])
         ledgers = self.home / "records" / "invented"
-        ledgers.mkdir(parents=True)
+        ledgers.mkdir(parents=True, exist_ok=True)
         (ledgers / "words.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
@@ -95,11 +95,16 @@ class ReportingTheRecord(Case):
         self.assertIn("cannot be read", out)
 
     def test_a_body_changed_after_the_declaration_shows_both_hashes(self):
+        import hashlib
+
         self.write_config(scope=[self.inside])
+        declared = self.body.read_bytes()
         self.body.write_text(BODY + "\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertEqual(out.count("sha256:"), 2)
+        self.assertIn("sha256:" + hashlib.sha256(declared).hexdigest(), out)
+        self.assertIn("sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest(), out)
+        self.assertIn("changed outside the product", out)
 
     def status_in_zone(self, status, delivered_at):
         """`record status` in a fixed zone, over one status file and one logged delivery."""
@@ -116,7 +121,8 @@ class ReportingTheRecord(Case):
 
     def test_status_states_its_times_in_the_hosts_local_time(self):
         out = self.status_in_zone(
-            {"state": "done", "updated_at": "2031-01-01T18:15:00Z"}, "2031-01-01T18:20:00Z"
+            {"state": "done", "updated_at": "2031-01-01T18:15:00Z"},
+            "2031-01-01T18:20:00Z",
         )
         self.assertIn(f"ledger update: 2031-01-02 00:00:00{OFFSET} done", out)
         self.assertIn(f"last delivery: 2031-01-02 00:05:00{OFFSET}, 120 characters", out)
@@ -124,7 +130,10 @@ class ReportingTheRecord(Case):
     def test_a_failed_update_with_bytes_behind_states_its_time_in_local_time(self):
         failed = {"state": "failed", "failed_at": "2031-01-01T18:30:00Z", "behind": 10}
         out = self.status_in_zone(failed, "2031-01-01T18:20:00Z")
-        self.assertIn(f"update: 2031-01-02 00:15:00{OFFSET} failed, 10 bytes still to be read", out)
+        self.assertIn(
+            f"update: 2031-01-02 00:15:00{OFFSET} failed, 10 bytes still to be read",
+            out,
+        )
 
     def test_a_stored_time_the_hook_did_not_stamp_is_shown_as_stored(self):
         out = self.status_in_zone({"state": "done", "updated_at": "yesterday"}, "2031-01-01 18:20")

@@ -16,7 +16,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
-from symphron.record import Unfinished, append, entries
+from symphron.record import Unfinished, adopt, append, entries
 
 SESSION = codex_records.THREAD
 BODY = """### D-1 · decision · active
@@ -34,6 +34,7 @@ class CodexHook(unittest.TestCase):
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
         self.ledgers = self.home / "records" / "invented"
+        adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.transcript = root / "rollout.jsonl"
         self.transcript.write_text(
             "".join(
@@ -104,11 +105,26 @@ class CodexHook(unittest.TestCase):
         self.assertEqual(len(log), 1)
         self.assertEqual(
             set(log[0]),
-            {"at", "event", "agent", "source", "session", "chars", "shortened", "cut", "exceeded"},
+            {
+                "at",
+                "event",
+                "agent",
+                "source",
+                "session",
+                "chars",
+                "shortened",
+                "cut",
+                "exceeded",
+            },
         )
         self.assertEqual(
             {key: log[0][key] for key in ("event", "agent", "source", "session")},
-            {"event": "UserPromptSubmit", "agent": "codex", "source": None, "session": SESSION},
+            {
+                "event": "UserPromptSubmit",
+                "agent": "codex",
+                "source": None,
+                "session": SESSION,
+            },
         )
 
     def test_a_resumed_compacted_or_forked_session_start_receives_the_projection(self):
@@ -177,7 +193,13 @@ class CodexHook(unittest.TestCase):
                 (entry["message_id"], entry["to"], entry["by"])
                 for entry in entries(self.ledgers / "destinations.jsonl")
             ],
-            [("m-own", {"none": "acknowledgement"}, {"rule": "acknowledgement", "version": 1})],
+            [
+                (
+                    "m-own",
+                    {"none": "acknowledgement"},
+                    {"rule": "acknowledgement", "version": 1},
+                )
+            ],
         )
 
     def test_a_payload_without_an_event_prints_nothing(self):
@@ -196,7 +218,7 @@ class CodexHook(unittest.TestCase):
         self.assertFalse((self.ledgers / "words.jsonl").exists())
 
     def test_a_failed_projection_becomes_a_context_naming_the_failure(self):
-        self.body.unlink()
+        (self.ledgers / "items.jsonl").unlink()
         output = handle_codex(self.payload(), self.home)
         self.assertIn("projection failed", self.context(output))
         self.assertIn(str(self.body), self.context(output))

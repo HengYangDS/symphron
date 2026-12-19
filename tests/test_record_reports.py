@@ -135,7 +135,11 @@ class DefectsFoundByReview(Case):
 
         self.write_config(scope=[self.inside])
         handle_hermes(
-            {"hook_event_name": "pre_llm_call", "session_id": SESSION, "cwd": str(self.inside)},
+            {
+                "hook_event_name": "pre_llm_call",
+                "session_id": SESSION,
+                "cwd": str(self.inside),
+            },
             self.home,
             today="2026-12-10",
         )
@@ -249,7 +253,9 @@ class DefectsFoundByReview(Case):
         self.assertIn('until = "2099-01-01"', written)
         self.assertIn('[unrelated]\nkey = "value"\n', written)
 
-    def test_status_accepts_an_expired_record_and_a_record_in_force_sharing_a_session(self):
+    def test_status_accepts_an_expired_record_and_a_record_in_force_sharing_a_session(
+        self,
+    ):
         self.write_config(scope=None, sessions=[SESSION], until="2020-01-01")
         with (self.home / "config.toml").open("a", encoding="utf-8") as config:
             config.write(
@@ -320,7 +326,7 @@ class DefectsFoundByReview(Case):
     def test_status_reads_the_last_delivery_and_every_carrier_from_the_log(self):
         self.write_config(scope=[self.inside])
         ledgers = self.home / "records" / "invented"
-        ledgers.mkdir(parents=True)
+        ledgers.mkdir(parents=True, exist_ok=True)
         lines = [
             json.dumps({"at": "2031-01-01T18:20:00Z", "chars": 100, "agent": "claude-code"}),
             "not a line",

@@ -104,7 +104,9 @@ class Note(unittest.TestCase):
         self.assertEqual(config.read_bytes(), before)
         self.assertEqual(note.read_text(encoding="utf-8"), '{"body": "previous"}\n')
 
-    def test_init_refuses_a_session_a_record_in_force_serves_even_when_the_new_one_ended(self):
+    def test_init_refuses_a_session_a_record_in_force_serves_even_when_the_new_one_ended(
+        self,
+    ):
         config = self.home / "config.toml"
         config.write_text(
             f'[[record]]\nname = "old"\nbody = "{self.body}"\n'
@@ -115,7 +117,9 @@ class Note(unittest.TestCase):
         outside = self.home.parent / "outside"
         outside.mkdir()
         code, out = self.init(
-            extra=["--session", "sess-1", "--name", "new"], scope=outside, until="2020-01-01"
+            extra=["--session", "sess-1", "--name", "new"],
+            scope=outside,
+            until="2020-01-01",
         )
         self.assertEqual(code, 1)
         self.assertIn("'old' already serves sess-1", out)
@@ -183,7 +187,7 @@ class Note(unittest.TestCase):
     def test_init_imports_an_existing_body_into_the_ledger(self):
         code, out = self.init()
         self.assertEqual(code, 0, out)
-        from symphron.record.items import ledger_path, load, original_path, render
+        from symphron.record import ledger_path, load, original_path, render
 
         original = BODY.encode("utf-8")
         self.assertEqual(original_path(self.ledgers).read_bytes(), original)
@@ -202,7 +206,7 @@ class Note(unittest.TestCase):
         fresh = self.body.parent / "new.md"
         code, out = self.init(extra=["--new", "--name", "record"], body=fresh)
         self.assertEqual(code, 0, out)
-        from symphron.record.items import ledger_path, load, render
+        from symphron.record import ledger_path, load, render
 
         self.assertEqual(ledger_path(self.ledgers).read_bytes(), b"")
         self.assertEqual(load(self.ledgers), {})

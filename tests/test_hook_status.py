@@ -34,7 +34,7 @@ class LocalTime(HookCase):
         self.assertTrue(lines[1].startswith("Ledgers not updated yet"), lines[1])
 
     def test_a_failed_projection_still_says_the_time(self):
-        self.body.unlink()
+        (self.ledgers / "items.jsonl").unlink()
         for event, more, first in (
             ("UserPromptSubmit", {}, "The person's message of this turn arrived at"),
             ("SessionStart", {"source": "compact"}, "The session was compacted"),
@@ -56,7 +56,8 @@ class LocalTime(HookCase):
     def test_a_stamp_the_local_clock_cannot_show(self):
         (self.ledgers / "status").mkdir(parents=True)
         (self.ledgers / "status" / f"{SESSION}.json").write_text(
-            json.dumps({"state": "done", "updated_at": "0001-01-01T00:00:00Z"}), encoding="utf-8"
+            json.dumps({"state": "done", "updated_at": "0001-01-01T00:00:00Z"}),
+            encoding="utf-8",
         )
         context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z", zone=SEASONAL)
         self.assertEqual(context.splitlines()[1], "Ledgers updated 0001-01-01T00:00:00Z.")
@@ -80,7 +81,11 @@ class LocalTime(HookCase):
         path = self.ledgers / "status" / f"{SESSION}.json"
         for status, said in (
             (
-                {"state": "failed", "failed_at": "2031-01-01T18:00:00Z", "error": "invented"},
+                {
+                    "state": "failed",
+                    "failed_at": "2031-01-01T18:00:00Z",
+                    "error": "invented",
+                },
                 f"Ledger update failed at 2031-01-01 23:45:00{OFFSET}: invented.",
             ),
             (
@@ -95,7 +100,8 @@ class LocalTime(HookCase):
     def test_a_status_time_the_hook_did_not_stamp(self):
         (self.ledgers / "status").mkdir(parents=True)
         (self.ledgers / "status" / f"{SESSION}.json").write_text(
-            json.dumps({"state": "done", "updated_at": "yesterday evening"}), encoding="utf-8"
+            json.dumps({"state": "done", "updated_at": "yesterday evening"}),
+            encoding="utf-8",
         )
         self.assertIn(
             "Ledgers updated yesterday evening.",
