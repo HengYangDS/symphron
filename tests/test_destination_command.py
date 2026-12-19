@@ -196,6 +196,82 @@ class DestinationCommand(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("other", out)
 
+    def expired(self):
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.home.parent / "work"}"]\nuntil = "2020-01-01"\n',
+            encoding="utf-8",
+        )
+
+    def test_set_and_list_refuse_an_expired_record(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        self.expired()
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--item",
+            "G-1",
+            "--agent",
+            "a",
+            "--session",
+            "s",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("expired", out)
+        code, out = self.run_cli("destination", "list", "--record", "invented")
+        self.assertEqual(code, 1)
+        self.assertIn("expired", out)
+        self.assertFalse(destinations.ledger_path(self.ledgers).exists())
+        self.assertFalse(destinations.mark_path(self.ledgers).exists())
+
+    def test_list_without_a_name_skips_an_expired_record(self):
+        self.add_words(word("m-1", "还在这份记录里"))
+        root = self.home.parent
+        (root / "old").mkdir()
+        (root / "current").mkdir()
+        other_body = root / "other.md"
+        other_body.write_text(BODY, encoding="utf-8")
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{root / "old"}"]\nuntil = "2020-01-01"\n'
+            f'\n[[record]]\nname = "other"\nbody = "{other_body}"\n'
+            f'scope = ["{root / "current"}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        other_ledgers = self.home / "records" / "other"
+        append(other_ledgers / "words.jsonl", [word("m-2", "在另一份里")], key=word_key)
+        code, out = self.run_cli("destination", "list")
+        self.assertEqual(code, 0, out)
+        self.assertIn("在另一份里", out)
+        self.assertNotIn("还在这份记录里", out)
+        self.assertFalse(destinations.ledger_path(self.ledgers).exists())
+
+    def test_set_refuses_a_body_that_cannot_be_read(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        self.body.unlink()
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--item",
+            "G-1",
+            "--agent",
+            "a",
+            "--session",
+            "s",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("symphron destination:", out)
+        self.assertIn("cannot be read", out)
+        self.assertEqual(self.stored(), [])
+
     def test_list_says_so_when_nothing_is_without_a_destination(self):
         self.add_words(word("m-1", "继续"))
         code, out = self.run_cli("destination", "list", "--record", "invented")

@@ -140,6 +140,15 @@ class DestinationLedger(unittest.TestCase):
             {("m-1", "hash-m-1"): second},
         )
 
+    def test_latest_skips_an_entry_that_is_not_a_destination(self):
+        self.add_words(word("m-1", "继续"))
+        append(
+            destinations.ledger_path(self.ledgers),
+            [{"kind": "other", "message_id": "m-1", "sha256": "hash-m-1"}],
+        )
+        self.assertEqual(destinations.latest(entries(destinations.ledger_path(self.ledgers))), {})
+        self.assertEqual(destinations.undestined(self.ledgers), [(0, word("m-1", "继续"))])
+
     def test_own_typed_predicate(self):
 
         own = word("m-1", "继续")

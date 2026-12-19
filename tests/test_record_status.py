@@ -62,6 +62,24 @@ class ReportingTheRecord(Case):
         self.assertEqual(code, 0, out)
         self.assertIn("  destinations: 1 with one, 1 without, 0 by rule\n", out)
 
+    def test_status_reports_a_damaged_destinations_ledger_not_crashes(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        ledgers.mkdir(parents=True)
+        (ledgers / "destinations.jsonl").write_text('{"kind": "destination"}\n', encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  destinations: cannot be read", out)
+
+    def test_status_reports_a_damaged_words_ledger_not_crashes(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        ledgers.mkdir(parents=True)
+        (ledgers / "words.jsonl").write_text("not a ledger line\n", encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  destinations: cannot be read", out)
+
     def test_status_names_an_expired_record(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
         code, out = self.run_cli("record", "status")

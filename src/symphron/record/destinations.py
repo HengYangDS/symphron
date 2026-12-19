@@ -54,7 +54,7 @@ def latest(entries_: Iterable[object]) -> dict[tuple[str, str], dict]:
     found: dict[tuple[str, str], dict] = {}
     for entry in entries_:
         pair = _identity(entry)
-        if pair is not None and isinstance(entry, dict):
+        if pair is not None and isinstance(entry, dict) and entry.get("kind") == "destination":
             found[pair] = entry
     return found
 
@@ -192,6 +192,8 @@ def counts(ledgers: Path) -> dict:
 
 def status_line(found: dict) -> str:
     """The `record status` line that reports destination counts."""
+    if "fault" in found:
+        return f"  destinations: cannot be read ({found['fault']})"
     return (
         f"  destinations: {found['destined']} with one, {found['undestined']} without, "
         f"{found['rule']} by rule"
@@ -231,7 +233,11 @@ def set_destination(
     if len({word.get("sha256") for word in own}) > 1:
         raise DestinationFault(f"message {message!r} has more than one text in the words ledger")
     if item is not None:
-        ids = {found.id for found in parse_body(body_path.read_text(encoding="utf-8"))}
+        try:
+            text = body_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise DestinationFault(f"the body {body_path} cannot be read ({error})") from None
+        ids = {found.id for found in parse_body(text)}
         if item not in ids:
             raise DestinationFault(f"item {item!r} is not in the body {body_path}")
     entry = {
@@ -366,8 +372,9 @@ def command(argv: list[str], home: Path, write) -> int:
         if limit < 0:
             print(usage, file=sys.stderr)
             return 2
+    today = dt.date.today()
     try:
-        declared = records(home, dt.date.today())
+        declared = records(home, today)
     except ConfigFault as fault:
         print(f"symphron destination: {fault}", file=sys.stderr)
         return 1
@@ -377,6 +384,12 @@ def command(argv: list[str], home: Path, write) -> int:
         if not declared:
             print(f"symphron destination: no record named {name}", file=sys.stderr)
             return 1
+        if declared[0]["until"] < today:
+            expired = declared[0]["until"].isoformat()
+            print(f"symphron destination: record {name} expired on {expired}", file=sys.stderr)
+            return 1
+    else:
+        declared = [record for record in declared if record["until"] >= today]
     now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         if command == "set":
