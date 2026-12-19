@@ -49,7 +49,7 @@ from .state import (
     reading_key,
     store_readings,
 )
-from .view import BodyFault, Item, Projection, parse_body, project, verify_quotes
+from .view import BodyFault, Item, Projection, body_defects, parse_body, project, verify_quotes
 
 __all__ = [
     "BodyFault",
@@ -71,6 +71,7 @@ __all__ = [
     "adopt",
     "answer_text",
     "append",
+    "body_defects",
     "change",
     "collapse",
     "committed_entries",

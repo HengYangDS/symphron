@@ -9,7 +9,7 @@ from pathlib import Path
 
 from test_state import Ledgers, at, said, shown
 
-from symphron.record import adopt, change, project, read
+from symphron.record import adopt, body_defects, change, parse_body, project, read
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -112,6 +112,22 @@ def projections(language: str) -> dict[str, list[str]]:
         )
         steps["confirmed"] = run(10)
         return steps
+
+
+def fenced(text: str, tag: str) -> list[str]:
+    """The fenced blocks of one tag, in order, without their fences."""
+    found, current, kind = [], None, ""
+    for line in text.splitlines():
+        if line.startswith("```"):
+            if current is None:
+                kind, current = line.strip()[3:], []
+            else:
+                if kind == tag:
+                    found.append("\n".join(current) + ("\n" if current else ""))
+                current = None
+        elif current is not None:
+            current.append(line)
+    return found
 
 
 def blocks(case_text: str) -> list[list[str]]:
@@ -245,6 +261,30 @@ class GuideFiles(unittest.TestCase):
                     continue
                 with self.subTest(page=str(page.relative_to(ROOT)), target=target):
                     self.assertTrue((page.parent / target.split("#")[0]).resolve().is_file())
+
+
+class SampleBodies(unittest.TestCase):
+    def test_each_case_shows_the_generated_body_adopt_writes(self):
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                text = (DOCS / language / "case.md").read_text(encoding="utf-8")
+                sample = fenced(text, "markdown")[0]
+                with tempfile.TemporaryDirectory() as folder:
+                    ledgers, body = Ledgers(folder), Path(folder) / "record.md"
+                    body.write_text(sample, encoding="utf-8")
+                    adopt(ledgers.readings.parent, body, at(3))
+                    self.assertEqual(body.read_text(encoding="utf-8"), sample)
+                    self.assertEqual(body_defects(parse_body(sample), body), [])
+
+    def test_each_guide_sample_has_no_body_defects(self):
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
+                sample = fenced(text, "markdown")[0]
+                with tempfile.TemporaryDirectory() as folder:
+                    body = Path(folder) / "record.md"
+                    body.write_text(sample, encoding="utf-8")
+                    self.assertEqual(body_defects(parse_body(sample), body), [])
 
 
 class CaseProjections(unittest.TestCase):

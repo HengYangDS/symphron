@@ -16,7 +16,7 @@ from .config import NAME, ConfigFault, _day, path_of, real, records
 from .config import extend as config_extend
 from .destinations import counts
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
-from .record import LedgerFault
+from .record import LedgerBusy, LedgerFault, RewrittenWords, entries
 from .view import BodyFault, body_defects, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
@@ -353,6 +353,14 @@ def declare(
         raise RecordFault(
             f"the ledger folder {ledgers} already holds items; choose another `--name`"
         )
+    readings_ledger = ledgers / "readings.jsonl"
+    if readings_ledger.exists():
+        try:
+            list(entries(readings_ledger))
+        except (LedgerFault, OSError) as error:
+            raise RecordFault(
+                f"the readings ledger {readings_ledger} cannot be read ({error})"
+            ) from None
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
         reading.replace_file(config, encoded)
@@ -363,6 +371,6 @@ def declare(
             start(ledgers, path)
         else:
             adopt(ledgers, path, dt.datetime.now(dt.UTC).strftime(STAMP))
-    except ItemFault as error:
+    except (ItemFault, LedgerBusy, LedgerFault, RewrittenWords) as error:
         raise RecordFault(f"the record is declared, but {error}") from None
     return _report(added, today)

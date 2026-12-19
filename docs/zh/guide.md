@@ -64,6 +64,7 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
 - Words: 「2.0 之前别把公开接口改坏了。」
 - Reading: 2.0 发布之前，响应里的字段不删、不改名、不改类型；可以加新字段。
 - Relations: limits T-1.
+- Held by: none (a standing rule)
 ```
 
 - 标题写成 `### <编号> · <层级> · <状态>`。语法接受哪些层级和状态、哪些状态会被送出，见 `conventions.toml` 的 `[body]`。`Words`、`Reading` 这些字段名，`constraint`、`active` 这些层级名和状态名，都照原样用英文。

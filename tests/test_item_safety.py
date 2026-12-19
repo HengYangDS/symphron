@@ -142,6 +142,19 @@ class BodyFailure(Base):
             self.add("T-2")
         self.assertEqual(list(load(self.ledgers)), ["T-1"])
 
+    def test_a_declaration_note_that_cannot_be_written_names_the_new_version(self):
+        self.add("T-1")
+        note = self.ledgers / "declared.json"
+        note.unlink()
+        note.mkdir()
+        with self.assertRaises(ItemFault) as raised:
+            self.add("T-2")
+        message = str(raised.exception)
+        self.assertIn("the ledger and the body hold the new version", message)
+        self.assertIn("symphron record render --record NAME", message)
+        self.assertIn("T-2", load(self.ledgers))
+        self.assertIn("### T-2 ", self.body.read_text(encoding="utf-8"))
+
 
 class HeldLock(Base):
     def test_another_writer_waits_for_the_record_lock(self):
@@ -312,6 +325,23 @@ class AdoptRefusals(Base):
         (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         with self.assertRaises(LedgerFault):
             adopt(self.ledgers, self.body, NOW)
+        self.assertFalse(ledger_path(self.ledgers).exists())
+        self.assertFalse(original_path(self.ledgers).exists())
+
+    def test_adopt_refuses_a_readings_entry_lacking_a_version_before_writing(self):
+        from symphron.record import append
+
+        self.body.write_text(
+            "### G-1 · goal · active\n\n- Words: 「keep it」\n- Reading: a reading\n",
+            encoding="utf-8",
+        )
+        append(
+            self.ledgers / "readings.jsonl",
+            [{"kind": "reading", "entry": "G-1", "text": "a reading"}],
+        )
+        with self.assertRaises(ItemFault) as raised:
+            adopt(self.ledgers, self.body, NOW)
+        self.assertIn("lacks its entry or version", str(raised.exception))
         self.assertFalse(ledger_path(self.ledgers).exists())
         self.assertFalse(original_path(self.ledgers).exists())
 

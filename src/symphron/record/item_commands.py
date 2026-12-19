@@ -32,7 +32,7 @@ from .items import (
     render,
     require_ledger,
 )
-from .record import append, conventions, ledger_lock
+from .record import append, conventions, entries, ledger_lock
 from .state import Reading, reading_entry, reading_key
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -140,7 +140,13 @@ def _finish_body(ledgers: Path, target: Path, scratch: Path, data: bytes, body_p
             f"the body {body_path} cannot be replaced ({error}); the ledger holds the new "
             "version; run `symphron record render --record NAME`"
         ) from None
-    update_declared(ledgers, data)
+    try:
+        update_declared(ledgers, data)
+    except ItemFault as error:
+        raise ItemFault(
+            f"{error}; the ledger and the body hold the new version; once the note can be "
+            "written, run `symphron record render --record NAME`"
+        ) from None
 
 
 def _apply(
@@ -489,9 +495,11 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
                 f"{original_path(ledgers)} already exists; move it away before importing the body"
             )
         try:
-            latest_texts(ledgers)  # refuse a damaged readings ledger before writing anything
+            stored = list(entries(ledgers / "readings.jsonl"))
         except OSError as error:
             raise ItemFault(f"the readings ledger cannot be read ({error})") from None
+        # refuse a damaged readings ledger, or an entry it cannot read, before writing anything
+        _reading_prepare(readings_pairs, now, False)(stored)
         items = {entry["id"]: entry for entry in batch}
         texts = dict(readings_pairs)
         staged = _stage_body(body_path, items, texts)
