@@ -17,7 +17,7 @@ from importlib import metadata
 from pathlib import Path
 
 from symphron import reading
-from symphron.record.destinations import DESTINATION_USAGE, command
+from symphron.record.destinations import DESTINATION_USAGE, command, status_line
 
 
 def _home() -> Path:
@@ -205,6 +205,7 @@ def _status_lines(found: list[dict]) -> str:
             )
         counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
         lines.append(f"  items: {record['total']} ({counts or 'none'})")
+        lines.append(status_line(record["destinations"]))
         if not record.get("fault"):
             defects = record["defects"]
             lines.append(f"  body defects: {len(defects) if defects else 'none'}")
