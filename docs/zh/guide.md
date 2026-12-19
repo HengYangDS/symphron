@@ -109,30 +109,31 @@ Hermes 的钩子在它的网关进程里运行，所以要设 `SYMPHRON_HOME`，
 - 只要理解的不同读法会改变 Agent 的做法，它就要复述：动这项要求之前、这项要求改过之后、你的话能读出不止一种意思时。一次只复述一项，格式照上面那段。
 - 动一项要求允许的操作之前，Agent 要读整项，不能只看投影里的那一行。投影里的一行只是提醒，正文才是那项要求。
 
-## 看判断侧车给的提案
+## 目的地
 
-Symphron 可以让一个外部的判断命令给每条 Claude Code 消息提一份读法草案（`config.toml` 里的 `[judge]` 表，命令放在本仓库之外）：
+你自己打出的每条消息都要在记录正文里有个目的地：正文里的某项编号，或者没有，配一个
+`conventions.toml` 里 `[destinations]` 表列出的原因码（`acknowledgement`、`question`、`answer`）。
+目的地记在账本旁的 `destinations.jsonl` 里，每条写明消息的编号和原话哈希、目的地、记录人（规则及其
+版本，或 Agent 及其会话）和 UTC 时间；同一条消息以最新一条为准，早先的留着。控件回答、转述的话和
+来源未定的消息都不需要。
 
-```toml
-[judge]
-command = "/absolute/path/to/your-judge"
-args = ["--timeout", "8"]   # 可选
-timeout_seconds = 8         # 可选；缺省值在 conventions.toml
+每轮结束时，钩子先存下你的原话，再对每条还没有目的地的自己打出的消息套用确认规则：去掉所有空白并
+折叠大小写后，如果文本在 `[destinations]` 的词表里、长度也不超过上限，规则就记下一条目的地为没有、
+原因为 `acknowledgement`。钩子第一次还会在账本旁写 `destinations.json`，记下当时已存的原话条数；在
+那之前存的消息算作更早的积压。
+
+投影里有一节「No destination yet」，列出标记之后存入、还没有目的地的消息，按列表上限取最新的若干
+条，并给出更早的条数；投影到了预算上限时，这一节会缩短或略去。
+
+剩下的消息由 Agent 用下面的命令记下目的地：
+
+```text
+symphron destination set --record NAME --message ID (--item ITEM | --none REASON) --agent AGENT --session ID
 ```
 
-每个回合结束时，钩子先更新账本，再判断你最后发的那条消息，把结果追加到账本旁的 `proposals.jsonl`。提案不会自动生效：原话、读法和记录正文都不改。判断命令找不到、出错退出、超时、输出不是一个 JSON 对象，或给出未知的类别，都记成一条带原因的弃权。认可类回答（`confirm`、`reject`、`no_change`）只有整条消息在记录自己的答案表里、并且有一条已存的复述时才留下，否则也记成弃权。没有 `[judge]` 表时钩子不写提案。
-
-`symphron proposals [--record NAME] [--limit N]` 打印已存的提案：每条提案一张卡，带原话、类别、置信度、读法和证据；每条弃权一行；最后给出无关回答的条数。这个命令只读。
-
-`symphron proposals review [--record NAME]` 让你在终端里逐张审卡，从最新的开始。出卡之前，最新一次回答是因钩子到期或模型还没载入而弃权的消息，会用 `[judge] review_timeout_seconds` 给的较长时限重新判断一次（哪些原因重判，列在 `[judge] retry_reasons` 里；弃权原因以其中某项开头就重判）；新回答作为一条 `rejudge` 记录追加到 `proposals.jsonl`。每张卡：
-
-- 直接回车：按提案接受；
-- 打个级别序号（`[body] levels` 的第几个）：改级别后接受；打 `e` 再写一行：改读法后接受（空行保留原读法）；序号加 `e`（如 `2e`）：两样都改；
-- `r` 拒绝；`s` 跳过，下次再审；`q` 或输入结束则停下。
-
-每个决定立即追加到账本旁的 `reviews.jsonl`，记下你保留的级别和读法、判断提议的级别和读法、以及卡片在屏幕上停留的秒数。审过的消息不再出现，存下的决定也不能再改。Symphron 不写记录正文：给 Agent 的投影在状态行后面多一行，写明有多少张已接受的卡片正文还没引用，并告诉你下面这条命令。
-
-`symphron proposals --accepted [--record NAME]` 列出这些卡片和要写的级别、读法；某条消息一旦被正文某项的 `Words` 引文原文引用，且这条引文不在别的已接受卡片里出现，就算写进去了。`symphron proposals --stats [--record NAME]` 打印审卡的各项指标：接受和拒绝的卡数，接受的卡里改过级别、改过读法的比例，每张卡秒数的中位数和平均数，以及还在等的卡片和弃权数。
+`symphron destination list [--record NAME] [--limit N]` 先套用确认规则，再按从早到晚打印仍没有目的地
+的消息；不带 `--record` 时读每份记录。`symphron record status` 会为每份记录报告：有目的地的自己打出
+的消息多少条、没有的多少条、由规则决定的多少条。
 
 ## 怎么量效果
 

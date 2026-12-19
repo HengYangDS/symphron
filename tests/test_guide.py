@@ -171,7 +171,7 @@ class GuideFiles(unittest.TestCase):
         self.assertEqual(
             section,
             "\nThe guide covers what Symphron solves, installing it from a release tag, writing a"
-            " record, daily\nuse, reading proposals from a judge sidecar, measuring the effect and"
+            " record, daily\nuse, destinations, measuring the effect and"
             " uninstalling: [English](docs/en/guide.md), [中文](docs/zh/guide.md).\n"
             "A worked case follows one instruction through a correction, a compaction and a switch"
             " of agent:\n[English](docs/en/case.md), [中文](docs/zh/case.md).\n",
@@ -184,23 +184,30 @@ class GuideFiles(unittest.TestCase):
                 self.assertIsNone(re.search(r"\b\d+\.\d+(\.\d+)?\b(?<!2\.0)", text))
                 self.assertIn("CHANGELOG.md", text)
 
-    def test_the_readme_and_indexes_name_the_judge_proposals_section(self):
+    def test_the_readmes_and_guides_name_the_destinations_section(self):
         pages = {
-            ROOT / "README.md": "reading proposals from a judge sidecar",
-            DOCS / "en" / "README.md": "reading proposals from a judge sidecar",
-            DOCS / "zh" / "README.md": "看判断侧车给的提案",
+            ROOT / "README.md": "destinations",
+            DOCS / "en" / "README.md": "destinations",
+            DOCS / "zh" / "README.md": "目的地",
         }
         for page, phrase in pages.items():
             with self.subTest(page=str(page.relative_to(ROOT))):
                 self.assertIn(phrase, page.read_text(encoding="utf-8"))
-        headings = {
-            "en": "## Reading proposals from a judge sidecar",
-            "zh": "## 看判断侧车给的提案",
-        }
+        headings = {"en": "## Destinations", "zh": "## 目的地"}
         for language, heading in headings.items():
             with self.subTest(language=language):
                 text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
-                self.assertIn(heading, text)
+                self.assertIn(heading + "\n", text)
+        en = (DOCS / "en" / "guide.md").read_text(encoding="utf-8")
+        section = en.split("## Destinations\n", 1)[1].split("\n## ", 1)[0]
+        for phrase in (
+            "symphron destination set",
+            "symphron destination list",
+            "acknowledgement rule",
+            "symphron record status",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
 
     def test_each_guide_states_the_supported_platforms(self):
         statements = {

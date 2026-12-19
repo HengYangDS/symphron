@@ -109,56 +109,37 @@ Three habits make the record useful, and they belong in the same convention abov
 - The agent restates its reading of an item whenever its reading could change what it does: before acting on the item, when the item changed, and when the person's words admit more than one reading. It restates one item at a time, in the form above.
 - Before an action an item allows, the agent reads the whole item, not only its projection line. A projection line is a reminder; the body is the item.
 
-## Reading proposals from a judge sidecar
+## Destinations
 
-Symphron can ask an external judge command to propose a reading of each message you send through
-Claude Code (`[judge]` in `config.toml`, a command outside this repository):
+Each message you type yourself needs a destination in the record body: an item id the body holds,
+or none with a reason code from the `[destinations]` table in `conventions.toml`
+(`acknowledgement`, `question`, `answer`). A destination is an entry in `destinations.jsonl`
+beside the ledgers, naming the message by its id and text hash, the destination, who wrote it (the
+rule and its version, or an agent and its session) and the UTC time; the latest entry for a
+message is in force and earlier ones stay. Control answers, relayed words and pending-origin words
+need none.
 
-```toml
-[judge]
-command = "/absolute/path/to/your-judge"
-args = ["--timeout", "8"]   # optional
-timeout_seconds = 8         # optional; the default is in conventions.toml
+At the end of each turn, after storing your words, the hook applies the acknowledgement rule to
+every own typed message without a destination: when the text with all whitespace removed and case
+folded is in the list under `[destinations]` within the length limit, the rule records a
+destination of none with reason `acknowledgement`. The hook also writes `destinations.json` beside
+the ledgers the first time, holding the number of words already stored, so messages stored before
+that are older backlog.
+
+The projection carries a `## No destination yet` section listing the messages stored since the
+mark that still have no destination, newest last up to the list limit, and the count of older
+ones; when the projection is at its budget the section is shortened or left out.
+
+The agent gives the remaining messages a destination with:
+
+```text
+symphron destination set --record NAME --message ID (--item ITEM | --none REASON) --agent AGENT --session ID
 ```
 
-At the end of a turn, after the ledgers are updated, the hook judges the latest message you sent
-and appends the answer to `proposals.jsonl` beside the ledgers. The proposal is not applied: your
-words, readings and the record body are not changed. A judge that is missing, exits with an error,
-times out, writes something that is not one JSON object, or answers with an unknown kind is
-recorded as an abstention with its reason. An answer about agreement (`confirm`, `reject`,
-`no_change`) is kept only when the whole message is on the record's own answer list and a
-restatement is stored; otherwise it is an abstention too. Without a `[judge]` table the hook writes
-no proposals.
-
-`symphron proposals [--record NAME] [--limit N]` prints the stored proposals: one card per proposed
-reading with its message, kind, confidence, reading and evidence, one line per abstention, and the
-count of unrelated answers. It reads only.
-
-`symphron proposals review [--record NAME]` lets you answer the cards in the terminal, one at a
-time, newest first. Before the first card, a message whose latest answer is an abstention because
-the hook's deadline was reached or the model was not loaded yet is judged again with the longer
-limit `[judge] review_timeout_seconds` names (every reason it retries is on `[judge]
-retry_reasons`); the new answer is appended to `proposals.jsonl` as a `rejudge` entry. For each
-card:
-
-- Enter accepts it as proposed;
-- a level's number (1 for the first of `[body] levels`) accepts it with that level, and `e` then
-  a line accepts it with your reading (an empty line keeps the old one); a number followed by `e`,
-  such as `2e`, does both;
-- `r` rejects it, `s` skips it for the next review, `q` or the end of input stops.
-
-Each verdict is appended at once to `reviews.jsonl` beside the ledgers, with the level and reading
-you kept, what the judge proposed, and the seconds the card was on screen; a reviewed message is
-not shown again, and a verdict cannot be changed once stored. Symphron never edits the record body:
-when the agent's projection goes out, one line after the status says how many accepted cards the
-body does not yet quote and names the command below.
-
-`symphron proposals --accepted [--record NAME]` lists those accepted cards with the level and
-reading to write; a message counts as written once an item's `Words` quote appears in it verbatim,
-and in no other accepted message.
-`symphron proposals --stats [--record NAME]` prints the review measures: accepted and rejected
-cards, the share of accepted cards whose level and whose reading you changed, the median and mean
-seconds per card, and the cards and abstentions still waiting.
+`symphron destination list [--record NAME] [--limit N]` applies the acknowledgement rule and prints
+the own typed messages that still have no destination, oldest first; without `--record` it reads
+every record. `symphron record status` reports for each record how many own typed messages have a
+destination, how many have none, and how many the rule decided.
 
 ## Measure the effect
 
