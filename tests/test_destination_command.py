@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import append, destinations, entries, word_key
+from symphron.record import adopt, append, destinations, entries, word_key
 
 BODY = "### G-1 · goal · active\n\n- Words: 「keep it」.\n"
 
@@ -46,6 +46,7 @@ class DestinationCommand(unittest.TestCase):
             encoding="utf-8",
         )
         self.ledgers = self.home / "records" / "invented"
+        adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
 
     def run_cli(self, *arguments):
         out = io.StringIO()
@@ -159,6 +160,28 @@ class DestinationCommand(unittest.TestCase):
                 self.assertIn(needle, out)
         self.assertEqual(self.stored(), [])
 
+    def test_set_refuses_an_item_destination_without_the_items_ledger(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        for suffix in ("", ".head"):
+            (self.ledgers / f"items.jsonl{suffix}").unlink()
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--item",
+            "G-1",
+            "--agent",
+            "claude-code",
+            "--session",
+            "s-1",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("record import --record NAME", out)
+        self.assertEqual(self.stored(), [])
+
     def test_list_applies_the_rule_and_lists_the_rest_oldest_first(self):
         self.add_words(
             word("m-1", "继续", timestamp="2026-12-19T08:00:00.000Z"),
@@ -250,9 +273,9 @@ class DestinationCommand(unittest.TestCase):
         self.assertNotIn("还在这份记录里", out)
         self.assertFalse(destinations.ledger_path(self.ledgers).exists())
 
-    def test_set_refuses_a_body_that_cannot_be_read(self):
+    def test_set_refuses_an_item_destination_when_the_items_ledger_cannot_be_read(self):
         self.add_words(word("m-1", "把导出格式改成 CSV"))
-        self.body.unlink()
+        (self.ledgers / "items.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.run_cli(
             "destination",
             "set",
@@ -269,7 +292,7 @@ class DestinationCommand(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("symphron destination:", out)
-        self.assertIn("cannot be read", out)
+        self.assertIn("items ledger cannot be read", out)
         self.assertEqual(self.stored(), [])
 
     def test_list_says_so_when_nothing_is_without_a_destination(self):

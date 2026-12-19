@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .items import ItemFault, latest_texts, ledger_path, load
+from .items import latest_texts, load, require_ledger
 from .items import render as render_items
 from .record import conventions, entries
 from .state import StateFault, collapse, compute
@@ -248,11 +248,7 @@ def project(
     nameable = re.compile(conventions()["body"]["item_id"])
     budget = budget if budget is not None else rules["budget"]
     ledgers_dir = readings_path.parent
-    if not ledger_path(ledgers_dir).exists():
-        raise ItemFault(
-            "the record has no items ledger; import its body with "
-            "`symphron record import --record NAME`"
-        )
+    require_ledger(ledgers_dir)
     text = render_items(load(ledgers_dir), latest_texts(ledgers_dir))
     items = parse_body(text)
     rows = list(entries(words_path) if words is None else words)

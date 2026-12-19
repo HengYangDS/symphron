@@ -242,10 +242,13 @@ def _status_lines(found: list[dict]) -> str:
                 f"  body sha256: declared {record['declared']}, now {record['current']}"
                 f"{'' if record['unchanged'] else ' (changed outside the product)'}"
             )
-        counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
-        lines.append(f"  items: {record['total']} ({counts or 'none'})")
+            if record.get("changed"):
+                lines.append(f"  body changed outside the product: {record['changed']}")
+        if record.get("items") is not None:
+            counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
+            lines.append(f"  items: {record['total']} ({counts or 'none'})")
         lines.append(destinations.status_line(record["destinations"]))
-        if not record.get("fault"):
+        if not record.get("fault") and record.get("items") is not None:
             defects = record["defects"]
             lines.append(f"  body defects: {len(defects) if defects else 'none'}")
             lines.extend(f"    {defect}" for defect in defects)

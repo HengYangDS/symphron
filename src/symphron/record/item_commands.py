@@ -23,6 +23,7 @@ from .items import (
     load,
     original_path,
     render,
+    require_ledger,
 )
 from .record import append, conventions
 from .state import Reading, reading_entry, reading_key
@@ -36,14 +37,6 @@ def _now() -> str:
 
 def item_key(entry: dict) -> tuple:
     return ("item", entry["id"], entry["version"])
-
-
-def _require_ledger(ledgers: Path) -> None:
-    if not ledger_path(ledgers).exists():
-        raise ItemFault(
-            "the record has no items ledger; import its body with "
-            "`symphron record import --record NAME`"
-        )
 
 
 def _reading_prepare(pairs: list[tuple[str, str]], now: str, refuse_same: bool):
@@ -245,7 +238,7 @@ def add(
     by: dict,
     now: str,
 ) -> dict:
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items, texts = load(ledgers), latest_texts(ledgers)
     _guard_body(ledgers, body_path, items, texts)
     if not _writer(by):
@@ -295,7 +288,7 @@ def change(
     by: dict,
     now: str,
 ) -> dict:
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items, texts = load(ledgers), latest_texts(ledgers)
     _guard_body(ledgers, body_path, items, texts)
     if not _writer(by):
@@ -326,7 +319,7 @@ def change(
 
 
 def read(ledgers: Path, body_path: Path, *, id: str, text: str, by: dict, now: str) -> dict:
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items, texts = load(ledgers), latest_texts(ledgers)
     _guard_body(ledgers, body_path, items, texts)
     if not _writer(by):
@@ -344,7 +337,7 @@ def read(ledgers: Path, body_path: Path, *, id: str, text: str, by: dict, now: s
 
 
 def set_state(ledgers: Path, body_path: Path, *, id: str, state: str, by: dict, now: str) -> dict:
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items, texts = load(ledgers), latest_texts(ledgers)
     _guard_body(ledgers, body_path, items, texts)
     if not _writer(by):
@@ -363,7 +356,7 @@ def set_state(ledgers: Path, body_path: Path, *, id: str, state: str, by: dict, 
 
 
 def withdraw(ledgers: Path, body_path: Path, *, id: str, by: dict, now: str) -> dict:
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items, texts = load(ledgers), latest_texts(ledgers)
     _guard_body(ledgers, body_path, items, texts)
     if not _writer(by):
@@ -386,7 +379,7 @@ def withdraw(ledgers: Path, body_path: Path, *, id: str, by: dict, now: str) -> 
 def split(
     ledgers: Path, body_path: Path, *, id: str, into: Iterable[str], by: dict, now: str
 ) -> list[dict]:
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items, texts = load(ledgers), latest_texts(ledgers)
     _guard_body(ledgers, body_path, items, texts)
     if not _writer(by):
@@ -498,7 +491,7 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
 
 def render_body(ledgers: Path, body_path: Path) -> int:
     """Write the body again from the ledger, replacing a hand edit; return the item count."""
-    _require_ledger(ledgers)
+    require_ledger(ledgers)
     items = load(ledgers)
     _write_body(ledgers, body_path, items, latest_texts(ledgers))
     return len(items)

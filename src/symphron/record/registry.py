@@ -15,6 +15,7 @@ from .. import reading
 from .config import NAME, ConfigFault, _day, path_of, real, records
 from .config import extend as config_extend
 from .destinations import counts
+from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .record import LedgerFault
 from .view import BodyFault, body_defects, parse_body
 
@@ -51,28 +52,41 @@ def _declared(record: dict) -> str | None:
 
 
 def _report(record: dict, today: dt.date) -> dict:
-    """One record's state. A body that has gone, is not UTF-8, or is one the grammar refuses is
-    reported as such: a body the product cannot read is a state of the record, not a failure to
-    report it."""
-    fault = None
-    try:
-        data = record["body"].read_bytes()
-    except OSError as error:
-        data, fault = None, f"the body cannot be read ({error})"
-    items: dict[str, int] = {}
+    """One record's state. Item counts and defects come from the items ledger; the body is
+    compared with the text the ledger generates, and a body that has gone or cannot be read is
+    reported as such rather than failing the report."""
+    ledger = record["ledgers"]
+    fault, changed = None, None
+    items: dict[str, int] | None = None
     defects: list[str] = []
-    if data is not None:
-        try:
-            parsed = parse_body(data.decode("utf-8"))
-        except UnicodeDecodeError as error:
-            data, fault = None, f"the body cannot be read ({error})"
-        except BodyFault as error:
-            data, fault = None, f"the body cannot be read ({error})"
-        else:
-            items = dict(sorted(Counter(item.state for item in parsed).items()))
-            defects = body_defects(parsed, record["body"])
     declared = _declared(record)
-    current = _digest(data) if data is not None else "unknown"
+    current = "unknown"
+    try:
+        require_ledger(ledger)
+        stored = load(ledger)
+        expected = render(stored, latest_texts(ledger))
+        parsed = parse_body(expected)
+    except ItemFault as error:
+        fault = str(error)
+    except (LedgerFault, BodyFault, OSError) as error:
+        fault = f"the items ledger cannot be read ({error})"
+    else:
+        items = dict(sorted(Counter(item.state for item in parsed).items()))
+        defects = body_defects(parsed, record["body"])
+        try:
+            data = record["body"].read_bytes()
+        except OSError as error:
+            fault = f"the body cannot be read ({error})"
+        else:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError as error:
+                fault = f"the body cannot be read ({error})"
+            else:
+                current = _digest(data)
+                if text != expected:
+                    found = compare(text, expected)
+                    changed = found[0] if found else None
     delivery = _deliveries(record)
     return {
         "name": record["name"],
@@ -84,10 +98,11 @@ def _report(record: dict, today: dt.date) -> dict:
         "expiry": "expired" if record["until"] < today else "in force",
         "declared": declared or "unknown",
         "current": current,
-        "unchanged": data is not None and (declared is None or declared == current),
+        "unchanged": items is not None and fault is None and changed is None,
         "fault": fault,
+        "changed": changed,
         "items": items,
-        "total": sum(items.values()),
+        "total": sum(items.values()) if items is not None else None,
         "defects": defects,
         "update": _update_state(record),
         "delivery": delivery["at"] or "none",
