@@ -28,7 +28,7 @@ At the end of each turn Symphron stores the message verbatim. Ning asks the agen
 ### C-1 · constraint · active
 
 - Words: 「Until 2.0, don't break the public API.」
-- Reading (inference, likely): Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
+- Reading: Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
 - Relations: limits T-1.
 
 ## Tasks
@@ -78,10 +78,10 @@ The agent adds Ning's answer to C-1's words (it was stored as Ning's reply in th
 
 ```markdown
 - Words: 「Until 2.0, don't break the public API.」 「Renaming is fine if the old name keeps working until 2.0.」
-- Reading (inference, likely): Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.
+- Reading: Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.
 ```
 
-Symphron stores the new text as version 2 on the next prompt, and the agent restates it in plain text:
+The command stores the new text as version 2 at once, and the agent restates it in plain text:
 
 > I read this as: [C-1 v2] Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.
 

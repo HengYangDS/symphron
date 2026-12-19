@@ -147,3 +147,8 @@ class Ledger(unittest.TestCase):
         self.assertTrue(found)
         self.assertIn("line 5", found[0])
         self.assertEqual(compare(None, expected), ["the body is missing"])
+        self.assertEqual(compare(expected.replace("\n", "\r\n"), expected)[0][:7], "line 1:")
+        last = len(expected.split("\n"))
+        self.assertEqual(
+            compare(expected.rstrip("\n"), expected)[0], f"line {last}: expected '', found nothing"
+        )

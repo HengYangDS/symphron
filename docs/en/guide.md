@@ -62,13 +62,13 @@ A record is an items ledger, a body Symphron generates from it, and a few lines 
 ### C-1 · constraint · active
 
 - Words: 「Until 2.0, don't break the public API.」
-- Reading (inference, likely): Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
+- Reading: Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
 - Relations: limits T-1.
 ```
 
 - The heading is `### <ID> · <level> · <state>`. The levels and states the grammar accepts, and the states that are delivered, are listed under `[body]` in `conventions.toml`.
 - `Words` holds your words verbatim, each quote between 「 and 」. A quote counts as yours only when it is found, character for character, in a message Symphron stored from you; otherwise it is shown as unverified.
-- `Reading` is the agent's interpretation, marked as inference. `Relations` may say `serves G-1` or `limited by C-1`.
+- `Reading` is the agent's interpretation, kept as versions in `readings.jsonl`. `Relations` may say `serves G-1` or `limited by C-1`.
 
 Change items with the item commands:
 
@@ -81,7 +81,7 @@ symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]
 symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID]
 ```
 
-Each command validates the whole change before writing, appends one version of the item (or, for `item read`, the next version of the reading in `readings.jsonl`), and rewrites the body from the ledger. Earlier versions stay. With both `--agent` and `--session` the writer is the agent and session; with neither it is the person; with only one the command refuses. `item add` and `item change` refuse a result that lacks a field its level requires. Do not edit the body by hand: before appending, each item command compares the body with the text the ledger generates and, when they differ, stops naming the first differing lines and writes nothing. `symphron record render --record NAME` writes the generated body again from the ledger, replacing a hand edit.
+Each command holds the ledger folder's lock, validates the whole change before writing, appends one version of the item (or, for `item read`, the next version of the reading in `readings.jsonl`), and rewrites the body from the ledger. Earlier versions stay. With both `--agent` and `--session` the writer is the agent and session; with neither it is the person; with only one the command refuses. `item add` and `item change` refuse a result that lacks a field its level requires. Do not edit the body by hand: before appending, each item command compares the body with the text the ledger generates and, when they differ, stops naming the first differing lines and writes nothing. `symphron record render --record NAME` writes the generated body again from the ledger, replacing a hand edit.
 
 Declare the record with `symphron record init`. It imports an existing Markdown body once: saves the original bytes read-only as `body.before-items.md` beside the ledgers, appends version 1 of each item and each reading, writes the generated body, records its hash and writes the configuration. With `--new` and a path that does not exist yet, it creates an empty ledger and a body holding only the generated header. It prints what it made:
 

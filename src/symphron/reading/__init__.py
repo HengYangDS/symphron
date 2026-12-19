@@ -58,12 +58,11 @@ def _refuse_past_the_limit(text: str) -> None:
             depth -= 1
 
 
-def replace_file(path: Path, data: bytes, mode: int | None = None) -> None:
-    """Replace a file's bytes in one step, so a reader sees the old bytes or the new. The bytes are
-    on disk before they replace the old ones. A symbolic link is kept and the file it points to is
-    written; an existing file keeps its permission bits and a new one is private to its owner,
-    unless `mode` is given. On any failure the old file stays and the scratch beside it is
-    removed."""
+def stage_file(path: Path, data: bytes, mode: int | None = None) -> tuple[Path, Path]:
+    """Write data to a scratch file beside path, ready for os.replace(scratch, target), and return
+    (target, scratch). The caller moves scratch onto target or removes it. A symbolic link is kept
+    and the file it points to is written; an existing file keeps its permission bits and a new one
+    is private to its owner, unless `mode` is given."""
     target = path.resolve() if path.is_symlink() else path
     target.parent.mkdir(parents=True, exist_ok=True)
     if mode is None and target.exists():
@@ -78,9 +77,23 @@ def replace_file(path: Path, data: bytes, mode: int | None = None) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(scratch_path, mode if mode is not None else 0o600)
-        os.replace(scratch_path, target)
     except BaseException:
         scratch_path.unlink(missing_ok=True)
+        raise
+    return target, scratch_path
+
+
+def replace_file(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Replace a file's bytes in one step, so a reader sees the old bytes or the new. The bytes are
+    on disk before they replace the old ones. A symbolic link is kept and the file it points to is
+    written; an existing file keeps its permission bits and a new one is private to its owner,
+    unless `mode` is given. On any failure the old file stays and the scratch beside it is
+    removed."""
+    target, scratch = stage_file(path, data, mode)
+    try:
+        os.replace(scratch, target)
+    except BaseException:
+        scratch.unlink(missing_ok=True)
         raise
 
 
@@ -90,4 +103,5 @@ __all__ = [
     "load",
     "loads",
     "replace_file",
+    "stage_file",
 ]

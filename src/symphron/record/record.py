@@ -6,6 +6,7 @@ The chain shows that the lines agree with each other, not who wrote them."""
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -213,6 +214,19 @@ def _lock(descriptor: int, path: Path, wait: float | None) -> None:
             time.sleep(0.05)
 
 
+@contextlib.contextmanager
+def ledger_lock(path: Path, wait: float | None = None):
+    """Hold a ledger folder's exclusive write lock around a whole change, such as reading the
+    items, checking the body, appending and rewriting the body. `append(..., lock_held=True)`
+    writes inside such a hold without taking the ledger's own lock again."""
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        _lock(descriptor, path, wait)
+        yield
+    finally:
+        os.close(descriptor)
+
+
 def append(
     path: Path,
     batch: Iterable[dict] = (),
@@ -223,6 +237,7 @@ def append(
     wait: float | None = None,
     seen: tuple[list[tuple[str, dict]], int] | None = None,
     with_entries: bool = False,
+    lock_held: bool = False,
 ):
     """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy after
     that). With `prepare`, the batch is made under the lock from the committed entries, so what it
@@ -242,7 +257,8 @@ def append(
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        _lock(descriptor, path, wait)
+        if not lock_held:
+            _lock(descriptor, path, wait)
         size_now = os.fstat(descriptor).st_size
         if (
             seen is not None

@@ -128,7 +128,15 @@ def _record(argv: list[str]) -> int:
         print(usage, file=sys.stderr)
         return 2
     if argv[0] in ("import", "render"):
-        from symphron.record import ItemFault, adopt, in_force, render_body
+        from symphron.record import (
+            ItemFault,
+            LedgerBusy,
+            LedgerFault,
+            RewrittenWords,
+            adopt,
+            in_force,
+            render_body,
+        )
 
         if len(argv) != 3 or argv[1] != "--record" or argv[2].startswith("-"):
             print(usage, file=sys.stderr)
@@ -141,7 +149,15 @@ def _record(argv: list[str]) -> int:
             else:
                 count = render_body(record["ledgers"], record["body"])
                 _write(f"wrote {count} items to {record['body']}\n")
-        except (RecordFault, BodyFault, ItemFault) as fault:
+        except (
+            RecordFault,
+            BodyFault,
+            ItemFault,
+            LedgerFault,
+            RewrittenWords,
+            LedgerBusy,
+            OSError,
+        ) as fault:
             print(f"symphron record: {fault}", file=sys.stderr)
             return 1
         return 0

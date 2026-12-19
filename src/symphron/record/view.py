@@ -146,7 +146,7 @@ def parse_body(text: str) -> list[Item]:
     return items
 
 
-def body_defects(items: list[Item], body: Path) -> list[str]:
+def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> list[str]:
     """The items in force that cannot be acted on: one line per item that lacks a field its level
     requires, or whose Plan names no file or does not name it. An empty value is missing; one that
     starts with `none` counts as present. A Plan's first word that does not end in `.md` names no
@@ -167,7 +167,7 @@ def body_defects(items: list[Item], body: Path) -> list[str]:
             value = item.fields.get(label)
             if value is None or not value.strip():
                 found.append(f"{item.id} ({item.level}) lacks {label}")
-            elif label != plan or value.strip().lower().startswith("none"):
+            elif label != plan or not check_plan or value.strip().lower().startswith("none"):
                 continue
             else:
                 first = value.split()[0]

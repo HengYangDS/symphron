@@ -139,7 +139,7 @@ leave the body as it is.
 #### Scenario: The body missing
 
 - **WHEN** the body file is gone and an item command runs
-- **THEN** the command stops naming the difference from line 1 and writes nothing
+- **THEN** the command stops naming the body as missing and writes nothing
 
 ### Requirement: `record render` rewrites the body from the ledger
 
