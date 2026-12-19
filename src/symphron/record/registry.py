@@ -16,6 +16,7 @@ from .. import reading
 from .config import NAME, ConfigFault, _day, path_of, real, records
 from .config import extend as config_extend
 from .destinations import counts
+from .record import LedgerFault
 from .view import BodyFault, body_defects, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
@@ -93,8 +94,17 @@ def _report(record: dict, today: dt.date) -> dict:
         "delivery": delivery["at"] or "none",
         "delivery_chars": delivery["chars"],
         "carriers": delivery["agents"],
-        "destinations": counts(record["ledgers"]),
+        "destinations": _destination_counts(record["ledgers"]),
     }
+
+
+def _destination_counts(ledgers: Path) -> dict:
+    """Destination counts, or the fault that keeps them from being read: a damaged ledger is a
+    state of the record, not a failure to report it."""
+    try:
+        return counts(ledgers)
+    except (LedgerFault, OSError) as fault:
+        return {"fault": str(fault)}
 
 
 def _deliveries(record: dict) -> dict:
