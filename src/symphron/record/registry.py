@@ -15,6 +15,7 @@ from pathlib import Path
 from .. import reading
 from .config import NAME, ConfigFault, _day, path_of, real, records
 from .config import extend as config_extend
+from .destinations import counts
 from .view import BodyFault, body_defects, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
@@ -92,6 +93,7 @@ def _report(record: dict, today: dt.date) -> dict:
         "delivery": delivery["at"] or "none",
         "delivery_chars": delivery["chars"],
         "carriers": delivery["agents"],
+        "destinations": counts(record["ledgers"]),
     }
 
 

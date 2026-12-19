@@ -184,6 +184,14 @@ def counts(ledgers: Path) -> dict:
     return {"destined": destined, "undestined": missing, "rule": rule}
 
 
+def status_line(found: dict) -> str:
+    """The `record status` line that reports destination counts."""
+    return (
+        f"  destinations: {found['destined']} with one, {found['undestined']} without, "
+        f"{found['rule']} by rule"
+    )
+
+
 def set_destination(
     ledgers: Path,
     body_path: Path,

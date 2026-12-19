@@ -5,6 +5,8 @@ import json
 from local_zone import OFFSET, local_zone
 from test_record_in_force import BODY, Case
 
+from symphron.record import append, word_key
+
 
 class ReportingTheRecord(Case):
     def test_the_hint_for_no_declared_record_names_the_end_date_flag(self):
@@ -19,6 +21,46 @@ class ReportingTheRecord(Case):
         self.assertEqual(code, 0, out)
         self.assertIn("invented", out)
         self.assertIn("1", out)
+
+    def test_status_reports_destination_counts_over_own_typed_messages(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        base = {
+            "kind": "words",
+            "agent": "codex",
+            "session": "s-1",
+            "timestamp": "2031-01-01T00:00:00.000Z",
+        }
+        own = {**base, "source": "own", "text": "继续"}
+        words = [
+            {**own, "message_id": "m-1", "sha256": "h1"},
+            {**own, "message_id": "m-2", "sha256": "h2", "text": "改成 CSV"},
+            {
+                **own,
+                "source": "control",
+                "control": "AskUserQuestion",
+                "message_id": "m-3",
+                "sha256": "h3",
+            },
+            {**own, "source": "relayed", "message_id": "m-4", "sha256": "h4"},
+        ]
+        append(ledgers / "words.jsonl", words, key=word_key)
+        append(
+            ledgers / "destinations.jsonl",
+            [
+                {
+                    "kind": "destination",
+                    "message_id": "m-1",
+                    "sha256": "h1",
+                    "to": {"item": "D-1"},
+                    "by": {"agent": "claude-code", "session": "s-1"},
+                    "at": "2031-01-01T00:00:00Z",
+                }
+            ],
+        )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  destinations: 1 with one, 1 without, 0 by rule\n", out)
 
     def test_status_names_an_expired_record(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
