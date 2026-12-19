@@ -9,10 +9,7 @@ from test_state import Ledgers, at, said, shown
 
 from symphron.record import (
     BodyFault,
-    ItemFault,
-    StateFault,
     adopt,
-    append,
     ledger_path,
     original_path,
     parse_body,
