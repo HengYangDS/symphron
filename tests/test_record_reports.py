@@ -26,12 +26,12 @@ class DefectsFoundByReview(Case):
         self.assertEqual(code, 0, out)
         self.assertIn("cannot be read", out)
 
-    def test_a_body_the_grammar_refuses_is_reported(self):
+    def test_a_body_the_grammar_refuses_is_reported_as_changed_outside_the_product(self):
         self.write_config(scope=[self.inside])
         self.body.write_text(BODY + "### not a heading the grammar knows\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("cannot be read", out)
+        self.assertIn("body changed outside the product: line 1:", out)
 
     def test_a_status_ledger_that_is_not_an_object_is_skipped(self):
         self.write_config(scope=[self.inside])

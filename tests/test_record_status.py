@@ -106,6 +106,36 @@ class ReportingTheRecord(Case):
         self.assertIn("sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest(), out)
         self.assertIn("changed outside the product", out)
 
+    def test_status_reads_items_from_the_ledger_and_names_the_first_hand_edit(self):
+        self.write_config(scope=[self.inside])
+        lines = self.body.read_text(encoding="utf-8").splitlines()
+        lines[4] = "- Words: 「Something else.」"
+        self.body.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("items: 1 (1 active)", out)
+        self.assertIn("body changed outside the product: line 5:", out)
+        self.assertIn("changed outside the product", out)
+
+    def test_status_reports_a_record_without_an_items_ledger(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        for suffix in ("", ".head"):
+            (ledgers / f"items.jsonl{suffix}").unlink()
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("symphron record import --record NAME", out)
+        self.assertNotIn("items:", out)
+        self.assertNotIn("body defects", out)
+
+    def test_status_reports_a_damaged_items_ledger_not_crashes(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        (ledgers / "items.jsonl").write_text("not a ledger line\n", encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("items ledger cannot be read", out)
+
     def status_in_zone(self, status, delivered_at):
         """`record status` in a fixed zone, over one status file and one logged delivery."""
         self.write_config(scope=[self.inside])

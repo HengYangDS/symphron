@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
+from symphron.record import adopt
 
 BODY = """### D-1 · decision · active
 
@@ -30,6 +31,7 @@ class CheckOutput(unittest.TestCase):
             f'scope = ["{self.home}"]\nuntil = "2099-12-31"\n',
             encoding="utf-8",
         )
+        adopt(self.state / "records" / "invented", self.body, "2026-12-19T08:00:00Z")
 
     def tearDown(self):
         self.folder.cleanup()
@@ -45,7 +47,7 @@ class CheckOutput(unittest.TestCase):
         return next(line for line in out.getvalue().splitlines() if "record invented:" in line)
 
     def test_a_record_in_force_prints_its_items_its_expiry_and_its_hash(self):
-        digest = hashlib.sha256(BODY.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(self.body.read_bytes()).hexdigest()
         self.assertEqual(
             self.record_line(), f"  record invented: 1 items; in force; body sha256:{digest}"
         )

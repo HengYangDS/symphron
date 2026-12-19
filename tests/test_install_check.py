@@ -10,6 +10,7 @@ from unittest import mock
 from install_case import CLAUDE, CODEX_AGENTS, HERMES_SOUL, REPLY, InstallCase
 
 from symphron.install import apply, check
+from symphron.record import adopt
 
 
 class Check(InstallCase):
@@ -73,6 +74,7 @@ class Check(InstallCase):
             f'scope = ["{self.home}"]\nuntil = "{until}"\n',
             encoding="utf-8",
         )
+        adopt(self.state / "records" / "invented", path, "2026-12-19T08:00:00Z")
 
     def test_the_check_reports_a_record_in_force(self):
         apply(self.home, self.state)

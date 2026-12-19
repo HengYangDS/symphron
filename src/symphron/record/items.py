@@ -29,6 +29,16 @@ def original_path(ledgers: Path) -> Path:
     return ledgers / "body.before-items.md"
 
 
+NO_LEDGER = (
+    "the record has no items ledger; import its body with `symphron record import --record NAME`"
+)
+
+
+def require_ledger(ledgers: Path) -> None:
+    if not ledger_path(ledgers).exists():
+        raise ItemFault(NO_LEDGER)
+
+
 def _is_number(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 

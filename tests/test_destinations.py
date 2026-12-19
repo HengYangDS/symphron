@@ -83,6 +83,7 @@ class DestinationLedger(unittest.TestCase):
         self.ledgers.mkdir()
         self.body = Path(self.folder.name) / "body.md"
         self.body.write_text(BODY, encoding="utf-8")
+        adopt(self.ledgers, self.body, NOW)
 
     def add_words(self, *words, key=word_key):
         append(self.ledgers / "words.jsonl", list(words), key=key)
@@ -253,6 +254,13 @@ class DestinationLedger(unittest.TestCase):
         self.add_words(word("m-1", "继续"))
         error = self.refused("m-1", item="G-9")
         self.assertIn("G-9", error)
+
+    def test_refuses_an_item_destination_without_the_items_ledger(self):
+        self.add_words(word("m-1", "继续"))
+        for suffix in ("", ".head"):
+            (self.ledgers / f"items.jsonl{suffix}").unlink()
+        error = self.refused("m-1", item="G-1")
+        self.assertIn("record import --record NAME", error)
 
     def test_refuses_a_reason_outside_the_conventions(self):
         self.add_words(word("m-1", "继续"))

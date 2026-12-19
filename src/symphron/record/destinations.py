@@ -13,8 +13,8 @@ from pathlib import Path
 
 from symphron import reading
 
-from .record import append, conventions, entries
-from .view import parse_body
+from .items import ItemFault, load, require_ledger
+from .record import LedgerFault, append, conventions, entries
 
 DESTINATION_USAGE = (
     "       symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
@@ -234,12 +234,14 @@ def set_destination(
         raise DestinationFault(f"message {message!r} has more than one text in the words ledger")
     if item is not None:
         try:
-            text = body_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
-            raise DestinationFault(f"the body {body_path} cannot be read ({error})") from None
-        ids = {found.id for found in parse_body(text)}
-        if item not in ids:
-            raise DestinationFault(f"item {item!r} is not in the body {body_path}")
+            require_ledger(ledgers)
+            stored = load(ledgers)
+        except ItemFault as error:
+            raise DestinationFault(str(error)) from None
+        except (LedgerFault, OSError) as error:
+            raise DestinationFault(f"the items ledger cannot be read ({error})") from None
+        if item not in stored:
+            raise DestinationFault(f"item {item!r} is not in the items ledger")
     entry = {
         "kind": "destination",
         "message_id": message,
