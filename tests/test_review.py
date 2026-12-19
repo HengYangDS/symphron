@@ -163,8 +163,17 @@ class Review(ReviewCase):
         self.assertIn("Also keep the CLI stable.", out)
         code, out, err = self.review(["q"])
         self.assertEqual(code, 0, err)
-        self.assertNotIn("Also keep the CLI stable.", out)
-        self.assertIn("Keep the public API unchanged.", out)
+        self.assertEqual(
+            out,
+            "[invented] 'Keep the public API unchanged.'\n"
+            "  proposed: constraint — The public API stays unchanged.\n"
+            "  evidence: API unchanged\n"
+            "  levels: 1 goal  2 task  3 question  4 constraint  5 decision\n"
+            "  Enter accepts · a number changes the level · e rewrites the reading · r rejects · "
+            "s skips · q quits\n"
+            "> q\n"
+            "0 verdict(s) stored; 1 card(s) left for the next review.\n",
+        )
 
     def test_an_abstention_for_the_model_not_ready_is_judged_again(self):
         self.mode("not_ready")
@@ -359,8 +368,17 @@ class Review(ReviewCase):
         append(other / "proposals.jsonl", [proposal], key=judge_module.proposal_key)
         code, out, err = self.review(["q"])
         self.assertEqual(code, 0, err)
-        self.assertNotIn(text, out)
-        self.assertIn("0 verdict(s) stored; 3 card(s) left", out)
+        self.assertEqual(
+            out,
+            "[invented] 'Also keep the CLI stable.'\n"
+            "  proposed: constraint — The public API stays unchanged.\n"
+            "  evidence: API unchanged\n"
+            "  levels: 1 goal  2 task  3 question  4 constraint  5 decision\n"
+            "  Enter accepts · a number changes the level · e rewrites the reading · r rejects · "
+            "s skips · q quits\n"
+            "> q\n"
+            "0 verdict(s) stored; 3 card(s) left for the next review.\n",
+        )
         self.assertEqual(self.reviews(), [])
 
     def test_a_stored_card_without_a_reading_is_not_shown(self):
@@ -402,9 +420,8 @@ class Review(ReviewCase):
         append(self.ledgers / "proposals.jsonl", [proposal], key=judge_module.proposal_key)
         code, out, err = self.review([])
         self.assertEqual(code, 0, err)
-        self.assertNotIn(text, out)
+        self.assertEqual(out, "waiting: 1 abstention(s) not shown\n")
         self.assertEqual(self.reviews(), [])
-        self.assertIn("waiting: 1 abstention(s) not shown", out)
 
     def test_a_verdict_stored_meanwhile_is_left_as_stored(self):
         self.two_cards()

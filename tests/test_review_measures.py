@@ -116,10 +116,12 @@ class Measures(ReviewCase):
         self.assertEqual(code, 0, err)
         code, out, err = self.listing("--accepted")
         self.assertEqual(code, 0, err)
-        self.assertIn("Also keep the CLI stable.", out)
-        self.assertIn("constraint", out)
-        self.assertIn("The public API stays unchanged.", out)
-        self.assertNotIn("Keep the public API unchanged.", out)
+        self.assertEqual(
+            out,
+            "invented:\n"
+            "  constraint: The public API stays unchanged.\n"
+            "    message: 'Also keep the CLI stable.'\n",
+        )
 
     def notes(self, context):
         """The status lines a projection carries between its ledger line and its record."""
@@ -180,8 +182,12 @@ class Measures(ReviewCase):
         self.assertEqual(code, 0, err)
         code, out, err = self.listing("--accepted")
         self.assertEqual(code, 0, err)
-        self.assertIn("Publish the draft after the checks.", out)
-        self.assertNotIn("'Publish the draft'", out)
+        self.assertEqual(
+            out,
+            "invented:\n"
+            "  constraint: The public API stays unchanged.\n"
+            "    message: 'Publish the draft after the checks.'\n",
+        )
 
     def test_a_repeated_message_is_cleared_by_a_quote_in_it(self):
         self.body.write_text(

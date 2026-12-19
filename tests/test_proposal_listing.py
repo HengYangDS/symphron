@@ -134,10 +134,18 @@ class ProposalListing(JudgeCase):
             append(ledgers / "proposals.jsonl", proposals)
         code, out, err = self.listing("--limit", "1")
         self.assertEqual(code, 0, err)
-        for name in ("invented", "second"):
-            with self.subTest(record=name):
-                self.assertIn(f"{name} message 1", out)
-                self.assertNotIn(f"{name} message 2", out)
+        self.assertEqual(
+            out,
+            "invented:\n"
+            "[invented] 'invented message 1'\n"
+            "  constraint (confidence 0.80)\n"
+            "  reading: reading invented 1\n"
+            "second:\n"
+            "[second] 'second message 1'\n"
+            "  constraint (confidence 0.80)\n"
+            "  reading: reading second 1\n"
+            "unrelated: 0\n",
+        )
 
 
 if __name__ == "__main__":
