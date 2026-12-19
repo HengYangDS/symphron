@@ -17,6 +17,7 @@ from read_budget import read_share
 from symphron.cli import main
 from symphron.delivery import handle_hermes
 from symphron.extraction import Read
+from symphron.record import append as append_words
 from symphron.record import entries
 
 SESSION = SESSION
@@ -109,6 +110,32 @@ class HermesHook(unittest.TestCase):
         )
         self.assertEqual(status["state"], "done")
         self.assertFalse((self.ledgers / "questions.jsonl").exists())
+
+    def test_the_turn_end_lets_the_rule_decide_a_typed_continuation(self):
+        append_words(
+            self.ledgers / "words.jsonl",
+            [
+                {
+                    "kind": "words",
+                    "message_id": "m-own",
+                    "sha256": "hash-m-own",
+                    "text": "继续",
+                    "source": "own",
+                    "agent": "claude-code",
+                    "session": "sess-own",
+                    "timestamp": "2026-12-19T08:00:00.000Z",
+                    "evidence": "invented",
+                }
+            ],
+        )
+        self.assertIsNone(handle_hermes(self.payload("post_llm_call"), self.home, store=self.store))
+        self.assertEqual(
+            [
+                (entry["message_id"], entry["to"], entry["by"])
+                for entry in entries(self.ledgers / "destinations.jsonl")
+            ],
+            [("m-own", {"none": "acknowledgement"}, {"rule": "acknowledgement", "version": 1})],
+        )
 
     def test_the_turn_end_stores_only_the_served_session(self):
         folder = Path(self.folder.name) / "other"

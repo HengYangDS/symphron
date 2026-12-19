@@ -1,6 +1,5 @@
 """Reading an agent's session record: shared primitives, three readers, the question log."""
 
-from .context import claude_code_previous_message
 from .extract import extract_claude_code
 from .extract_codex import extract_codex, read_codex
 from .extract_hermes import extract_hermes, read_hermes
@@ -35,7 +34,6 @@ __all__ = [
     "Shown",
     "UnknownFormat",
     "claude_code_conversation",
-    "claude_code_previous_message",
     "claude_code_record_beside",
     "claude_code_started_by_client",
     "conventions",

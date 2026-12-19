@@ -12,7 +12,6 @@ from local_zone import OFFSET, local_zone
 from test_record_in_force import BODY, SESSION, Case
 
 from symphron.delivery import handle
-from symphron.record import JudgeFault
 from symphron.record import config as config_module
 
 
@@ -239,7 +238,7 @@ class DefectsFoundByReview(Case):
             config.write(
                 f'\n[[record]]\nname = "other"\nbody = "{self.body}"\n'
                 f'scope = ["{second}"]\nuntil = "2030-01-01"\n'
-                '\n[judge]\ncommand = "/bin/true"\n'
+                '\n[unrelated]\nkey = "value"\n'
             )
         code, out = self.run_cli("record", "extend", "--name", "invented", "--until", "2099-12-31")
         self.assertEqual(code, 0, out)
@@ -248,7 +247,7 @@ class DefectsFoundByReview(Case):
         written = (self.home / "config.toml").read_text(encoding="utf-8")
         self.assertIn('until = "2099-12-31"', written)
         self.assertIn('until = "2099-01-01"', written)
-        self.assertIn('[judge]\ncommand = "/bin/true"\n', written)
+        self.assertIn('[unrelated]\nkey = "value"\n', written)
 
     def test_status_accepts_an_expired_record_and_a_record_in_force_sharing_a_session(self):
         self.write_config(scope=None, sessions=[SESSION], until="2020-01-01")
@@ -300,14 +299,6 @@ class DefectsFoundByReview(Case):
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 1, out)
         self.assertIn("not a valid path", out)
-
-    def test_a_judge_command_with_an_unknown_user_is_a_fault(self):
-        self.write_config(scope=[self.inside])
-        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
-            config.write('\n[judge]\ncommand = "~zz_nosuchuser_zz/judge"\n')
-        with self.assertRaises(JudgeFault) as caught:
-            config_module.judge(self.home)
-        self.assertIn("not a valid path", str(caught.exception))
 
     def test_status_reads_the_delivery_log_once(self):
         self.write_config(scope=[self.inside])

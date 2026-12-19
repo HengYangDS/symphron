@@ -102,13 +102,6 @@ class RefusedFlags(unittest.TestCase):
         self.assertIn("symphron record: ", out)
         self.assertIn("is not valid TOML", out)
 
-    def test_proposals_review_refuses_a_mode_flag(self):
-        for flag in ("--stats", "--accepted"):
-            with self.subTest(flag=flag):
-                code, out = self.run_cli("proposals", "review", flag)
-                self.assertEqual(code, 2)
-                self.assertIn("usage:", out)
-
     def test_top_level_usage_lists_every_command_and_its_flags(self):
         (self.home / "config.toml").unlink()
         code, out = self.run_cli()

@@ -16,7 +16,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
-from symphron.record import Unfinished
+from symphron.record import Unfinished, append, entries
 
 SESSION = codex_records.THREAD
 BODY = """### D-1 · decision · active
@@ -153,6 +153,32 @@ class CodexHook(unittest.TestCase):
         )
         self.assertEqual(status["state"], "done")
         self.assertFalse((self.ledgers / "questions.jsonl").exists())
+
+    def test_the_turn_end_lets_the_rule_decide_a_typed_continuation(self):
+        append(
+            self.ledgers / "words.jsonl",
+            [
+                {
+                    "kind": "words",
+                    "message_id": "m-own",
+                    "sha256": "hash-m-own",
+                    "text": "继续",
+                    "source": "own",
+                    "agent": "claude-code",
+                    "session": "sess-own",
+                    "timestamp": "2026-12-19T08:00:00.000Z",
+                    "evidence": "invented",
+                }
+            ],
+        )
+        self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
+        self.assertEqual(
+            [
+                (entry["message_id"], entry["to"], entry["by"])
+                for entry in entries(self.ledgers / "destinations.jsonl")
+            ],
+            [("m-own", {"none": "acknowledgement"}, {"rule": "acknowledgement", "version": 1})],
+        )
 
     def test_a_payload_without_an_event_prints_nothing(self):
         self.assertIsNone(handle_codex({"session_id": SESSION}, self.home))

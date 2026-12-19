@@ -15,7 +15,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle
-from symphron.record import entries
+from symphron.record import destinations, entries
 
 SESSION = claude_code.SESSION
 BODY = """### D-1 · decision · active
@@ -454,6 +454,57 @@ class Update(HookCase):
 
     def test_a_start_source_that_is_not_text(self):
         self.assertIsNone(self.run_hook("SessionStart", source=[]))
+
+
+class Destinations(HookCase):
+    def test_the_turn_end_lets_the_rule_decide_a_typed_continuation(self):
+
+        self.write_transcript(
+            [claude_code.user("继续", "u-2", origin={"kind": "human"}, promptSource="typed")]
+        )
+        self.assertIsNone(self.run_hook("Stop"))
+        self.assertEqual(
+            [
+                (entry["message_id"], entry["to"], entry["by"])
+                for entry in entries(self.ledgers / "destinations.jsonl")
+            ],
+            [("u-2", {"none": "acknowledgement"}, {"rule": "acknowledgement", "version": 1})],
+        )
+        self.assertEqual(destinations.awaiting(self.ledgers), ([], 0))
+        self.run_hook("UserPromptSubmit")
+        self.assertEqual(destinations.awaiting(self.ledgers), ([], 0))
+
+    def test_a_new_message_the_rule_does_not_decide_is_listed_in_the_next_projection(self):
+        self.write_transcript(
+            [
+                claude_code.user(
+                    "把导出格式改成 CSV", "u-2", origin={"kind": "human"}, promptSource="typed"
+                )
+            ]
+        )
+        self.assertIsNone(self.run_hook("Stop"))
+        context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("## No destination yet", context)
+        self.assertIn("1 of the person's messages have no destination yet.", context)
+        self.assertIn("把导出格式改成 CSV", context)
+
+    def test_a_judge_table_in_the_config_is_ignored(self):
+        with (self.home / "config.toml").open("a", encoding="utf-8") as config:
+            config.write('\n[judge]\ncommand = "/bin/true"\n')
+        self.assertIsNone(self.run_hook("Stop"))
+        self.assertEqual(self.status()["state"], "done")
+        context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("「Keep the public API unchanged.」", context)
+
+    def test_a_failed_destination_write_leaves_the_words_and_fails_the_update(self):
+        self.ledgers.mkdir(parents=True)
+        (self.ledgers / "destinations.jsonl").mkdir()
+        self.assertIsNone(self.run_hook("Stop"))
+        self.assertEqual(
+            [word["text"] for word in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged."],
+        )
+        self.assertEqual(self.status()["state"], "failed")
 
 
 if __name__ == "__main__":

@@ -28,11 +28,10 @@ from ..extraction import (
     still_there,
     store_questions,
 )
-from ..record import Unfinished, entries, project, store_words
+from ..record import Unfinished, destinations, entries, project, store_words
 from ..record.config import NAME, ConfigFault, outside, records, serving
 from ..record.registry import STAMP, local_time
 from . import session_state
-from .judge import Ledgers, propose
 
 # The session-start sources that follow words already in the conversation, so the projection is
 # sent with a line saying earlier projections are replaced. A `startup` session holds none, and its
@@ -111,15 +110,13 @@ def _codex_work(record: dict, transcript: Path):
     return work
 
 
-def _update(
-    record: dict, session: str, now: str, work, *, deadline: float | None = None, after=None
-) -> None:
+def _update(record: dict, session: str, now: str, work, *, deadline: float | None = None) -> None:
     """Run one update of the ledgers and keep its outcome in the session's status. The status says
-    `running` first, so an update the agent stops shows as unfinished. `work` is given the
-    update's deadline (a `time.monotonic()` value), stores what it reads, and returns what the
-    status adds; the `faults` it returns, or a failure it raises, make the update a failure.
-    `after`, when given, is called with the messages the update stored and the ledgers it stored
-    to (`Ledgers`), and what it returns joins the same status write as the outcome."""
+    `running` first, so an update the agent stops shows as unfinished. The destinations mark is
+    written before `work` so this turn's words count as new, and the acknowledgement rule runs
+    after it; `work` is given the update's deadline (a `time.monotonic()` value), stores what it
+    reads, and returns what the status adds; the `faults` it returns, or a failure it raises,
+    make the update a failure."""
     status_path = session_state.status_path(record, session)
     try:
         session_state.write_json(status_path, {"state": "running", "started_at": now})
@@ -128,16 +125,15 @@ def _update(
         # and says so
         return
     try:
+        destinations.mark(record["ledgers"])
         found = work(time.monotonic() + _update_limit() if deadline is None else deadline)
-        fresh, read = found.pop("fresh", None), found.pop("read", Ledgers())
+        destinations.applied(record["ledgers"], now)
         faults = found.pop("faults", None)
         status = (
             {"state": "failed", "failed_at": now, "error": "; ".join(faults)[:1200]}
             if faults
             else {"state": "done", "updated_at": now}
         ) | found
-        if after is not None and isinstance(fresh, list):
-            status |= after(fresh, read) or {}
     except Unfinished as stop:
         status = {
             "state": "failed",
@@ -171,16 +167,14 @@ def _claude_code_work(record: dict, transcript: Path):
     only once what was read is stored. A record that cannot be read is named in `faults` and the
     others are still read. The status counts in `behind` the bytes not yet stored, lists in
     `missing` the named sessions whose record is not there, and counts in `waiting` the agent
-    records whose control calls have no result yet, and in `read` the words and question ledgers
-    as this update's last store to each left them."""
-    ledgers, stored = record["ledgers"], {}
+    records whose control calls have no result yet."""
+    ledgers = record["ledgers"]
 
     def held(cursor: Cursor | None) -> int:
         return len(cursor.questions.get("held") or []) if cursor else 0
 
-    def one(file: Path, cursor: Cursor | None, deadline: float, fresh: list) -> tuple[int, int]:
-        """Continue one session record; the bytes it leaves and the records it holds. The
-        messages `store_words` stored, in the order they came, are appended to `fresh`."""
+    def one(file: Path, cursor: Cursor | None, deadline: float) -> tuple[int, int]:
+        """Continue one session record; the bytes it leaves and the records it holds."""
         size = file.stat().st_size
         if cursor is not None and cursor.offset == size and still_there(file, cursor, size):
             return 0, held(cursor)  # unchanged since it was read
@@ -191,19 +185,13 @@ def _claude_code_work(record: dict, transcript: Path):
             raise UnknownFormat(f"{found.unreadable_lines} lines are not readable JSON")
         try:
             if found.questions:
-                *_, stored["questions"] = store_questions(
+                store_questions(
                     ledgers / "questions.jsonl",
                     QuestionLog(questions=found.questions),
                     deadline=deadline,
-                    with_entries=True,
                 )
             if found.messages:
-                # what is stored is everything the read found: a message already in the ledger
-                # costs nothing to store again, and the judge wants the turn's last one
-                *_, stored["words"] = store_words(
-                    ledgers / "words.jsonl", found.messages, deadline=deadline, with_entries=True
-                )
-                fresh.extend(found.messages)
+                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
         except Unfinished:
             return size - found.began, held(cursor)  # the cursor stays; the next update rereads
         session_state.write_json(
@@ -219,10 +207,10 @@ def _claude_code_work(record: dict, transcript: Path):
             beside = claude_code_record_beside(transcript, session)
             named[beside if beside.exists() else read_before.get(session, beside)] = session
         continued = [file for file in cursors if not names or file.stem in names]
-        behind, waiting, missing, faults, fresh = 0, 0, [], [], []
+        behind, waiting, missing, faults = 0, 0, [], []
         for file in dict.fromkeys([transcript, *continued, *named]):
             try:
-                left, holding = one(file, cursors.get(file), deadline, fresh)
+                left, holding = one(file, cursors.get(file), deadline)
             except FileNotFoundError:
                 if file == transcript:
                     faults.append(f"{file}: the session's record is not there")
@@ -234,11 +222,7 @@ def _claude_code_work(record: dict, transcript: Path):
                 continue
             behind, waiting = behind + left, waiting + holding
         found = {"behind": behind, "missing": missing, "waiting": waiting}
-        return (
-            found
-            | ({"faults": faults} if faults else {})
-            | {"fresh": fresh, "read": Ledgers(**stored)}
-        )
+        return found | ({"faults": faults} if faults else {})
 
     return work
 
@@ -260,18 +244,10 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
             budget=record["budget"],
             now=now,
             words=words,
+            name=record["name"],
+            ledgers=ledgers,
         )
-        from . import review as review_module
-
-        try:
-            cards = review_module.accepted_waiting(record, words=words)
-            waiting = review_module.waiting_line(len(cards))
-        except Exception as error:  # shown, as this module's other failures are
-            waiting = (
-                f"Accepted cards cannot be checked ({type(error).__name__}: {error}); "
-                "the reviews ledger may need repair."
-            )
-        status = session_state.status_line(record, session) + (f"\n{waiting}" if waiting else "")
+        status = session_state.status_line(record, session)
         context = f"{status}\n{projection.text}"
     except Exception as error:  # shown to the agent in place of the projection
         projection = None
@@ -386,28 +362,12 @@ def handle(
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             update_deadline = time.monotonic() + _update_limit()
-
-            def judge(fresh: list, read: Ledgers) -> dict | None:
-                """Judge the session's latest own or control message in the words ledger, whether
-                or not this update stored it; a proposal that cannot be stored joins the update's
-                status."""
-                # the judge shares what is left of the update's own budget; whatever it raises
-                # is the proposal's failure, not the update's, whose ledgers are already stored
-                try:
-                    failure = propose(
-                        home, record, session, Path(transcript), update_deadline, now, read
-                    )
-                except Exception as error:
-                    failure = f"{type(error).__name__}: {error}"[:300]
-                return {"proposal_failed_at": now, "proposal_error": failure} if failure else None
-
             _update(
                 record,
                 session,
                 now,
                 _claude_code_work(record, Path(transcript)),
                 deadline=update_deadline,
-                after=judge,
             )
         return None
     if projects:
