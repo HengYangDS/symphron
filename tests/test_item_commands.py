@@ -1,0 +1,338 @@
+"""The item commands and the one-time import, on invented records and ledgers only."""
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from symphron.record import BodyFault, entries, parse_body
+from symphron.record.item_commands import (
+    add,
+    adopt,
+    change,
+    read,
+    render_body,
+    set_state,
+    split,
+    withdraw,
+)
+from symphron.record.items import ItemFault, ledger_path, load, original_path, render
+
+NOW = "2026-12-19T08:00:00Z"
+BY = {"person": True}
+BODY = """# Invented record
+
+### G-1 · goal · active
+
+- Words: 「keep my words in front of the agent」.
+- Reading: every instruction stays in front of the agent.
+- Carrier: the guide
+- Plan: notes/plan.md
+
+### T-1 · task · active
+
+- Words: 「finish the thing」.
+- Reading: ship the change.
+- Carrier: notes/plan.md
+- Plan: notes/plan.md
+"""
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        root = Path(self.folder.name)
+        self.ledgers = root / "records" / "record"
+        self.ledgers.mkdir(parents=True)
+        self.body = root / "record.md"
+        self.body.write_text(render({}, {}), encoding="utf-8")
+        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        self.now = NOW
+        self.by = BY
+        self.i = 0
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def next_id(self):
+        self.i += 1
+        return self.i
+
+    def add(self, **kw):
+        self.i += 1
+        args = {
+            "id": f"T-{self.i}",
+            "level": "task",
+            "fields": ["Words=「do it」", "Carrier=notes/plan.md", "Plan=none (no plan file)"],
+            "by": self.by,
+            "now": self.now,
+        }
+        args.update(kw)
+        return add(self.ledgers, self.body, **args)
+
+    def texts(self, ident=None):
+        path = self.ledgers / "readings.jsonl"
+        return [e for e in entries(path) if ident is None or e.get("entry") == ident]
+
+
+class Add(Base):
+    def test_adding_an_item_writes_a_version_a_reading_and_the_body(self):
+        made = self.add(id="T-1", reading="ship the change")
+        self.assertEqual((made["id"], made["version"], made["action"]), ("T-1", 1, "create"))
+        self.assertEqual(made["fields"]["Carrier"], "notes/plan.md")
+        self.assertEqual(load(self.ledgers)["T-1"], made)
+        self.assertEqual(
+            [(e["entry"], e["version"], e["text"]) for e in self.texts("T-1")],
+            [("T-1", 1, "ship the change")],
+        )
+        parsed = parse_body(self.body.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [(i.id, i.level, i.state, i.reading) for i in parsed],
+            [("T-1", "task", "active", "ship the change")],
+        )
+        declared = json.loads((self.ledgers / "declared.json").read_text(encoding="utf-8"))
+        current = "sha256:" + __import__("hashlib").sha256(self.body.read_bytes()).hexdigest()
+        self.assertEqual(declared["body"], current)
+
+    def test_a_bad_identifier_level_state_or_field_is_refused(self):
+        cases = [
+            {"id": "bad id"},
+            {"id": "t-1"},
+            {"level": "wish"},
+            {"state": "maybe"},
+            {"fields": ["Words=「x」", "Words=「y」", "Carrier=x", "Plan=notes/plan.md"]},
+            {"fields": ["Words=", "Carrier=x", "Plan=notes/plan.md"]},
+            {"fields": ["Reading=x", "Words=「x」", "Carrier=x", "Plan=notes/plan.md"]},
+            {"fields": ["Words=line\nbreak", "Carrier=x", "Plan=notes/plan.md"]},
+        ]
+        for bad in cases:
+            with self.subTest(bad=bad):
+                before = self.body.read_bytes()
+                with self.assertRaises(ItemFault):
+                    self.add(**bad)
+                self.assertEqual(load(self.ledgers), {})
+                self.assertEqual(self.body.read_bytes(), before)
+
+    def test_a_used_identifier_is_refused(self):
+        self.add(id="T-1")
+        with self.assertRaises(ItemFault) as raised:
+            self.add(id="T-1")
+        self.assertIn("T-1", str(raised.exception))
+
+    def test_a_missing_required_field_or_plan_defect_is_refused(self):
+        with self.assertRaises(ItemFault) as raised:
+            self.add(fields=["Words=「x」"])
+        self.assertIn("lacks Carrier", str(raised.exception))
+        with self.assertRaises(ItemFault) as raised:
+            self.add(fields=["Words=「x」", "Carrier=x", "Plan=notes/plan.md"])
+        self.assertIn("Plan", str(raised.exception))
+        self.assertEqual(load(self.ledgers), {})
+
+    def test_a_recorded_writer_or_the_person(self):
+        made = self.add(by={"agent": "claude-code", "session": "s1"})
+        self.assertEqual(made["by"], {"agent": "claude-code", "session": "s1"})
+
+
+class Change(Base):
+    def test_change_writes_the_next_version_with_its_earlier_one_kept(self):
+        self.add(id="T-1")
+        made = change(
+            self.ledgers,
+            self.body,
+            id="T-1",
+            level="constraint",
+            fields=["Held by=the guide"],
+            by=self.by,
+            now=NOW,
+        )
+        self.assertEqual((made["version"], made["level"]), (2, "constraint"))
+        self.assertEqual(made["fields"]["Held by"], "the guide")
+        self.assertEqual(made["fields"]["Carrier"], "notes/plan.md")
+        self.assertEqual(len([e for e in entries(ledger_path(self.ledgers))]), 2)
+
+    def test_change_refusals_write_nothing(self):
+        self.add(id="T-1")
+        before = self.body.read_bytes()
+        cases = [
+            {"id": "T-9"},
+            {"id": "T-1"},
+            {"id": "T-1", "level": "wish"},
+            {"id": "T-1", "fields": ["Reading=x"]},
+            {"id": "T-1", "fields": ["State=done"]},
+            {"id": "T-1", "fields": ["Plan="]},
+            {"id": "T-1", "fields": ["Words=「do it」"]},
+        ]
+        for bad in cases:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ItemFault):
+                    change(self.ledgers, self.body, by=self.by, now=NOW, **bad)
+                self.assertEqual(self.body.read_bytes(), before)
+
+    def test_change_needs_a_field_the_level_requires(self):
+        self.add(id="T-1")
+        with self.assertRaises(ItemFault):
+            change(self.ledgers, self.body, id="T-1", level="constraint", by=self.by, now=NOW)
+
+
+class Read(Base):
+    def test_read_appends_a_version_and_rewrites_the_body(self):
+        self.add(id="T-1", reading="first")
+        result = read(self.ledgers, self.body, id="T-1", text="second", by=self.by, now=NOW)
+        self.assertEqual(result["version"], 2)
+        self.assertEqual(
+            [(e["version"], e["text"]) for e in self.texts("T-1")], [(1, "first"), (2, "second")]
+        )
+        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), 1)
+        item = parse_body(self.body.read_text(encoding="utf-8"))[0]
+        self.assertEqual(item.reading, "second")
+
+    def test_read_refuses_unchanged_empty_or_missing(self):
+        self.add(id="T-1", reading="first")
+        for bad in (
+            {"id": "T-1", "text": "first"},
+            {"id": "T-1", "text": "  "},
+            {"id": "T-9", "text": "x"},
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ItemFault):
+                    read(self.ledgers, self.body, by=self.by, now=NOW, **bad)
+
+
+class StateAndWithdraw(Base):
+    def test_state_and_withdraw(self):
+        self.add(id="T-1")
+        made = set_state(self.ledgers, self.body, id="T-1", state="done", by=self.by, now=NOW)
+        self.assertEqual((made["version"], made["state"], made["action"]), (2, "done", "state"))
+        out = withdraw(self.ledgers, self.body, id="T-1", by=self.by, now=NOW)
+        self.assertEqual(
+            (out["version"], out["state"], out["action"]), (3, "withdrawn", "withdraw")
+        )
+        self.assertEqual(parse_body(self.body.read_text(encoding="utf-8"))[0].state, "withdrawn")
+
+    def test_state_refuses_withdrawn_and_unchanged(self):
+        self.add(id="T-1")
+        for bad in ({"state": "active"}, {"state": "withdrawn"}, {"state": "maybe"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ItemFault):
+                    set_state(self.ledgers, self.body, id="T-1", by=self.by, now=NOW, **bad)
+
+    def test_reactivating_an_item_needs_required_fields(self):
+        self.add(id="T-1")
+        set_state(self.ledgers, self.body, id="T-1", state="done", by=self.by, now=NOW)
+        change(self.ledgers, self.body, id="T-1", level="constraint", by=self.by, now=NOW)
+        with self.assertRaises(ItemFault):
+            set_state(self.ledgers, self.body, id="T-1", state="active", by=self.by, now=NOW)
+
+    def test_withdraw_refuses_missing_and_withdrawn(self):
+        self.add(id="T-1")
+        withdraw(self.ledgers, self.body, id="T-1", by=self.by, now=NOW)
+        for bad in ("T-1", "T-9"):
+            with self.assertRaises(ItemFault):
+                withdraw(self.ledgers, self.body, id=bad, by=self.by, now=NOW)
+
+
+class Split(Base):
+    def test_split_writes_children_and_replaces_the_parent_in_one_append(self):
+        self.add(id="T-1", reading="both")
+        lines = len(list(entries(ledger_path(self.ledgers))))
+        made = split(self.ledgers, self.body, id="T-1", into=["T-2", "T-3"], by=self.by, now=NOW)
+        self.assertEqual(
+            [(m["id"], m["version"], m["action"]) for m in made],
+            [("T-2", 1, "split"), ("T-3", 1, "split"), ("T-1", 2, "split")],
+        )
+        items = load(self.ledgers)
+        self.assertEqual(items["T-1"]["state"], "replaced")
+        self.assertEqual(items["T-2"]["fields"], items["T-1"]["fields"])
+        self.assertEqual(items["T-2"]["level"], "task")
+        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines + 3)
+        self.assertEqual(self.texts("T-2"), [])
+
+    def test_split_refusals_write_nothing(self):
+        self.add(id="T-1")
+        for bad in (
+            {"id": "T-9", "into": ["T-2", "T-3"]},
+            {"id": "T-1", "into": ["T-2"]},
+            {"id": "T-1", "into": ["T-2", "T-2"]},
+            {"id": "T-1", "into": ["T-2", "bad id"]},
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ItemFault):
+                    split(self.ledgers, self.body, by=self.by, now=NOW, **bad)
+        self.assertEqual(list(load(self.ledgers)), ["T-1"])
+
+
+class HandEdit(Base):
+    def test_a_hand_edit_stops_the_next_command_and_names_the_line(self):
+        self.add(id="T-1")
+        edited = self.body.read_text(encoding="utf-8").replace("「do it」", "「change it」")
+        self.body.write_text(edited, encoding="utf-8")
+        lines = len(list(entries(ledger_path(self.ledgers))))
+        with self.assertRaises(ItemFault) as raised:
+            self.add(id="T-2")
+        self.assertIn("line", str(raised.exception))
+        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines)
+        self.assertEqual(self.body.read_text(encoding="utf-8"), edited)
+
+    def test_render_writes_the_body_from_the_ledger_after_a_hand_edit(self):
+        self.add(id="T-1")
+        expected = self.body.read_text(encoding="utf-8")
+        self.body.write_text(expected.replace("「do it」", "「change it」"), encoding="utf-8")
+        self.assertEqual(render_body(self.ledgers, self.body), 1)
+        self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
+
+    def test_a_missing_body_stops_the_next_command(self):
+        self.add(id="T-1")
+        self.body.unlink()
+        with self.assertRaises(ItemFault) as raised:
+            self.add(id="T-2")
+        self.assertIn("missing", str(raised.exception))
+        self.assertFalse(self.body.exists())
+
+
+class Adopt(Base):
+    def setUp(self):
+        super().setUp()
+        ledger_path(self.ledgers).unlink()  # adopt only takes a record without an items ledger
+
+    def test_adopt_imports_the_body_once(self):
+        self.body.write_text(BODY, encoding="utf-8")
+        original = self.body.read_bytes()
+        count = adopt(self.ledgers, self.body, NOW)
+        self.assertEqual(count, 2)
+        items = load(self.ledgers)
+        self.assertEqual(list(items), ["G-1", "T-1"])
+        self.assertEqual(items["G-1"]["version"], 1)
+        self.assertEqual(items["G-1"]["by"], {"rule": "import", "version": 1})
+        self.assertEqual(
+            items["G-1"]["fields"]["Words"], "「keep my words in front of the agent」."
+        )
+        self.assertNotIn("Reading", items["G-1"]["fields"])
+        self.assertEqual(
+            [(e["entry"], e["version"], e["text"]) for e in self.texts()],
+            [
+                ("G-1", 1, "every instruction stays in front of the agent."),
+                ("T-1", 1, "ship the change."),
+            ],
+        )
+        kept = original_path(self.ledgers)
+        self.assertEqual(kept.read_bytes(), original)
+        self.assertEqual(os.stat(kept).st_mode & 0o222, 0)
+        self.assertNotEqual(self.body.read_bytes(), original)
+        self.assertEqual(
+            [i.id for i in parse_body(self.body.read_text(encoding="utf-8"))], ["G-1", "T-1"]
+        )
+        with self.assertRaises(ItemFault):
+            adopt(self.ledgers, self.body, NOW)
+
+    def test_adopt_refuses_a_body_the_grammar_does_not_know(self):
+        self.body.write_text("### G-1 · goal · maybe\n", encoding="utf-8")
+        with self.assertRaises(BodyFault):
+            adopt(self.ledgers, self.body, NOW)
+        self.assertFalse(ledger_path(self.ledgers).exists())
+        self.assertFalse(original_path(self.ledgers).exists())
+
+    def test_missing_ledger_commands_fault(self):
+        with self.assertRaises(ItemFault) as raised:
+            self.add(id="T-1")
+        self.assertIn("import", str(raised.exception))
