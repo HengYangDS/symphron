@@ -213,6 +213,16 @@ class Note(unittest.TestCase):
         self.assertEqual(fresh.read_text(encoding="utf-8"), render({}, {}))
         self.assertIn(str(fresh), (self.home / "config.toml").read_text(encoding="utf-8"))
 
+    def test_init_refuses_a_damaged_readings_ledger_before_writing_anything(self):
+        self.ledgers.mkdir(parents=True)
+        (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
+        code, out = self.init()
+        self.assertEqual(code, 1, out)
+        self.assertTrue(out.startswith("symphron record: "), out)
+        self.assertNotIn("Traceback", out)
+        self.assertFalse((self.home / "config.toml").exists())
+        self.assertFalse(self.ledgers.joinpath("items.jsonl").exists())
+
     def test_init_refuses_a_missing_body_without_new(self):
         fresh = self.body.parent / "new.md"
         code, out = self.init(extra=["--name", "record"], body=fresh)

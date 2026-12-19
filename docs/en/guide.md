@@ -64,6 +64,7 @@ A record is an items ledger, a body Symphron generates from it, and a few lines 
 - Words: 「Until 2.0, don't break the public API.」
 - Reading: Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
 - Relations: limits T-1.
+- Held by: none (a standing rule)
 ```
 
 - The heading is `### <ID> · <level> · <state>`. The levels and states the grammar accepts, and the states that are delivered, are listed under `[body]` in `conventions.toml`.
