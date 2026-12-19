@@ -169,6 +169,20 @@ def _update_state(record: dict) -> str:
     return state
 
 
+def in_force(home: Path, name: str | None) -> dict:
+    """The declared record with this name that is in force today; refuses an unknown name and an
+    expired record."""
+    if not name:
+        raise RecordFault("`--record` must name a declared record")
+    today = dt.date.today()
+    for record in records(home, today):
+        if record["name"] == name:
+            if record["until"] < today:
+                raise RecordFault(f"record {name} expired on {record['until'].isoformat()}")
+            return record
+    raise RecordFault(f"no record named {name}")
+
+
 def states(home: Path) -> list[dict]:
     """Every record with its state, as `record status` prints it."""
     return [_report(record, dt.date.today()) for record in records(home, dt.date.today())]

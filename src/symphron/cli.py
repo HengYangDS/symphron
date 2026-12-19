@@ -17,7 +17,7 @@ from importlib import metadata
 from pathlib import Path
 
 from symphron import reading
-from symphron.record import destinations
+from symphron.record import destinations, item_cli
 
 
 def _home() -> Path:
@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
         return _record(argv[1:])
     if argv[:1] == ["destination"]:
         return destinations.command(argv[1:], _home(), _write)
+    if argv[:1] == ["item"]:
+        return item_cli.command(argv[1:], _home(), _write)
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
         print(
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
@@ -42,8 +44,11 @@ def main(argv: list[str] | None = None) -> int:
             "       symphron record init --body PATH (--scope DIR | --session ID | "
             "--conversation ID)... --until YYYY-MM-DD\n"
             "       symphron record extend --name NAME --until YYYY-MM-DD\n"
+            "       symphron record import --record NAME\n"
+            "       symphron record render --record NAME\n"
             "       symphron record status\n"
             + destinations.DESTINATION_USAGE
+            + item_cli.ITEM_USAGE
             + "       symphron --version",
             file=sys.stderr,
         )
@@ -115,11 +120,33 @@ def _record(argv: list[str]) -> int:
         "usage: symphron record init --body PATH (--scope DIR | --session ID | --conversation ID)"
         "... [--name NAME] [--budget CHARS] --until YYYY-MM-DD\n"
         "       symphron record extend --name NAME --until YYYY-MM-DD\n"
+        "       symphron record import --record NAME\n"
+        "       symphron record render --record NAME\n"
         "       symphron record status"
     )
-    if not argv or argv[0] not in ("init", "extend", "status"):
+    if not argv or argv[0] not in ("init", "extend", "status", "import", "render"):
         print(usage, file=sys.stderr)
         return 2
+    if argv[0] in ("import", "render"):
+        from symphron.record.item_commands import adopt, render_body
+        from symphron.record.items import ItemFault
+        from symphron.record.registry import in_force
+
+        if len(argv) != 3 or argv[1] != "--record" or argv[2].startswith("-"):
+            print(usage, file=sys.stderr)
+            return 2
+        try:
+            record = in_force(_home(), argv[2])
+            if argv[0] == "import":
+                count = adopt(record["ledgers"], record["body"], _now())
+                _write(f"imported {count} items into {record['name']}\n")
+            else:
+                count = render_body(record["ledgers"], record["body"])
+                _write(f"wrote {count} items to {record['body']}\n")
+        except (RecordFault, BodyFault, ItemFault) as fault:
+            print(f"symphron record: {fault}", file=sys.stderr)
+            return 1
+        return 0
     if argv[0] == "status":
         if len(argv) > 1:
             print(usage, file=sys.stderr)
@@ -360,6 +387,12 @@ def _install_lines(operation: str, report: dict) -> str:
             missing = "" if run.get("manifest") else " (no manifest)"
             lines.append(f"unreleased run {run['name']}{missing}")
     return "\n".join(lines) + "\n"
+
+
+def _now() -> str:
+    import datetime as dt
+
+    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _write(text: str) -> None:

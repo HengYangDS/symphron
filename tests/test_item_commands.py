@@ -1,11 +1,16 @@
 """The item commands and the one-time import, on invented records and ledgers only."""
 
+import hashlib
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
+from symphron.cli import main
 from symphron.record import BodyFault, entries, parse_body
 from symphron.record.item_commands import (
     add,
@@ -336,3 +341,136 @@ class Adopt(Base):
         with self.assertRaises(ItemFault) as raised:
             self.add(id="T-1")
         self.assertIn("import", str(raised.exception))
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        root = Path(self.folder.name)
+        self.home = root / "symphron"
+        self.home.mkdir()
+        self.ledgers = self.home / "records" / "invented"
+        self.ledgers.mkdir(parents=True)
+        self.body = root / "record.md"
+        self.body.write_text(render({}, {}), encoding="utf-8")
+        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        declared = {"body": "sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest()}
+        (self.ledgers / "declared.json").write_text(json.dumps(declared), encoding="utf-8")
+        inside = root / "work"
+        inside.mkdir()
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{inside}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+
+    def run_cli(self, *arguments):
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
+            redirect_stdout(out),
+            redirect_stderr(out),
+        ):
+            code = main(list(arguments))
+        return code, out.getvalue()
+
+    def add_args(self, ident="G-1", *extra):
+        return (
+            "item",
+            "add",
+            "--record",
+            "invented",
+            "--id",
+            ident,
+            "--level",
+            "goal",
+            "--field",
+            "Words=「keep it」",
+            "--field",
+            "Carrier=notes/plan.md",
+            "--field",
+            "Plan=none (no plan file)",
+            *extra,
+        )
+
+    def test_item_add_and_read_through_the_cli(self):
+        code, out = self.run_cli(*self.add_args("G-1", "--reading", "every word stays"))
+        self.assertEqual((code, out), (0, "G-1 v1 create (active)\n"))
+        stored = list(load(self.ledgers).values())
+        self.assertEqual(stored[0]["by"], {"person": True})
+        self.assertIn("- Reading: every word stays", self.body.read_text(encoding="utf-8"))
+        code, out = self.run_cli(
+            "item", "read", "--record", "invented", "--id", "G-1", "--text", "a shorter reading"
+        )
+        self.assertEqual((code, out), (0, "G-1 reading v2\n"))
+        self.assertIn("- Reading: a shorter reading", self.body.read_text(encoding="utf-8"))
+        self.assertEqual([e["version"] for e in entries(self.ledgers / "readings.jsonl")], [1, 2])
+
+    def test_item_command_refusal_exits_one_and_writes_nothing(self):
+        self.assertEqual(self.run_cli(*self.add_args("G-1"))[0], 0)
+        before = self.body.read_text(encoding="utf-8")
+        lines = len(list(entries(ledger_path(self.ledgers))))
+        code, out = self.run_cli(*self.add_args("G-1"))
+        self.assertEqual(code, 1)
+        self.assertIn("symphron item: item G-1 already exists", out)
+        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines)
+        self.assertEqual(self.body.read_text(encoding="utf-8"), before)
+
+    def test_item_writer_flags_need_both_or_neither(self):
+        code, out = self.run_cli(
+            *self.add_args("G-1", "--agent", "claude-code", "--session", "s-1")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            load(self.ledgers)["G-1"]["by"], {"agent": "claude-code", "session": "s-1"}
+        )
+        code, out = self.run_cli(*self.add_args("G-2", "--agent", "claude-code"))
+        self.assertEqual(code, 1)
+        self.assertIn("symphron item: give both --agent and --session, or neither", out)
+
+    def test_record_import_and_render(self):
+        ledger_path(self.ledgers).unlink()
+        self.body.write_text(BODY, encoding="utf-8")
+        code, out = self.run_cli("record", "import", "--record", "invented")
+        self.assertEqual((code, out), (0, "imported 2 items into invented\n"))
+        self.assertEqual(list(load(self.ledgers)), ["G-1", "T-1"])
+        self.assertTrue(original_path(self.ledgers).exists())
+        self.assertTrue(self.body.read_text(encoding="utf-8").startswith("<!-- Generated"))
+        code, out = self.run_cli("record", "import", "--record", "invented")
+        self.assertEqual(code, 1)
+        self.assertIn("symphron record: ", out)
+        self.assertIn("already exists", out)
+        generated = self.body.read_text(encoding="utf-8")
+        self.body.write_text(
+            generated.replace("「keep my words", "「other words"), encoding="utf-8"
+        )
+        code, out = self.run_cli("record", "render", "--record", "invented")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.body.read_text(encoding="utf-8"), generated)
+
+    def test_record_import_and_item_commands_refuse_an_unknown_record(self):
+        ledger_path(self.ledgers).unlink()
+        code, out = self.run_cli("record", "import", "--record", "absent")
+        self.assertEqual(code, 1)
+        self.assertIn("symphron record: no record named absent", out)
+        code, out = self.run_cli(
+            "item", "add", "--record", "absent", "--id", "G-1", "--level", "goal"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("symphron item: no record named absent", out)
+
+    def test_usage_lines_name_the_item_commands_and_record_import_and_render(self):
+        code, out = self.run_cli("item")
+        self.assertEqual(code, 2)
+        self.assertIn("symphron item add --record NAME", out)
+        for command in ("change", "read", "state", "withdraw", "split"):
+            self.assertIn(f"symphron item {command} --record NAME", out)
+        code, out = self.run_cli("record")
+        self.assertEqual(code, 2)
+        self.assertIn("record import --record NAME", out)
+        self.assertIn("record render --record NAME", out)
+        code, out = self.run_cli("unknown")
+        self.assertEqual(code, 2)
+        self.assertIn("symphron item add --record NAME", out)
+        self.assertIn("record import --record NAME", out)
