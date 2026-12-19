@@ -20,7 +20,7 @@ relations:
 
 > 订单列表加上分页。
 
-每轮结束时，Symphron 把这条消息原样存下。阿宁让 Agent 把两句都记进记录，它写下：
+每轮结束时，Symphron 把这条消息原样存下。阿宁让 Agent 把两句都记进记录。Agent 把条目写进一份 Markdown 正文，再用 `symphron record init` 登记记录；Symphron 把正文一次性导入条目账本，再重新生成它：
 
 ```markdown
 ## 约束
@@ -74,7 +74,7 @@ Precedence when items conflict: an item the person has explicitly withdrawn or r
 ## To confirm
 ```
 
-Agent 把阿宁这句回答加进 C-1 的原话（它是阿宁在控件里的回复，已经存下，所以能核实），并改写理解：
+Agent 用 `symphron item change` 把阿宁这句回答加进 C-1 的原话（它是阿宁在控件里的回复，已经存下，所以能核实），再用 `symphron item read` 改写理解；Symphron 追加新版本并重新生成正文：
 
 ```markdown
 - Words: 「2.0 之前别把公开接口改坏了。」 「改名可以，旧名字在 2.0 之前要一直能用。」
