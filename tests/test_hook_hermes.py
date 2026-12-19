@@ -17,8 +17,8 @@ from read_budget import read_share
 from symphron.cli import main
 from symphron.delivery import handle_hermes
 from symphron.extraction import Read
+from symphron.record import adopt, entries
 from symphron.record import append as append_words
-from symphron.record import entries
 
 SESSION = SESSION
 BODY = """### D-1 · decision · active
@@ -36,6 +36,7 @@ class HermesHook(unittest.TestCase):
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
         self.ledgers = self.home / "records" / "invented"
+        adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.store = store(
             root,
             [session()],
@@ -78,11 +79,26 @@ class HermesHook(unittest.TestCase):
         self.assertEqual(len(log), 1)
         self.assertEqual(
             set(log[0]),
-            {"at", "event", "agent", "source", "session", "chars", "shortened", "cut", "exceeded"},
+            {
+                "at",
+                "event",
+                "agent",
+                "source",
+                "session",
+                "chars",
+                "shortened",
+                "cut",
+                "exceeded",
+            },
         )
         self.assertEqual(
             {key: log[0][key] for key in ("event", "agent", "source", "session")},
-            {"event": "pre_llm_call", "agent": "hermes", "source": None, "session": SESSION},
+            {
+                "event": "pre_llm_call",
+                "agent": "hermes",
+                "source": None,
+                "session": SESSION,
+            },
         )
 
     def test_the_output_is_one_context_object(self):
@@ -134,7 +150,13 @@ class HermesHook(unittest.TestCase):
                 (entry["message_id"], entry["to"], entry["by"])
                 for entry in entries(self.ledgers / "destinations.jsonl")
             ],
-            [("m-own", {"none": "acknowledgement"}, {"rule": "acknowledgement", "version": 1})],
+            [
+                (
+                    "m-own",
+                    {"none": "acknowledgement"},
+                    {"rule": "acknowledgement", "version": 1},
+                )
+            ],
         )
 
     def test_the_turn_end_stores_only_the_served_session(self):
@@ -234,7 +256,7 @@ class HermesHook(unittest.TestCase):
         self.assertIsNone(handle_hermes(self.payload("pre_tool_call"), self.home, store=self.store))
 
     def test_a_failed_projection_becomes_a_context_naming_the_failure(self):
-        self.body.unlink()
+        (self.ledgers / "items.jsonl").unlink()
         output = handle_hermes(self.payload(), self.home, store=self.store)
         self.assertIn("projection failed", output["context"])
         self.assertIn(str(self.body), output["context"])

@@ -9,7 +9,7 @@ from pathlib import Path
 from test_state import Ledgers, at, said
 
 from symphron.extraction import conventions
-from symphron.record import append, destinations, entries, project, word_key
+from symphron.record import adopt, append, destinations, entries, project, word_key
 
 
 class Conventions(unittest.TestCase):
@@ -134,7 +134,10 @@ class DestinationLedger(unittest.TestCase):
         first = self.set("m-1", none="question")
         second = self.set("m-1", item="G-1")
         self.assertEqual(self.stored(), [first, second])
-        append(destinations.ledger_path(self.ledgers), [{"message_id": 1}, {"kind": "other"}])
+        append(
+            destinations.ledger_path(self.ledgers),
+            [{"message_id": 1}, {"kind": "other"}],
+        )
         self.assertEqual(
             destinations.latest(list(entries(destinations.ledger_path(self.ledgers)))),
             {("m-1", "hash-m-1"): second},
@@ -153,7 +156,9 @@ class DestinationLedger(unittest.TestCase):
 
         own = word("m-1", "继续")
         self.add_words(
-            own, word("m-2", "好", source="relayed"), word("m-3", "是的", control="answer")
+            own,
+            word("m-2", "好", source="relayed"),
+            word("m-3", "是的", control="answer"),
         )
         self.assertEqual(destinations.needs_destination(own), True)
         self.assertEqual(destinations.needs_destination(word("m-2", "好", source="relayed")), False)
@@ -162,7 +167,8 @@ class DestinationLedger(unittest.TestCase):
         )
         self.assertEqual(destinations.undestined(self.ledgers), [(0, own)])
         self.assertEqual(
-            destinations.counts(self.ledgers), {"destined": 0, "undestined": 1, "rule": 0}
+            destinations.counts(self.ledgers),
+            {"destined": 0, "undestined": 1, "rule": 0},
         )
 
     def test_mark_is_written_once(self):
@@ -189,7 +195,8 @@ class DestinationLedger(unittest.TestCase):
         self.add_words(word("m-1", "继续"), word("m-2", "把导出改成 CSV"))
         self.assertEqual(destinations.applied(self.ledgers, NOW), 1)
         self.assertEqual(
-            destinations.counts(self.ledgers), {"destined": 1, "undestined": 1, "rule": 1}
+            destinations.counts(self.ledgers),
+            {"destined": 1, "undestined": 1, "rule": 1},
         )
 
     def test_one_message_stored_twice_counts_once(self):
@@ -288,6 +295,7 @@ class Destinations(unittest.TestCase):
         self.dir = Path(self.folder.name)
         self.body = self.dir / "record.md"
         self.body.write_text(BODY, encoding="utf-8")
+        adopt(self.dir, self.body, at(1))
 
     def tearDown(self):
         self.folder.cleanup()

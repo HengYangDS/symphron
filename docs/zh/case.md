@@ -44,7 +44,7 @@ relations:
 阿宁再提问时，Agent 收到：
 
 ```text
-Record ~/notes/record.md (sha 3346c32d); 2 items, 0 shortened, 0 cut. Basis is the person's verified words and confirmed readings; act on it. To confirm: act only in ways that can be undone. Read the body for anything shortened or cut.
+Record ~/notes/record.md (sha 0ae5a496); 2 items, 0 shortened, 0 cut. Basis is the person's verified words and confirmed readings; act on it. To confirm: act only in ways that can be undone. Read the body for anything shortened or cut.
 Precedence when items conflict: an item the person has explicitly withdrawn or replaced no longer counts; among the rest, a decision not to reopen and any safety or credential boundary come first, then the later of two of the person's words, then goals over tasks.
 ## Basis
 - T-1 task: 「订单列表加上分页。」 ⊘C-1

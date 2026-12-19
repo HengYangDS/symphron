@@ -9,7 +9,7 @@ from pathlib import Path
 
 from test_state import Ledgers, at, said, shown
 
-from symphron.record import project
+from symphron.record import adopt, change, project, read
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -51,7 +51,8 @@ def _body(case: dict, quotes: list[str], reading: str) -> str:
     words = " ".join(f"「{q}」" for q in quotes)
     return (
         f"{title}\n\n{constraints}\n\n### C-1 · constraint · active\n\n- Words: {words}\n"
-        f"- Reading (inference, likely): {reading}\n- Relations: limits T-1.\n\n"
+        f"- Reading (inference, likely): {reading}\n- Relations: limits T-1.\n"
+        "- Held by: none (a standing rule)\n\n"
         f"{tasks}\n\n### T-1 · task · active\n\n- Words: 「{case['task']}」\n"
         "- Relations: limited by C-1.\n"
     )
@@ -71,6 +72,7 @@ def projections(language: str) -> dict[str, list[str]]:
 
         ledgers.add(words=[said(case["first"], 1, "w1"), said(case["task"], 2, "w2")])
         body.write_text(_body(case, [case["first"]], case["reading"]), encoding="utf-8")
+        adopt(ledgers.readings.parent, body, at(3))
         steps = {"first": run(3)}
         question = case["ask"].format(reading=case["reading"])
         answer = said(
@@ -87,8 +89,22 @@ def projections(language: str) -> dict[str, list[str]]:
         )
         steps["corrected"] = run(6)
         quotes = [case["first"], case["correction"]]
-        body.write_text(_body(case, quotes, case["new_reading"]), encoding="utf-8")
-        run(7)  # the next prompt stores the rewritten reading as version 2
+        change(
+            ledgers.readings.parent,
+            body,
+            id="C-1",
+            fields=["Words=" + " ".join(f"「{q}」" for q in quotes)],
+            by={"person": True},
+            now=at(7),
+        )
+        read(
+            ledgers.readings.parent,
+            body,
+            id="C-1",
+            text=case["new_reading"],
+            by={"person": True},
+            now=at(7),
+        )
         restated = case["restate"].format(reading=case["new_reading"])
         ledgers.add(
             questions=[shown(restated, 8, "r2", kind="restatement", entry="C-1", version=2)],
@@ -165,7 +181,8 @@ class GuideFiles(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         headings = [line for line in readme.splitlines() if line.startswith("#")]
         self.assertEqual(
-            headings, ["# Symphron", "## Install and use", "## Run the tests", "## License"]
+            headings,
+            ["# Symphron", "## Install and use", "## Run the tests", "## License"],
         )
         section = readme.split("## Install and use\n", 1)[1].split("\n## ", 1)[0]
         self.assertEqual(

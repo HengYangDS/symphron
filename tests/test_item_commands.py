@@ -11,18 +11,24 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import BodyFault, entries, parse_body
-from symphron.record.item_commands import (
+from symphron.record import (
+    BodyFault,
+    ItemFault,
     add,
     adopt,
     change,
+    entries,
+    ledger_path,
+    load,
+    original_path,
+    parse_body,
     read,
+    render,
     render_body,
     set_state,
     split,
     withdraw,
 )
-from symphron.record.items import ItemFault, ledger_path, load, original_path, render
 
 NOW = "2026-12-19T08:00:00Z"
 BY = {"person": True}
@@ -69,7 +75,11 @@ class Base(unittest.TestCase):
         args = {
             "id": f"T-{self.i}",
             "level": "task",
-            "fields": ["Words=「do it」", "Carrier=notes/plan.md", "Plan=none (no plan file)"],
+            "fields": [
+                "Words=「do it」",
+                "Carrier=notes/plan.md",
+                "Plan=none (no plan file)",
+            ],
             "by": self.by,
             "now": self.now,
         }
@@ -106,7 +116,14 @@ class Add(Base):
             {"id": "t-1"},
             {"level": "wish"},
             {"state": "maybe"},
-            {"fields": ["Words=「x」", "Words=「y」", "Carrier=x", "Plan=notes/plan.md"]},
+            {
+                "fields": [
+                    "Words=「x」",
+                    "Words=「y」",
+                    "Carrier=x",
+                    "Plan=notes/plan.md",
+                ]
+            },
             {"fields": ["Words=", "Carrier=x", "Plan=notes/plan.md"]},
             {"fields": ["Reading=x", "Words=「x」", "Carrier=x", "Plan=notes/plan.md"]},
             {"fields": ["Words=line\nbreak", "Carrier=x", "Plan=notes/plan.md"]},
@@ -177,7 +194,14 @@ class Change(Base):
     def test_change_needs_a_field_the_level_requires(self):
         self.add(id="T-1")
         with self.assertRaises(ItemFault):
-            change(self.ledgers, self.body, id="T-1", level="constraint", by=self.by, now=NOW)
+            change(
+                self.ledgers,
+                self.body,
+                id="T-1",
+                level="constraint",
+                by=self.by,
+                now=NOW,
+            )
 
 
 class Read(Base):
@@ -186,7 +210,8 @@ class Read(Base):
         result = read(self.ledgers, self.body, id="T-1", text="second", by=self.by, now=NOW)
         self.assertEqual(result["version"], 2)
         self.assertEqual(
-            [(e["version"], e["text"]) for e in self.texts("T-1")], [(1, "first"), (2, "second")]
+            [(e["version"], e["text"]) for e in self.texts("T-1")],
+            [(1, "first"), (2, "second")],
         )
         self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), 1)
         item = parse_body(self.body.read_text(encoding="utf-8"))[0]
@@ -325,7 +350,8 @@ class Adopt(Base):
         self.assertEqual(os.stat(kept).st_mode & 0o222, 0)
         self.assertNotEqual(self.body.read_bytes(), original)
         self.assertEqual(
-            [i.id for i in parse_body(self.body.read_text(encoding="utf-8"))], ["G-1", "T-1"]
+            [i.id for i in parse_body(self.body.read_text(encoding="utf-8"))],
+            ["G-1", "T-1"],
         )
         with self.assertRaises(ItemFault):
             adopt(self.ledgers, self.body, NOW)
@@ -401,7 +427,14 @@ class Cli(unittest.TestCase):
         self.assertEqual(stored[0]["by"], {"person": True})
         self.assertIn("- Reading: every word stays", self.body.read_text(encoding="utf-8"))
         code, out = self.run_cli(
-            "item", "read", "--record", "invented", "--id", "G-1", "--text", "a shorter reading"
+            "item",
+            "read",
+            "--record",
+            "invented",
+            "--id",
+            "G-1",
+            "--text",
+            "a shorter reading",
         )
         self.assertEqual((code, out), (0, "G-1 reading v2\n"))
         self.assertIn("- Reading: a shorter reading", self.body.read_text(encoding="utf-8"))

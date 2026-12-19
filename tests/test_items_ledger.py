@@ -5,11 +5,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.record import append, parse_body
-from symphron.record.items import ItemFault, compare, ledger_path, load, render
+from symphron.record import (
+    ItemFault,
+    append,
+    compare,
+    ledger_path,
+    load,
+    parse_body,
+    render,
+)
 
 
-def entry(id="G-1", version=1, level="goal", state="active", fields=None, action="create", **more):
+def entry(
+    id="G-1",
+    version=1,
+    level="goal",
+    state="active",
+    fields=None,
+    action="create",
+    **more,
+):
     return {
         "kind": "item",
         "id": id,
@@ -61,7 +76,12 @@ class Ledger(unittest.TestCase):
     def test_a_malformed_entry_stops_the_read(self):
         bad = entry()
         del bad["level"]
-        for broken in (bad, entry(version=0), entry(state="maybe"), entry(action="edit")):
+        for broken in (
+            bad,
+            entry(version=0),
+            entry(state="maybe"),
+            entry(action="edit"),
+        ):
             with self.subTest(broken=broken):
                 with tempfile.TemporaryDirectory() as folder:
                     ledgers = Path(folder)

@@ -9,8 +9,12 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.delivery import handle
-from symphron.extraction import extract_claude_code, read_claude_code, read_claude_code_questions
-from symphron.record import entries
+from symphron.extraction import (
+    extract_claude_code,
+    read_claude_code,
+    read_claude_code_questions,
+)
+from symphron.record import adopt, entries
 
 FIRST = "aaaaaaaa-1111-2222-3333-444444444444"
 SECOND = "bbbbbbbb-1111-2222-3333-444444444444"
@@ -100,6 +104,7 @@ class Reach(unittest.TestCase):
         self.sessions.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
         self.ledgers = self.home / "records" / "invented"
+        adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.configure(sessions=(FIRST,))
 
     def tearDown(self):
@@ -153,7 +158,9 @@ class OnePass(Reach):
             [
                 said("Keep the public API unchanged.", "u-1"),
                 replied(
-                    "a-1", text("我这样理解：接口不变。[D-1 v1]"), asked("call-1", "Ship now?")
+                    "a-1",
+                    text("我这样理解：接口不变。[D-1 v1]"),
+                    asked("call-1", "Ship now?"),
                 ),
                 result("u-2", "call-1", answer={"Ship now?": "Yes"}),
                 replied("a-2", text("Shall I go on?"), asked("call-2", "Refused question?")),
@@ -176,7 +183,8 @@ class OnePass(Reach):
         self.append(FIRST, [result("u-1", "call-1", answer={"Ship now?": "Yes"})])
         second = read_claude_code(self.record_of(FIRST), first.cursor)
         self.assertEqual(
-            [(q.text, q.position) for q in second.questions], [("Shall I?", 0), ("Ship now?", 1)]
+            [(q.text, q.position) for q in second.questions],
+            [("Shall I?", 0), ("Ship now?", 1)],
         )
 
     def test_a_refused_call_never_becomes_a_question(self):
@@ -221,7 +229,11 @@ class Incremental(Reach):
 
     def test_a_rewritten_record_is_read_again_without_storing_twice(self):
         self.write(
-            FIRST, [said("Keep the public API unchanged.", "u-1"), said("Ship on Friday.", "u-2")]
+            FIRST,
+            [
+                said("Keep the public API unchanged.", "u-1"),
+                said("Ship on Friday.", "u-2"),
+            ],
         )
         self.run_hook("Stop")
         self.write(FIRST, [said("Keep the public API unchanged.", "u-1")])
@@ -299,7 +311,9 @@ class Incremental(Reach):
         with mock.patch("symphron.record.redact_texts", side_effect=AssertionError("scanned")):
             self.assertEqual(store_questions(path, found_log(found)), (0, 1))
 
-    def test_a_question_whose_call_never_had_a_result_is_logged_at_the_next_prompt(self):
+    def test_a_question_whose_call_never_had_a_result_is_logged_at_the_next_prompt(
+        self,
+    ):
         records = [
             replied("a-1", text("Shall I?"), asked("call-1", "Ship now?")),
             said("Go on.", "u-2"),
@@ -313,7 +327,12 @@ class Incremental(Reach):
     def test_an_offer_with_an_unlabeled_option_is_kept_in_the_cursor(self):
         self.write(
             FIRST,
-            [replied("a-1", buttons("call-1", "Ship now?", {"label": "Yes"}, {"value": "x"}))],
+            [
+                replied(
+                    "a-1",
+                    buttons("call-1", "Ship now?", {"label": "Yes"}, {"value": "x"}),
+                )
+            ],
         )
         once = read_claude_code(self.record_of(FIRST))
         self.assertIsInstance(json.dumps(once.cursor.as_dict()), str)
@@ -321,7 +340,11 @@ class Incremental(Reach):
     def test_any_split_gives_what_the_whole_read_gives(self):
         records = [
             said("Keep the public API unchanged.", "u-1"),
-            replied("a-1", text("我这样理解：接口不变。[D-1 v1]"), asked("call-1", "Ship now?")),
+            replied(
+                "a-1",
+                text("我这样理解：接口不变。[D-1 v1]"),
+                asked("call-1", "Ship now?"),
+            ),
             result("u-2", "call-1", answer={"Ship now?": "Yes"}),
             replied(
                 "a-2",
@@ -355,7 +378,11 @@ def buttons(call, question, *options):
         "type": "tool_use",
         "id": call,
         "name": "mcp__ccd_turn__wrap_up",
-        "input": {"recap": "Invented recap.", "ask": question, "actions": list(options)},
+        "input": {
+            "recap": "Invented recap.",
+            "ask": question,
+            "actions": list(options),
+        },
     }
 
 

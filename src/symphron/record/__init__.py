@@ -2,6 +2,26 @@
 
 from .config import ConfigFault, records
 from .destinations import DestinationFault, listing, set_destination
+from .item_commands import (
+    add,
+    adopt,
+    change,
+    read,
+    render_body,
+    set_state,
+    split,
+    start,
+    withdraw,
+)
+from .items import (
+    ItemFault,
+    compare,
+    latest_texts,
+    ledger_path,
+    load,
+    original_path,
+    render,
+)
 from .record import (
     LedgerBusy,
     LedgerFault,
@@ -16,7 +36,7 @@ from .record import (
     word_matches,
 )
 from .redact import RedactionUnavailable, redact_texts, redacted_matches
-from .registry import RecordFault, declare, extend, states
+from .registry import RecordFault, declare, extend, in_force, states
 from .state import (
     Reading,
     State,
@@ -28,13 +48,14 @@ from .state import (
     reading_key,
     store_readings,
 )
-from .view import BodyFault, Item, Projection, parse_body, project, sync_readings, verify_quotes
+from .view import BodyFault, Item, Projection, parse_body, project, verify_quotes
 
 __all__ = [
     "BodyFault",
     "ConfigFault",
     "DestinationFault",
     "Item",
+    "ItemFault",
     "LedgerBusy",
     "LedgerFault",
     "Projection",
@@ -45,29 +66,44 @@ __all__ = [
     "State",
     "StateFault",
     "Unfinished",
+    "add",
+    "adopt",
     "answer_text",
     "append",
+    "change",
     "collapse",
     "committed_entries",
+    "compare",
     "compute",
     "declare",
     "entries",
     "extend",
+    "in_force",
+    "latest_texts",
+    "ledger_path",
     "listing",
+    "load",
+    "original_path",
     "parse_body",
     "project",
+    "read",
     "reading_entry",
     "reading_key",
     "records",
     "redact_texts",
     "redacted_matches",
-    "store_readings",
+    "render",
+    "render_body",
     "set_destination",
+    "set_state",
+    "split",
+    "start",
     "states",
+    "store_readings",
     "store_words",
-    "sync_readings",
     "verify",
     "verify_quotes",
+    "withdraw",
     "word_key",
     "word_matches",
 ]

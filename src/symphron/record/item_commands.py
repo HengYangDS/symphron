@@ -18,12 +18,13 @@ from .items import (
     _writer,
     checked,
     compare,
+    latest_texts,
     ledger_path,
     load,
     original_path,
     render,
 )
-from .record import append, conventions, entries
+from .record import append, conventions
 from .state import Reading, reading_entry, reading_key
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -37,23 +38,6 @@ def item_key(entry: dict) -> tuple:
     return ("item", entry["id"], entry["version"])
 
 
-def latest_texts(ledgers: Path) -> dict[str, str]:
-    """The latest reading text stored for each item identifier."""
-    found: dict[str, tuple[int, str]] = {}
-    for entry in entries(ledgers / "readings.jsonl"):
-        if not isinstance(entry, dict) or entry.get("kind") != "reading":
-            continue
-        ident, version, text = entry.get("entry"), entry.get("version"), entry.get("text")
-        if (
-            isinstance(ident, str)
-            and _is_number(version)
-            and isinstance(text, str)
-            and (ident not in found or version > found[ident][0])
-        ):
-            found[ident] = (version, text)
-    return {ident: text for ident, (_, text) in found.items()}
-
-
 def _require_ledger(ledgers: Path) -> None:
     if not ledger_path(ledgers).exists():
         raise ItemFault(
@@ -62,28 +46,48 @@ def _require_ledger(ledgers: Path) -> None:
         )
 
 
-def _store_reading(ledgers: Path, ident: str, text: str, now: str, *, refuse_same: bool) -> int:
-    """Append the next reading version under the ledger's lock; return its number."""
-    made: dict[str, int] = {}
+def _reading_prepare(pairs: list[tuple[str, str]], now: str, refuse_same: bool):
+    """Build the next reading version of each id whose text differs from the latest stored one."""
 
     def prepare(stored: list[dict]) -> list[dict]:
         latest: dict[str, tuple[int, str]] = {}
         for entry in stored:
             if not isinstance(entry, dict) or entry.get("kind") != "reading":
                 continue
-            key_id, version, have = entry.get("entry"), entry.get("version"), entry.get("text")
+            key_id, version, have = (
+                entry.get("entry"),
+                entry.get("version"),
+                entry.get("text"),
+            )
             if not (isinstance(key_id, str) and _is_number(version)):
                 raise ItemFault(f"a readings entry lacks its entry or version: {sorted(entry)}")
             if key_id not in latest or version > latest[key_id][0]:
                 latest[key_id] = (version, have if isinstance(have, str) else "")
-        have = latest.get(ident)
-        if have is not None and have[1] == text:
-            if refuse_same:
-                raise ItemFault(f"the reading of {ident} is unchanged")
-            return []
-        version = (have[0] if have else 0) + 1
-        made["version"] = version
-        return [reading_entry(Reading(ident, version, text, now))]
+        made = []
+        for ident, text in pairs:
+            have = latest.get(ident)
+            if have is not None and have[1] == text:
+                if refuse_same:
+                    raise ItemFault(f"the reading of {ident} is unchanged")
+                continue
+            version = (have[0] if have else 0) + 1
+            latest[ident] = (version, text)
+            made.append(reading_entry(Reading(ident, version, text, now)))
+        return made
+
+    return prepare
+
+
+def _store_reading(ledgers: Path, ident: str, text: str, now: str, *, refuse_same: bool) -> int:
+    """Append the next reading version under the ledger's lock; return its number."""
+    made: dict[str, int] = {}
+    inner = _reading_prepare([(ident, text)], now, refuse_same)
+
+    def prepare(stored: list[dict]) -> list[dict]:
+        batch = inner(stored)
+        if batch:
+            made["version"] = batch[0]["version"]
+        return batch
 
     append(ledgers / "readings.jsonl", prepare=prepare, key=reading_key)
     return made.get("version", 0)
@@ -368,7 +372,12 @@ def withdraw(ledgers: Path, body_path: Path, *, id: str, by: dict, now: str) -> 
     if current["state"] == "withdrawn":
         raise ItemFault(f"item {id} is already withdrawn")
     entry = _snapshot(
-        current, current["version"] + 1, state="withdrawn", action="withdraw", at=now, by=by
+        current,
+        current["version"] + 1,
+        state="withdrawn",
+        action="withdraw",
+        at=now,
+        by=by,
     )
     _commit(ledgers, body_path, items, texts, [entry])
     return entry
@@ -414,7 +423,14 @@ def split(
             )
         )
     batch.append(
-        _snapshot(current, current["version"] + 1, state="replaced", action="split", at=now, by=by)
+        _snapshot(
+            current,
+            current["version"] + 1,
+            state="replaced",
+            action="split",
+            at=now,
+            by=by,
+        )
     )
     _commit(ledgers, body_path, items, texts, batch)
     return batch
@@ -470,8 +486,12 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
     finally:
         os.close(descriptor)
     append(ledger_path(ledgers), batch, key=item_key)
-    for ident, text in readings_pairs:
-        _store_reading(ledgers, ident, text, now, refuse_same=False)
+    if readings_pairs:
+        append(
+            ledgers / "readings.jsonl",
+            prepare=_reading_prepare(readings_pairs, now, False),
+            key=reading_key,
+        )
     _write_body(ledgers, body_path, load(ledgers), latest_texts(ledgers))
     return len(batch)
 
