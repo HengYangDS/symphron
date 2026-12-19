@@ -30,16 +30,15 @@ lock_wait_seconds = 5
 timeout_seconds = 15
 allowance_seconds = 5
 
-# The judge sidecar: an external command that reads one JSON message and its context and writes
-# one JSON proposal. It is named by `[judge]` in config.toml; these are the defaults when the
-# configuration names none, and the limits the hook applies whatever it names.
-[judge]
-timeout_seconds = 8
-context_limit = 4000
-# An abstention whose reason starts with one of these is judged again when the person reviews the
-# proposals, with `review_timeout_seconds` as the sidecar's time limit.
-retry_reasons = ["deadline reached", "model not loaded"]
-review_timeout_seconds = 120
+# Destinations: where each own typed message stands in the record. The rule writes the obvious
+# acknowledgements at the end of a turn; the rest are written by the agent with a command.
+[destinations]
+reasons = ["acknowledgement", "question", "answer"]
+rule_version = 1
+acknowledgement_words = ["好", "好的", "嗯", "对", "是", "是的", "同意", "可以", "继续", "继续推进", "继续做", "继续做下一件", "ok", "okay", "yes"]
+acknowledgement_max_length = 8
+projection_limit = 5
+excerpt_limit = 60
 
 # The agreement state (record format 3.1). An answer is matched on its whole text, trimmed, with whitespace
 # runs collapsed and trailing sentence punctuation dropped, so "同意。" matches and "同意，但……" does not.
