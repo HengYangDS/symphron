@@ -375,6 +375,8 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
                     )
                 keys = [question_key(shown.entry_for_ledger()) for shown in log.questions]
                 self.assertEqual(len(set(keys)), len(keys), records)  # nothing is logged twice
+                # boundary: the question log holds what the person was shown; a sidechain
+                # record is a subagent's turn, not the person's
                 self.assertNotIn("a-hidden", {shown.message_id for shown in log.questions}, records)
         self.assertGreater(finished, ROUNDS // 10)
 
