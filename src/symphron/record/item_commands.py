@@ -3,15 +3,22 @@ one-time import of an existing body. Each validates and writes under the ledger'
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
-import re
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .. import reading
+from .item_fields import (
+    _check_choice,
+    _check_defects,
+    _check_id,
+    _reading_text,
+    parse_fields,
+)
 from .items import (
     ItemFault,
     _is_number,
@@ -25,7 +32,7 @@ from .items import (
     render,
     require_ledger,
 )
-from .record import append, conventions
+from .record import append, conventions, ledger_lock
 from .state import Reading, reading_entry, reading_key
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -102,13 +109,67 @@ def update_declared(ledgers: Path, data: bytes) -> None:
         raise ItemFault(f"the declaration note {path} cannot be written ({error})") from None
 
 
-def _write_body(ledgers: Path, body_path: Path, items: dict[str, dict], readings: dict) -> None:
+def _stage_body(
+    body_path: Path, items: dict[str, dict], readings: dict
+) -> tuple[bytes, Path, Path]:
+    """Write the rendered body to a scratch file beside the body; the ledger is not touched yet."""
     data = render(items, readings).encode("utf-8")
     try:
-        reading.replace_file(body_path, data)
+        target, scratch = reading.stage_file(body_path, data)
     except OSError as error:
         raise ItemFault(f"the body {body_path} cannot be written ({error})") from None
+    return data, target, scratch
+
+
+def _roll_forward(ledgers: Path, body_path: Path) -> None:
+    """After a failure past the first append, make the body agree with whatever the ledger holds."""
+    try:
+        data = render(load(ledgers), latest_texts(ledgers)).encode("utf-8")
+        reading.replace_file(body_path, data)
+        update_declared(ledgers, data)
+    except Exception:
+        pass
+
+
+def _finish_body(ledgers: Path, target: Path, scratch: Path, data: bytes, body_path: Path) -> None:
+    try:
+        os.replace(scratch, target)
+    except OSError as error:
+        scratch.unlink(missing_ok=True)
+        raise ItemFault(
+            f"the body {body_path} cannot be replaced ({error}); the ledger holds the new "
+            "version; run `symphron record render --record NAME`"
+        ) from None
     update_declared(ledgers, data)
+
+
+def _apply(
+    ledgers: Path,
+    body_path: Path,
+    items: dict,
+    texts: dict,
+    item_batch: list[dict],
+    reading_pairs: list[tuple[str, str]],
+    now: str,
+    *,
+    refuse_same: bool = False,
+) -> list[int]:
+    """Stage the body, append the item versions and reading versions, then replace the body and
+    its declared hash. A failure before the first append writes nothing; a failure after it puts
+    the body back in step with the ledger before the error is raised."""
+    data, target, scratch = _stage_body(body_path, items, texts)
+    versions: list[int] = []
+    try:
+        if item_batch:
+            append(ledger_path(ledgers), item_batch, key=item_key, lock_held=True)
+        for ident, text in reading_pairs:
+            versions.append(_store_reading(ledgers, ident, text, now, refuse_same=refuse_same))
+    except BaseException:
+        scratch.unlink(missing_ok=True)
+        _roll_forward(ledgers, body_path)
+        raise
+    _finish_body(ledgers, target, scratch, data, body_path)
+    return versions
 
 
 def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, name=None) -> None:
@@ -137,61 +198,12 @@ def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, nam
         )
 
 
-def writer(agent: str | None, session: str | None) -> dict:
-    if (agent is None) != (session is None):
-        raise ItemFault("give both --agent and --session, or neither")
-    if agent is None:
-        return {"person": True}
-    if not agent.strip() or not re.fullmatch(r"[A-Za-z0-9._-]+", session):
-        raise ItemFault(f"a writer needs an agent and a session id (found {agent!r}, {session!r})")
-    return {"agent": agent, "session": session}
-
-
-def parse_fields(pairs: Iterable[str]) -> dict[str, str]:
-    rules = conventions()["body"]
-    out: dict[str, str] = {}
-    for pair in pairs:
-        if "=" not in pair:
-            raise ItemFault(f"a field is given as LABEL=VALUE (found {pair!r})")
-        label, value = pair.split("=", 1)
-        label, value = label.strip(), value.rstrip()
-        if not label or any(ch in label for ch in ":\n\r("):
-            raise ItemFault(
-                f"a field label cannot be empty or hold ':', '(' or a line break: {label!r}"
-            )
-        if label == rules["reading_label"]:
-            raise ItemFault("set a reading with `item read --text` or `item add --reading`")
-        if label == "State":
-            raise ItemFault("set a state with `item state --state`")
-        if label in out:
-            raise ItemFault(f"field {label} is given twice")
-        if not value.strip():
-            raise ItemFault(f"field {label} has an empty value")
-        if "\n" in value or "\r" in value:
-            raise ItemFault(f"field {label} holds a line break")
-        out[label] = value
-    return out
-
-
-def _check_id(ident: str) -> None:
-    if not isinstance(ident, str) or not re.fullmatch(conventions()["body"]["item_id"], ident):
-        raise ItemFault(f"identifier {ident!r} is not of the form the markers name")
-
-
-def _check_choice(value: str, kind: str, allowed: list[str]) -> None:
-    if value not in allowed:
-        raise ItemFault(f"{kind} {value!r} is not one the conventions know: {', '.join(allowed)}")
-
-
-def _check_defects(ident: str, level: str, state: str, fields: dict, body_path: Path) -> None:
-    from .view import Item, body_defects
-
-    rules = conventions()["body"]
-    if state not in rules["projected_states"]:
-        return
-    found = body_defects([Item(ident, level, state, 0, fields=dict(fields))], body_path)
-    if found:
-        raise ItemFault("; ".join(found))
+@contextlib.contextmanager
+def _locked(ledgers: Path):
+    """Hold the ledger folder's write lock for a whole command."""
+    require_ledger(ledgers)
+    with ledger_lock(ledgers):
+        yield
 
 
 def _snapshot(current: dict, version: int, **changes) -> dict:
@@ -219,13 +231,6 @@ def _current(items: dict, ident: str, *, changeable: bool = False) -> dict:
     return current
 
 
-def _commit(ledgers: Path, body_path: Path, items: dict, readings: dict, batch: list[dict]):
-    append(ledger_path(ledgers), batch, key=item_key)
-    for entry in batch:
-        items[entry["id"]] = entry
-    _write_body(ledgers, body_path, items, readings)
-
-
 def add(
     ledgers: Path,
     body_path: Path,
@@ -238,44 +243,42 @@ def add(
     by: dict,
     now: str,
 ) -> dict:
-    require_ledger(ledgers)
-    items, texts = load(ledgers), latest_texts(ledgers)
-    _guard_body(ledgers, body_path, items, texts)
-    if not _writer(by):
-        raise ItemFault("a writer is not one the ledger knows")
-    _check_id(id)
-    if id in items:
-        raise ItemFault(f"item {id} already exists")
-    rules = conventions()["body"]
-    _check_choice(level, "level", rules["levels"])
-    _check_choice(state, "state", rules["states"])
-    parsed = parse_fields(fields)
-    if reading is not None:
-        reading = reading.rstrip() if isinstance(reading, str) else None
-        if not reading or not reading.strip():
-            raise ItemFault("a reading cannot be empty")
-    _check_defects(id, level, state, parsed, body_path)
-    entry = checked(
-        {
-            "kind": "item",
-            "id": id,
-            "version": 1,
-            "level": level,
-            "state": state,
-            "fields": parsed,
-            "action": "create",
-            "at": now,
-            "by": by,
-        },
-        f"item {id}",
-    )
-    append(ledger_path(ledgers), [entry], key=item_key)
-    items[id] = entry
-    if reading is not None:
-        _store_reading(ledgers, id, reading, now, refuse_same=False)
-        texts[id] = reading
-    _write_body(ledgers, body_path, items, texts)
-    return entry
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        _check_id(id)
+        if id in items:
+            raise ItemFault(f"item {id} already exists")
+        rules = conventions()["body"]
+        _check_choice(level, "level", rules["levels"])
+        _check_choice(state, "state", rules["states"])
+        parsed = parse_fields(fields)
+        text = None if reading is None else _reading_text(reading)
+        _check_defects(id, level, state, parsed, body_path)
+        entry = checked(
+            {
+                "kind": "item",
+                "id": id,
+                "version": 1,
+                "level": level,
+                "state": state,
+                "fields": parsed,
+                "action": "create",
+                "at": now,
+                "by": by,
+            },
+            f"item {id}",
+        )
+        new_items = {**items, id: entry}
+        new_texts = dict(texts)
+        pairs = []
+        if text is not None:
+            new_texts[id] = text
+            pairs.append((id, text))
+        _apply(ledgers, body_path, new_items, new_texts, [entry], pairs, now)
+        return entry
 
 
 def change(
@@ -288,145 +291,152 @@ def change(
     by: dict,
     now: str,
 ) -> dict:
-    require_ledger(ledgers)
-    items, texts = load(ledgers), latest_texts(ledgers)
-    _guard_body(ledgers, body_path, items, texts)
-    if not _writer(by):
-        raise ItemFault("a writer is not one the ledger knows")
-    current = _current(items, id, changeable=True)
-    rules = conventions()["body"]
-    new_level = current["level"] if level is None else level
-    _check_choice(new_level, "level", rules["levels"])
-    parsed = parse_fields(fields)
-    new_fields = dict(current["fields"])
-    new_fields.update(parsed)
-    if level is None and not parsed:
-        raise ItemFault("nothing to change; give --level or --field")
-    if new_level == current["level"] and new_fields == current["fields"]:
-        raise ItemFault(f"item {id} already holds that")
-    _check_defects(id, new_level, current["state"], new_fields, body_path)
-    entry = _snapshot(
-        current,
-        current["version"] + 1,
-        level=new_level,
-        fields=new_fields,
-        action="change",
-        at=now,
-        by=by,
-    )
-    _commit(ledgers, body_path, items, texts, [entry])
-    return entry
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        current = _current(items, id, changeable=True)
+        rules = conventions()["body"]
+        new_level = current["level"] if level is None else level
+        _check_choice(new_level, "level", rules["levels"])
+        parsed = parse_fields(fields)
+        new_fields = dict(current["fields"])
+        new_fields.update(parsed)
+        if level is None and not parsed:
+            raise ItemFault("nothing to change; give --level or --field")
+        if new_level == current["level"] and new_fields == current["fields"]:
+            raise ItemFault(f"item {id} already holds that")
+        _check_defects(id, new_level, current["state"], new_fields, body_path)
+        entry = _snapshot(
+            current,
+            current["version"] + 1,
+            level=new_level,
+            fields=new_fields,
+            action="change",
+            at=now,
+            by=by,
+        )
+        _apply(ledgers, body_path, {**items, id: entry}, texts, [entry], [], now)
+        return entry
 
 
 def read(ledgers: Path, body_path: Path, *, id: str, text: str, by: dict, now: str) -> dict:
-    require_ledger(ledgers)
-    items, texts = load(ledgers), latest_texts(ledgers)
-    _guard_body(ledgers, body_path, items, texts)
-    if not _writer(by):
-        raise ItemFault("a writer is not one the ledger knows")
-    _current(items, id, changeable=True)
-    text = text.rstrip() if isinstance(text, str) else ""
-    if not text.strip():
-        raise ItemFault("a reading cannot be empty")
-    if texts.get(id) == text:
-        raise ItemFault(f"the reading of {id} is unchanged")
-    version = _store_reading(ledgers, id, text, now, refuse_same=True)
-    texts[id] = text
-    _write_body(ledgers, body_path, items, texts)
-    return {"entry": id, "version": version, "text": text}
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        _current(items, id, changeable=True)
+        text = _reading_text(text)
+        if texts.get(id) == text:
+            raise ItemFault(f"the reading of {id} is unchanged")
+        new_texts = {**texts, id: text}
+        versions = _apply(
+            ledgers, body_path, items, new_texts, [], [(id, text)], now, refuse_same=True
+        )
+        return {"entry": id, "version": versions[0], "text": text}
 
 
 def set_state(ledgers: Path, body_path: Path, *, id: str, state: str, by: dict, now: str) -> dict:
-    require_ledger(ledgers)
-    items, texts = load(ledgers), latest_texts(ledgers)
-    _guard_body(ledgers, body_path, items, texts)
-    if not _writer(by):
-        raise ItemFault("a writer is not one the ledger knows")
-    current = _current(items, id)
-    rules = conventions()["body"]
-    _check_choice(state, "state", rules["states"])
-    if state == "withdrawn":
-        raise ItemFault("withdraw an item with `item withdraw`")
-    if state == current["state"]:
-        raise ItemFault(f"item {id} is already {state}")
-    _check_defects(id, current["level"], state, current["fields"], body_path)
-    entry = _snapshot(current, current["version"] + 1, state=state, action="state", at=now, by=by)
-    _commit(ledgers, body_path, items, texts, [entry])
-    return entry
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        current = _current(items, id)
+        rules = conventions()["body"]
+        _check_choice(state, "state", rules["states"])
+        if state == "withdrawn":
+            raise ItemFault("withdraw an item with `item withdraw`")
+        if state == current["state"]:
+            raise ItemFault(f"item {id} is already {state}")
+        _check_defects(id, current["level"], state, current["fields"], body_path)
+        entry = _snapshot(
+            current, current["version"] + 1, state=state, action="state", at=now, by=by
+        )
+        _apply(ledgers, body_path, {**items, id: entry}, texts, [entry], [], now)
+        return entry
 
 
 def withdraw(ledgers: Path, body_path: Path, *, id: str, by: dict, now: str) -> dict:
-    require_ledger(ledgers)
-    items, texts = load(ledgers), latest_texts(ledgers)
-    _guard_body(ledgers, body_path, items, texts)
-    if not _writer(by):
-        raise ItemFault("a writer is not one the ledger knows")
-    current = _current(items, id)
-    if current["state"] == "withdrawn":
-        raise ItemFault(f"item {id} is already withdrawn")
-    entry = _snapshot(
-        current,
-        current["version"] + 1,
-        state="withdrawn",
-        action="withdraw",
-        at=now,
-        by=by,
-    )
-    _commit(ledgers, body_path, items, texts, [entry])
-    return entry
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        current = _current(items, id)
+        if current["state"] == "withdrawn":
+            raise ItemFault(f"item {id} is already withdrawn")
+        entry = _snapshot(
+            current,
+            current["version"] + 1,
+            state="withdrawn",
+            action="withdraw",
+            at=now,
+            by=by,
+        )
+        _apply(ledgers, body_path, {**items, id: entry}, texts, [entry], [], now)
+        return entry
 
 
 def split(
     ledgers: Path, body_path: Path, *, id: str, into: Iterable[str], by: dict, now: str
 ) -> list[dict]:
-    require_ledger(ledgers)
-    items, texts = load(ledgers), latest_texts(ledgers)
-    _guard_body(ledgers, body_path, items, texts)
-    if not _writer(by):
-        raise ItemFault("a writer is not one the ledger knows")
-    current = _current(items, id, changeable=True)
-    children = list(into)
-    if len(children) < 2:
-        raise ItemFault("split needs at least two new identifiers with --into")
-    seen: set[str] = set()
-    for child in children:
-        _check_id(child)
-        if child in items or child in seen:
-            raise ItemFault(f"item {child} already exists")
-        seen.add(child)
-    rules = conventions()["body"]
-    copied = {k: v for k, v in current["fields"].items() if k != rules["reading_label"]}
-    batch = []
-    for child in children:
-        _check_defects(child, current["level"], current["state"], copied, body_path)
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        current = _current(items, id, changeable=True)
+        children = list(into)
+        if len(children) < 2:
+            raise ItemFault("split needs at least two new identifiers with --into")
+        seen: set[str] = set()
+        for child in children:
+            _check_id(child)
+            if child in items or child in seen:
+                raise ItemFault(f"item {child} already exists")
+            seen.add(child)
+        rules = conventions()["body"]
+        copied = {k: v for k, v in current["fields"].items() if k != rules["reading_label"]}
+        batch = []
+        for child in children:
+            # the children inherit the parent's Plan until each is given its own
+            _check_defects(
+                child, current["level"], current["state"], copied, body_path, check_plan=False
+            )
+            batch.append(
+                checked(
+                    {
+                        "kind": "item",
+                        "id": child,
+                        "version": 1,
+                        "level": current["level"],
+                        "state": current["state"],
+                        "fields": dict(copied),
+                        "action": "split",
+                        "at": now,
+                        "by": by,
+                    },
+                    f"item {child}",
+                )
+            )
         batch.append(
-            checked(
-                {
-                    "kind": "item",
-                    "id": child,
-                    "version": 1,
-                    "level": current["level"],
-                    "state": current["state"],
-                    "fields": dict(copied),
-                    "action": "split",
-                    "at": now,
-                    "by": by,
-                },
-                f"item {child}",
+            _snapshot(
+                current,
+                current["version"] + 1,
+                state="replaced",
+                action="split",
+                at=now,
+                by=by,
             )
         )
-    batch.append(
-        _snapshot(
-            current,
-            current["version"] + 1,
-            state="replaced",
-            action="split",
-            at=now,
-            by=by,
-        )
-    )
-    _commit(ledgers, body_path, items, texts, batch)
-    return batch
+        new_items = dict(items)
+        for entry in batch:
+            new_items[entry["id"]] = entry
+        _apply(ledgers, body_path, new_items, texts, batch, [], now)
+        return batch
 
 
 def adopt(ledgers: Path, body_path: Path, now: str) -> int:
@@ -471,30 +481,55 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
         if item.reading:
             readings_pairs.append((item.id, item.reading))
     ledgers.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(original_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-    try:
-        remaining = data
-        while remaining:
-            remaining = remaining[os.write(descriptor, remaining) :]
-    finally:
-        os.close(descriptor)
-    append(ledger_path(ledgers), batch, key=item_key)
-    if readings_pairs:
-        append(
-            ledgers / "readings.jsonl",
-            prepare=_reading_prepare(readings_pairs, now, False),
-            key=reading_key,
-        )
-    _write_body(ledgers, body_path, load(ledgers), latest_texts(ledgers))
+    with ledger_lock(ledgers):
+        if ledger_path(ledgers).exists():
+            raise ItemFault(f"{ledger_path(ledgers)} already exists; the body is already imported")
+        if original_path(ledgers).exists():
+            raise ItemFault(
+                f"{original_path(ledgers)} already exists; move it away before importing the body"
+            )
+        try:
+            latest_texts(ledgers)  # refuse a damaged readings ledger before writing anything
+        except OSError as error:
+            raise ItemFault(f"the readings ledger cannot be read ({error})") from None
+        items = {entry["id"]: entry for entry in batch}
+        texts = dict(readings_pairs)
+        staged = _stage_body(body_path, items, texts)
+        descriptor = os.open(original_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+        try:
+            remaining = data
+            while remaining:
+                remaining = remaining[os.write(descriptor, remaining) :]
+        finally:
+            os.close(descriptor)
+        data_out, target, scratch = staged
+        try:
+            if batch:
+                append(ledger_path(ledgers), batch, key=item_key, lock_held=True)
+            if readings_pairs:
+                append(
+                    ledgers / "readings.jsonl",
+                    prepare=_reading_prepare(readings_pairs, now, False),
+                    key=reading_key,
+                )
+        except BaseException:
+            scratch.unlink(missing_ok=True)
+            raise
+        _finish_body(ledgers, target, scratch, data_out, body_path)
     return len(batch)
+
+
+def _write(ledgers: Path, body_path: Path, items: dict, texts: dict) -> None:
+    data, target, scratch = _stage_body(body_path, items, texts)
+    _finish_body(ledgers, target, scratch, data, body_path)
 
 
 def render_body(ledgers: Path, body_path: Path) -> int:
     """Write the body again from the ledger, replacing a hand edit; return the item count."""
-    require_ledger(ledgers)
-    items = load(ledgers)
-    _write_body(ledgers, body_path, items, latest_texts(ledgers))
-    return len(items)
+    with _locked(ledgers):
+        items = load(ledgers)
+        _write(ledgers, body_path, items, latest_texts(ledgers))
+        return len(items)
 
 
 def start(ledgers: Path, body_path: Path) -> None:
@@ -511,4 +546,5 @@ def start(ledgers: Path, body_path: Path) -> None:
             f"the items ledger {ledger_path(ledgers)} cannot be written ({error})"
         ) from None
     os.close(descriptor)
-    _write_body(ledgers, body_path, {}, {})
+    with ledger_lock(ledgers):
+        _apply(ledgers, body_path, {}, {}, [], [], "")

@@ -62,13 +62,13 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
 ### C-1 · constraint · active
 
 - Words: 「2.0 之前别把公开接口改坏了。」
-- Reading (inference, likely): 2.0 发布之前，响应里的字段不删、不改名、不改类型；可以加新字段。
+- Reading: 2.0 发布之前，响应里的字段不删、不改名、不改类型；可以加新字段。
 - Relations: limits T-1.
 ```
 
 - 标题写成 `### <编号> · <层级> · <状态>`。语法接受哪些层级和状态、哪些状态会被送出，见 `conventions.toml` 的 `[body]`。`Words`、`Reading` 这些字段名，`constraint`、`active` 这些层级名和状态名，都照原样用英文。
 - `Words` 放你的原话，每段用「」括起。只有在 Symphron 存下的你的消息里逐字找得到，这段才算你的原话；找不到就标为未核实。
-- `Reading` 是 Agent 的理解，要标明是推断。`Relations` 可以写 `serves G-1` 或 `limited by C-1`。
+- `Reading` 是 Agent 的理解，按版本存在 `readings.jsonl` 里。`Relations` 可以写 `serves G-1` 或 `limited by C-1`。
 
 改动条目用 `symphron item` 命令：
 
@@ -81,7 +81,7 @@ symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]
 symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID]
 ```
 
-每条命令先把整个改动校验完再写，追加这个条目的一版（`item read` 则是往 `readings.jsonl` 追加理解的下一版），再从账本重写正文。早先的版本都留着。`--agent` 和 `--session` 都给了，记录人就是该 Agent 和会话；都没给，记录人是本人；只给一个，命令拒绝。`item add` 和 `item change` 碰到结果缺少所在层级要求的字段时拒绝。不要手工改正文：每次追加前，条目命令都把正文和账本生成的文字逐行比对，不一样就停下，点名最先不同的几行，什么也不写。`symphron record render --record NAME` 从账本重新写出正文，覆盖手工的改动。
+每条命令先持有账本目录的锁，把整个改动校验完再写，追加这个条目的一版（`item read` 则是往 `readings.jsonl` 追加理解的下一版），再从账本重写正文。早先的版本都留着。`--agent` 和 `--session` 都给了，记录人就是该 Agent 和会话；都没给，记录人是本人；只给一个，命令拒绝。`item add` 和 `item change` 碰到结果缺少所在层级要求的字段时拒绝。不要手工改正文：每次追加前，条目命令都把正文和账本生成的文字逐行比对，不一样就停下，点名最先不同的几行，什么也不写。`symphron record render --record NAME` 从账本重新写出正文，覆盖手工的改动。
 
 用 `symphron record init` 登记这份记录。它把一份已有的 Markdown 正文导入一次：把原文按只读方式另存为账本旁的 `body.before-items.md`，为每一项、每条理解追加第 1 版，写出生成的正文，记下它的哈希，并写配置。带 `--new` 且路径还不存在时，它建一个空账本，正文只含生成的头一行。登记完打印它做了什么：
 

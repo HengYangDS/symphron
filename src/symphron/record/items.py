@@ -142,8 +142,8 @@ def compare(body_text: str | None, expected: str) -> list[str]:
     same. A missing body yields one line saying so."""
     if body_text is None:
         return ["the body is missing"]
-    found = body_text.splitlines()
-    wanted = expected.splitlines()
+    found = body_text.split("\n")
+    wanted = expected.split("\n")
     if found == wanted:
         return []
     out = []

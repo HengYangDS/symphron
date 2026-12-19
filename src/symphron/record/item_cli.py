@@ -15,8 +15,8 @@ from .item_commands import (
     set_state,
     split,
     withdraw,
-    writer,
 )
+from .item_fields import writer
 
 ITEM_USAGE = (
     "       symphron item add --record NAME --id ID --level LEVEL [--state STATE] "
@@ -42,7 +42,7 @@ def command(argv: list[str], home: Path, write) -> int:
     rewrite its generated body."""
     import datetime as dt
 
-    from symphron.record import ConfigFault
+    from symphron.record import ConfigFault, LedgerBusy, LedgerFault, RewrittenWords
 
     from .registry import in_force
 
@@ -85,7 +85,7 @@ def command(argv: list[str], home: Path, write) -> int:
         else:
             fields[flag] = argv[index + 1]
         index += 2
-    if any(not fields.get(flag) for flag in required[action]):
+    if any(not fields.get(flag) and not lists.get(flag) for flag in required[action]):
         print(usage, file=sys.stderr)
         return 2
     try:
@@ -135,7 +135,7 @@ def command(argv: list[str], home: Path, write) -> int:
                 _entry_line(entry)
                 for entry in split(ledgers, body, id=ident, into=lists["--into"], by=by, now=now)
             ]
-    except ItemFault as fault:
+    except (ItemFault, LedgerFault, RewrittenWords, LedgerBusy, OSError) as fault:
         print(f"symphron item: {fault}", file=sys.stderr)
         return 1
     write("\n".join(lines) + "\n")
