@@ -6,12 +6,19 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
 from .record import append, conventions, entries
 from .view import parse_body
+
+DESTINATION_USAGE = (
+    "       symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
+    "--agent AGENT --session ID\n"
+    "       symphron destination list [--record NAME] [--limit N]\n"
+)
 
 
 class DestinationFault(Exception):
@@ -281,3 +288,114 @@ def section(ledgers: Path, name: str, *, compact: bool) -> list[str]:
             f"symphron destination list --record {name}"
         )
     return lines
+
+
+def command(argv: list[str], home: Path, write) -> int:
+    """`symphron destination set`: record where one of the person's own typed messages stands in
+    the body, or that it is not a request with a reason code. `symphron destination list`: apply
+    the acknowledgement rule and print the own typed messages that still have no destination,
+    oldest first."""
+    import datetime as dt
+
+    from symphron.record import (
+        BodyFault,
+        ConfigFault,
+        DestinationFault,
+        LedgerFault,
+        listing,
+        records,
+        set_destination,
+    )
+    from symphron.record.destinations import _local
+
+    usage = (
+        "usage: symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
+        "--agent AGENT --session ID\n"
+        "       symphron destination list [--record NAME] [--limit N]"
+    )
+    if not argv or argv[0] not in ("set", "list"):
+        print(usage, file=sys.stderr)
+        return 2
+    command, argv = argv[0], argv[1:]
+    takes = {
+        "set": ("--record", "--message", "--item", "--none", "--agent", "--session"),
+        "list": ("--record", "--limit"),
+    }[command]
+    fields: dict[str, str] = {}
+    index = 0
+    while index < len(argv):
+        item = argv[index]
+        if (
+            item not in takes
+            or item in fields
+            or index + 1 >= len(argv)
+            or argv[index + 1].startswith("-")
+        ):
+            print(usage, file=sys.stderr)
+            return 2
+        fields[item] = argv[index + 1]
+        index += 2
+    limit = None
+    if command == "set" and (
+        ("--item" in fields) + ("--none" in fields) != 1
+        or any(flag not in fields for flag in ("--record", "--message", "--agent", "--session"))
+    ):
+        print(usage, file=sys.stderr)
+        return 2
+    if "--limit" in fields:
+        try:
+            limit = int(fields["--limit"])
+        except ValueError:
+            print(usage, file=sys.stderr)
+            return 2
+        if limit < 0:
+            print(usage, file=sys.stderr)
+            return 2
+    try:
+        declared = records(home, dt.date.today())
+    except ConfigFault as fault:
+        print(f"symphron destination: {fault}", file=sys.stderr)
+        return 1
+    name = fields.get("--record")
+    if name is not None:
+        declared = [record for record in declared if record["name"] == name]
+        if not declared:
+            print(f"symphron destination: no record named {name}", file=sys.stderr)
+            return 1
+    now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        if command == "set":
+            record = declared[0]
+            entry = set_destination(
+                record["ledgers"],
+                record["body"],
+                message=fields["--message"],
+                item=fields.get("--item"),
+                none=fields.get("--none"),
+                agent=fields["--agent"],
+                session=fields["--session"],
+                now=now,
+            )
+            to = entry["to"]
+            where = to["item"] if "item" in to else f"none:{to['none']}"
+            write(f"recorded {entry['message_id']} -> {where}\n")
+            return 0
+        lines = []
+        for record in declared:
+            for word in listing(record["ledgers"], now):
+                text = word.get("text")
+                flat = " ".join(text.split()) if isinstance(text, str) else ""
+                lines.append(
+                    f"- {word['message_id']} ({word.get('agent')}, "
+                    f"{_local(word.get('timestamp'))}): {flat}"
+                )
+        if not lines:
+            write("no message is without a destination\n")
+            return 0
+        if limit is not None:
+            lines = lines[:limit]
+        write("\n".join(lines) + ("\n" if lines else ""))
+        return 0
+    except (BodyFault, DestinationFault, LedgerFault) as fault:
+        print(f"symphron destination: {fault}", file=sys.stderr)
+        return 1

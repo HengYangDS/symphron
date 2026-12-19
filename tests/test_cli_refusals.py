@@ -124,13 +124,73 @@ class RefusedFlags(unittest.TestCase):
                 " --conversation ID)... --until YYYY-MM-DD",
                 "       symphron record extend --name NAME --until YYYY-MM-DD",
                 "       symphron record status",
-                "       symphron proposals [--record NAME] [--limit N]",
-                "       symphron proposals --stats [--record NAME]",
-                "       symphron proposals --accepted [--record NAME]",
-                "       symphron proposals review [--record NAME]",
+                "       symphron destination set --record NAME --message ID (--item ITEM |"
+                " --none REASON) --agent AGENT --session ID",
+                "       symphron destination list [--record NAME] [--limit N]",
                 "       symphron --version",
             ],
         )
+
+    def test_destination_refuses_a_missing_or_unknown_flag_or_combination(self):
+        before = (self.home / "config.toml").read_bytes()
+        for argv in (
+            ["destination"],
+            ["destination", "move"],
+            [
+                "destination",
+                "set",
+                "--record",
+                "invented",
+                "--message",
+                "m-1",
+                "--agent",
+                "a",
+                "--session",
+                "s",
+            ],
+            [
+                "destination",
+                "set",
+                "--record",
+                "invented",
+                "--message",
+                "m-1",
+                "--item",
+                "D-1",
+                "--none",
+                "question",
+                "--agent",
+                "a",
+                "--session",
+                "s",
+            ],
+            ["destination", "set", "--record", "invented", "--message", "m-1", "--item", "D-1"],
+            [
+                "destination",
+                "set",
+                "--record",
+                "invented",
+                "--message",
+                "m-1",
+                "--item",
+                "D-1",
+                "--agent",
+                "a",
+                "--session",
+                "s",
+                "--scope",
+                "x",
+            ],
+            ["destination", "list", "--limit", "-1"],
+            ["destination", "list", "--limit", "x"],
+            ["destination", "list", "--item", "D-1"],
+            ["destination", "list", "--record"],
+        ):
+            with self.subTest(argv=argv):
+                code, out = self.run_cli(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("usage: symphron destination set", out)
+        self.assertEqual((self.home / "config.toml").read_bytes(), before)
 
     def test_install_refuses_flags_its_operation_does_not_take(self):
         for arguments in (

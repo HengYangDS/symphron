@@ -1,0 +1,203 @@
+"""The `symphron destination set` and `symphron destination list` commands; on invented records
+only."""
+
+import io
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+from symphron.cli import main
+from symphron.record import append, entries, word_key
+from symphron.record.destinations import ledger_path
+
+BODY = "### G-1 · goal · active\n\n- Words: 「keep it」.\n"
+
+
+def word(mid, text, *, timestamp="2026-12-19T08:00:00.000Z"):
+    return {
+        "kind": "words",
+        "message_id": mid,
+        "sha256": f"hash-{mid}",
+        "text": text,
+        "agent": "codex",
+        "session": "s-1",
+        "timestamp": timestamp,
+        "source": "own",
+    }
+
+
+class DestinationCommand(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        root = Path(self.folder.name)
+        self.home = root / "symphron"
+        self.home.mkdir()
+        self.body = root / "record.md"
+        self.body.write_text(BODY, encoding="utf-8")
+        inside = root / "work"
+        inside.mkdir()
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{inside}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        self.ledgers = self.home / "records" / "invented"
+
+    def run_cli(self, *arguments):
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
+            redirect_stdout(out),
+            redirect_stderr(out),
+        ):
+            code = main(list(arguments))
+        return code, out.getvalue()
+
+    def add_words(self, *words):
+        append(self.ledgers / "words.jsonl", list(words), key=word_key)
+
+    def stored(self):
+        path = ledger_path(self.ledgers)
+        return [
+            {k: v for k, v in entry.items() if k != "at"}
+            for entry in (entries(path) if path.exists() else [])
+        ]
+
+    def local(self, stamp):
+        return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
+
+    def test_set_records_an_item_destination(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--item",
+            "G-1",
+            "--agent",
+            "claude-code",
+            "--session",
+            "s-1",
+        )
+        self.assertEqual((code, out), (0, "recorded m-1 -> G-1\n"))
+        self.assertEqual(
+            self.stored(),
+            [
+                {
+                    "kind": "destination",
+                    "message_id": "m-1",
+                    "sha256": "hash-m-1",
+                    "to": {"item": "G-1"},
+                    "by": {"agent": "claude-code", "session": "s-1"},
+                }
+            ],
+        )
+
+    def test_set_records_a_none_reason(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--none",
+            "question",
+            "--agent",
+            "claude-code",
+            "--session",
+            "s-1",
+        )
+        self.assertEqual((code, out), (0, "recorded m-1 -> none:question\n"))
+        self.assertEqual(self.stored()[0]["to"], {"none": "question"})
+
+    def test_set_refuses_an_unknown_record_or_offender(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "other",
+            "--message",
+            "m-1",
+            "--item",
+            "G-1",
+            "--agent",
+            "a",
+            "--session",
+            "s",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("other", out)
+        for flags, needle in (
+            (("--message", "m-9", "--item", "G-1"), "m-9"),
+            (("--message", "m-1", "--item", "G-9"), "G-9"),
+            (("--message", "m-1", "--none", "unrelated"), "unrelated"),
+        ):
+            with self.subTest(flags=flags):
+                code, out = self.run_cli(
+                    "destination",
+                    "set",
+                    "--record",
+                    "invented",
+                    "--agent",
+                    "a",
+                    "--session",
+                    "s",
+                    *flags,
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("symphron destination:", out)
+                self.assertIn(needle, out)
+        self.assertEqual(self.stored(), [])
+
+    def test_list_applies_the_rule_and_lists_the_rest_oldest_first(self):
+        self.add_words(
+            word("m-1", "继续", timestamp="2026-12-19T08:00:00.000Z"),
+            word("m-2", "把导出格式改成 CSV", timestamp="2026-12-19T08:00:01.000Z"),
+            word("m-3", " 继续推进 ", timestamp="2026-12-19T08:00:02.000Z"),
+            word("m-4", "第二件事", timestamp="2026-12-19T08:00:03.000Z"),
+        )
+        code, out = self.run_cli("destination", "list", "--record", "invented")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out,
+            f"- m-2 (codex, {self.local('2026-12-19T08:00:01.000Z')}): 把导出格式改成 CSV\n"
+            f"- m-4 (codex, {self.local('2026-12-19T08:00:03.000Z')}): 第二件事\n",
+        )
+        self.assertEqual(
+            self.stored(),
+            [
+                {
+                    "kind": "destination",
+                    "message_id": mid,
+                    "sha256": f"hash-{mid}",
+                    "to": {"none": "acknowledgement"},
+                    "by": {"rule": "acknowledgement", "version": 1},
+                }
+                for mid in ("m-1", "m-3")
+            ],
+        )
+
+    def test_list_takes_a_limit_and_every_record_without_a_name(self):
+        self.add_words(word("m-1", "第一件"), word("m-2", "第二件"))
+        code, out = self.run_cli("destination", "list", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"- m-1 (codex, {self.local('2026-12-19T08:00:00.000Z')}): 第一件\n")
+        code, out = self.run_cli("destination", "list", "--record", "other")
+        self.assertEqual(code, 1)
+        self.assertIn("other", out)
+
+    def test_list_says_so_when_nothing_is_without_a_destination(self):
+        self.add_words(word("m-1", "继续"))
+        code, out = self.run_cli("destination", "list", "--record", "invented")
+        self.assertEqual((code, out), (0, "no message is without a destination\n"))

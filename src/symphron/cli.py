@@ -3,9 +3,9 @@
 always exit 0, so that they never block a turn. `symphron install` plans, applies, checks or
 uninstalls what Symphron writes into each agent's configuration. `symphron record init` adopts a
 body and declares where it is in force; `symphron record status` reports every record.
-`symphron proposals --stats` and `symphron proposals --accepted` print the review measures and
-the accepted cards the body does not yet quote; `symphron proposals review` stores verdicts;
-`symphron --version` names the release that was installed."""
+`symphron destination set` records where one of the person's own typed messages stands in the
+body, or that it is not a request; `symphron destination list` prints the messages that still
+have no destination; `symphron --version` names the release that was installed."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from importlib import metadata
 from pathlib import Path
 
 from symphron import reading
+from symphron.record.destinations import DESTINATION_USAGE, command
 
 
 def _home() -> Path:
@@ -31,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
         return _install(argv[1:])
     if argv[:1] == ["record"]:
         return _record(argv[1:])
+    if argv[:1] == ["destination"]:
+        return command(argv[1:], _home(), _write)
     if argv[:1] == ["proposals"]:
         return _proposals(argv[1:])
     if argv[:2] not in (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"]):
@@ -41,12 +44,7 @@ def main(argv: list[str] | None = None) -> int:
             "       symphron record init --body PATH (--scope DIR | --session ID | "
             "--conversation ID)... --until YYYY-MM-DD\n"
             "       symphron record extend --name NAME --until YYYY-MM-DD\n"
-            "       symphron record status\n"
-            "       symphron proposals [--record NAME] [--limit N]\n"
-            "       symphron proposals --stats [--record NAME]\n"
-            "       symphron proposals --accepted [--record NAME]\n"
-            "       symphron proposals review [--record NAME]\n"
-            "       symphron --version",
+            "       symphron record status\n" + DESTINATION_USAGE + "       symphron --version",
             file=sys.stderr,
         )
         return 2
