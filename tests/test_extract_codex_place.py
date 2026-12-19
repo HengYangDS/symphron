@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from codex_records import DECLARED, PARENT, completed, copied, meta, said, stated, turn
+from codex_records import DECLARED, PARENT, THREAD, completed, copied, meta, said, stated, turn
 
 from symphron.extraction import UnknownFormat, read_codex
 
@@ -30,6 +30,15 @@ class ReadFromAPlace(unittest.TestCase):
         ]
         with open(self.path, "a", encoding="utf-8") as log:
             log.write("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in flat))
+
+    def tail(self):
+        """The place's record of the log's end, read from the log itself."""
+        last = self.path.read_bytes().splitlines(keepends=True)[-1]
+        return {
+            "offset": self.path.stat().st_size,
+            "last_length": len(last),
+            "last_sha256": hashlib.sha256(last).hexdigest(),
+        }
 
     def test_a_log_that_grew_returns_only_its_new_messages(self):
         self.write([meta(), turn("composer", "t-1"), said("One.", "i-1", "t-1")])
@@ -112,8 +121,24 @@ class ReadFromAPlace(unittest.TestCase):
         self.write([completed("One.", "i-1")])
         second = read_codex(self.path, first.place)
         self.assertEqual(second.messages, [])
-        self.assertEqual(second.place["completed"], {})
-        self.assertEqual(second.place["awaiting"], {})
+        # the whole place: identities, counts and fingerprints, never a message's text
+        self.assertEqual(
+            second.place,
+            {
+                "awaiting": {},
+                "completed": {},
+                "item_ids": ["i-1"],
+                "last_said": "m-1",
+                "message_ids": ["m-1"],
+                "parent": None,
+                "parent_header_seen": False,
+                "seen": {"t-1": 1},
+                "source": "vscode",
+                "thread": THREAD,
+                "triggers": {"t-1": "composer"},
+                **self.tail(),
+            },
+        )
 
     def test_a_completed_item_that_arrives_before_its_message_waits_with_a_fingerprint(self):
         self.write([meta(), turn("composer"), completed("One.", "i-1")])
@@ -209,15 +234,28 @@ class ReadFromAPlace(unittest.TestCase):
         self.write([turn("composer", "t-2"), stated("Two.", "m-2", "t-2")])
         third = read_codex(self.path, old)
         self.assertEqual(
-            third.place["completed"],
+            third.place,
             {
-                "t-1": [
-                    {
-                        "id": "i-1",
-                        "timestamp": "2031-01-02T03:04:02.000Z",
-                        "sha256": hashlib.sha256(b"One.").hexdigest(),
-                    }
-                ]
+                "awaiting": {"t-2": [hashlib.sha256(b"Two.").hexdigest()]},
+                "completed": {
+                    "t-1": [
+                        {
+                            "id": "i-1",
+                            "timestamp": "2031-01-02T03:04:02.000Z",
+                            "sha256": hashlib.sha256(b"One.").hexdigest(),
+                        }
+                    ]
+                },
+                "item_ids": ["i-1"],
+                "last_said": "m-2",
+                "message_ids": ["m-1", "m-2"],
+                "parent": None,
+                "parent_header_seen": False,
+                "seen": {"t-1": 1, "t-2": 1},
+                "source": "vscode",
+                "thread": THREAD,
+                "triggers": {"t-1": "composer", "t-2": "composer"},
+                **self.tail(),
             },
         )
         self.assertEqual([m.text for m in third.messages], ["Two."])
@@ -231,16 +269,20 @@ class ReadFromAPlace(unittest.TestCase):
         }
         again = read_codex(self.path, old)
         self.assertEqual(again.messages, [])
+        # the old place as it was, its text replaced by the text's fingerprint
         self.assertEqual(
-            again.place["completed"],
-            {
-                "t-1": [
-                    {
-                        "id": "i-1",
-                        "timestamp": "2031-01-02T03:04:02.000Z",
-                        "sha256": hashlib.sha256(b"secret").hexdigest(),
-                    }
-                ]
+            again.place,
+            first.place
+            | {
+                "completed": {
+                    "t-1": [
+                        {
+                            "id": "i-1",
+                            "timestamp": "2031-01-02T03:04:02.000Z",
+                            "sha256": hashlib.sha256(b"secret").hexdigest(),
+                        }
+                    ]
+                }
             },
         )
 

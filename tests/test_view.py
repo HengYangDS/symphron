@@ -125,16 +125,23 @@ class Body(unittest.TestCase):
         self.assertEqual(written["body"]["item_id"], r"[A-Z]+-\d+")
         self.assertEqual(written["body"]["item_prefix"], "### ")
 
-        def filled(template):
-            return template.replace("{id}", r"[A-Z]+-\d+").replace("{prefix}", r"\#\#\#\ ")
-
-        self.assertEqual(rules["marker"], r"\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]")
-        for name in ("marker", "approval_marker"):
-            with self.subTest(pattern=name):
-                self.assertEqual(rules[name], filled(written[name]))
-        for name in ("heading", "serves", "limited_by"):
-            with self.subTest(pattern=name):
-                self.assertEqual(rules["body"][name], filled(written["body"][name]))
+        joined = r"(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?"
+        self.assertEqual(
+            {name: rules[name] for name in ("marker", "approval_marker")},
+            {
+                "marker": r"\[(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]",
+                "approval_marker": r"\[A:(?P<entry>[A-Z]+-\d+) v(?P<version>\d+)\]",
+            },
+        )
+        self.assertEqual(
+            {name: rules["body"][name] for name in ("heading", "serves", "limited_by")},
+            {
+                "heading": r"^\#\#\#\ (?P<id>\S+) · (?P<level>\w+) · (?P<state>\w+)\s*$",
+                "serves": r"(?<![A-Za-z])[Ss]erves ((?:[A-Z]+-\d+" + joined + r")+)",
+                "limited_by": r"(?<![A-Za-z])(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by"
+                r" ((?:[A-Z]+-\d+" + joined + r")+)",
+            },
+        )
         self.assertEqual(
             set(rules["redaction"]),
             {"scanner", "minimum_version", "run_timeout_seconds", "batch_texts", "mark"},
@@ -334,7 +341,13 @@ class Projection(unittest.TestCase):
         self.assertIn("「keep my words in front of the agent」", text)
 
     def test_an_item_that_is_done_is_not_projected(self):
-        self.assertNotIn("finish the thing", self.run_projection().text)
+        text = self.run_projection().text
+        # exactly the body's active items, each on its own lines
+        self.assertEqual(
+            {line.split()[1] for line in text.splitlines() if line.startswith("- ")},
+            {"G-1", "D-1"},
+        )
+        self.assertIn("; 2 items, ", text.splitlines()[0])
 
     def test_within_budget(self):
         result = self.run_projection()

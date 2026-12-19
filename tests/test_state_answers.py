@@ -182,7 +182,7 @@ class TheGuardForAnotherQuestion(unittest.TestCase):
     def test_a_form_answer_after_another_question_confirms(self):
         result = self.held("hermes", "clarify")
         self.assertEqual(result.state, "confirmed")
-        self.assertNotIn("rec-a1", result.to_verify)
+        self.assertEqual(result.to_verify, [])
 
     def test_a_choice_answer_after_another_question_is_reported(self):
         result = self.held("claude-code", "mcp__ccd_turn__wrap_up")

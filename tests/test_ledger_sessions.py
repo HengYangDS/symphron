@@ -51,7 +51,7 @@ class OtherSessions(Reach):
         self.configure(sessions=(FIRST,))
         self.append(SECOND, [said("Not this record's.", "u-10", session=SECOND)])
         self.run_hook("Stop")
-        self.assertNotIn("Not this record's.", self.words())
+        self.assertEqual(self.words(), ["Keep the public API unchanged.", "Ship on Friday."])
 
     def test_the_session_s_own_record_not_found_is_a_failure(self):
         self.run_hook("Stop")
@@ -160,11 +160,11 @@ class Init(unittest.TestCase):
     def test_a_session_another_record_serves_is_refused(self):
         self.assertEqual(self.init("--session", FIRST), 0)
         before = (self.home / "config.toml").read_text()
-        self.assertNotEqual(self.init("--session", FIRST, "--name", "other"), 0)
+        self.assertEqual(self.init("--session", FIRST, "--name", "other"), 1)
         self.assertEqual((self.home / "config.toml").read_text(), before)
 
     def test_neither_scope_nor_session_is_refused(self):
-        self.assertNotEqual(self.init(), 0)
+        self.assertEqual(self.init(), 1)
         self.assertFalse((self.home / "config.toml").exists())
 
     def test_a_declared_budget(self):

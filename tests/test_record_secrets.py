@@ -70,12 +70,11 @@ class Secrets(unittest.TestCase):
         second = body[40:] + "\n-----END PRIVATE KEY-----"
         store_words(self.path, [message(first, record="rec-1"), message(second, record="rec-2")])
         stored = {entry["message_id"]: entry for entry in entries(self.path)}
-        for record, piece in (("rec-1", body[:40]), ("rec-2", body[40:])):
-            self.assertIn("private-key", stored[record]["text"])
-            self.assertEqual(stored[record]["redacted"], 1)
-            self.assertNotIn(piece, stored[record]["text"])
-        self.assertNotIn("BEGIN PRIVATE KEY", stored["rec-1"]["text"])
-        self.assertNotIn("END PRIVATE KEY", stored["rec-2"]["text"])
+        # each text is replaced whole by the mark, its markers and its piece of the key included
+        self.assertEqual(
+            [(stored[r]["text"], stored[r]["redacted"]) for r in ("rec-1", "rec-2")],
+            [("[已遮:private-key]", 1), ("[已遮:private-key]", 1)],
+        )
 
     def test_a_report_that_is_not_a_list_of_findings_stores_nothing(self):
         import subprocess
@@ -136,7 +135,11 @@ class Secrets(unittest.TestCase):
             self.assertRaises(RedactionUnavailable) as raised,
         ):
             store_words(self.path, [message("anything", record="rec-1")])
-        self.assertNotIn(hidden, str(raised.exception))
+        # boundary: the refusal names the scanner and never the value it reported
+        self.assertEqual(
+            str(raised.exception),
+            "gitleaks reported a secret that was not found in the scanned texts",
+        )
         self.assertFalse(self.path.exists())
 
     def test_a_message_stored_meanwhile_with_another_redaction_is_present(self):

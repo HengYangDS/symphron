@@ -9,5 +9,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Run the suite, `ethos prove --readiness`, strict OpenSpec validation and
+- [x] 2.1 Run the suite, `ethos prove --readiness`, strict OpenSpec validation and
       `ethos lane format --check` on the changed files; done when all pass.

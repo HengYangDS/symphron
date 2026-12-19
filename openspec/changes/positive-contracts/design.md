@@ -45,19 +45,38 @@ result is an absence, already asserted exactly).
 Each absence left under `tests/` is the specified result, with the positive result asserted
 beside it:
 
-- **Secret boundary.** `test_record_secrets` and `test_judge_redaction` check that a raw
-  secret reaches no byte the product writes or sends, in any field. An absence over the whole
-  carrier is the boundary itself, since a secret may appear in any field; the exact redacted
-  text is asserted next to it.
-- **Projection placement.** `test_view`, `test_view_carry`, `test_guide` and
-  `test_state_answers` check which column or section an item belongs to. The specification
-  places an item in one place, so its absence from the other is half of that contract; its
-  presence where it belongs is asserted exactly.
+- **Secret and value boundaries.** `test_record_secrets`, `test_judge_redaction` and
+  `test_install_check` check that a raw secret, or a value from another tool's command, reaches
+  no byte the product writes, sends or prints, in any field. A secret may appear in any field,
+  so an absence over the whole carrier is the boundary itself; each site carries a `boundary:`
+  comment, and the exact redacted text or named entry is asserted next to it.
+- **Projection placement.** `test_view`, `test_view_carry` and `test_guide` check which column
+  or section an item belongs to. The specification places an item in one place, so its absence
+  from the other is half of that contract; its presence where it belongs is asserted exactly.
 - **Review and listing selection.** `test_review`, `test_review_measures`,
-  `test_proposal_listing`, `test_ledger_sessions` and `test_every_record_is_accounted_for`
-  check that a reviewed message is not shown again, that a limit applies, and that another
-  record's words or a hidden message are not taken. The messages that must appear are
-  asserted beside each.
-- **Cleanup and packaging properties.** `test_client_process` checks that the started process
-  has ended, and `test_packaging` checks that no data file matches an ignore pattern, a
-  property over every file in the package.
+  `test_proposal_listing` and `test_every_record_is_accounted_for` check that a reviewed message
+  is not shown again, that a limit applies, and that a hidden message is not taken. The messages
+  that must appear are asserted beside each.
+- **A packaging property.** `test_packaging` checks that no packaged file matches an ignore
+  pattern, a property over every file in the package.
+
+## Answers to the independent review
+
+- **The Codex place, whole.** The specification says a place holds identities, counts and
+  fingerprints, never a message's text, in any field. The three place tests now assert the
+  whole place by equality, the log's tail read from the log itself.
+- **The check prints no value.** The whole-report absence in `test_install_check` is restored
+  as a stated boundary, since it is the one end-to-end check of that requirement.
+- **The README section.** Its text is asserted by equality, so install steps cannot be added
+  to it unnoticed.
+- **The usage.** The two usage tests become one equality over the whole usage output.
+- **Refusals and selections.** The two `assertNotEqual(code, 0)` left in
+  `test_ledger_sessions` assert 1; the stored words, the done item's projection, the
+  environment names, `to_verify` and the projection's status lines are stated exactly.
+- **Redaction.** The texts split across a join and the judged question are stated exactly; the
+  refusal that must not carry the reported value states its whole message.
+- **A pattern computed from its source.** The convention patterns are written as literals.
+- **Closed key sets.** The `project` key set in `test_packaging` fixed metadata unrelated to the
+  version, so it is replaced by the version rule itself. The install report, agent and declared
+  record key sets stay closed: each is the whole structure the specification gives that output,
+  so a new field there is a contract change and a deliberate edit of the test.

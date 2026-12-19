@@ -121,15 +121,27 @@ class Measures(ReviewCase):
         self.assertIn("The public API stays unchanged.", out)
         self.assertNotIn("Keep the public API unchanged.", out)
 
+    def notes(self, context):
+        """The status lines a projection carries between its ledger line and its record."""
+        lines = context.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("Ledgers updated "))
+        end = next(i for i, line in enumerate(lines) if line.startswith("Record "))
+        return lines[start + 1 : end]
+
     def test_projection_names_accepted_cards_waiting_for_the_body(self):
         self.two_cards()
         before = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertNotIn("proposals --accepted", before)
+        self.assertEqual(self.notes(before), [])
         code, _, err = self.review(["", ""])
         self.assertEqual(code, 0, err)
         after = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("1 accepted card not yet in the body", after)
-        self.assertIn("symphron proposals --accepted", after)
+        self.assertEqual(
+            self.notes(after),
+            [
+                "1 accepted card not yet in the body; `symphron proposals --accepted` lists them"
+                " to write."
+            ],
+        )
 
     def test_projection_has_no_line_when_the_accepted_card_is_quoted(self):
         self.two_cards()
@@ -137,7 +149,7 @@ class Measures(ReviewCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(len(self.reviews()), 1)
         after = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
-        self.assertNotIn("proposals --accepted", after)
+        self.assertEqual(self.notes(after), [])
 
     def test_accepted_keeps_a_card_whose_quote_two_messages_share(self):
         """The longer message keeps a quote the shorter one also holds, since the quote names
