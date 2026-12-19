@@ -114,12 +114,25 @@ class RefusedFlags(unittest.TestCase):
                 "       symphron install [--apply|--uninstall|--check] [--reply-form PATH]"
                 " [--output-style PATH] [--json]",
                 "       symphron record init --body PATH (--scope DIR | --session ID |"
-                " --conversation ID)... --until YYYY-MM-DD",
+                " --conversation ID)... [--new] --until YYYY-MM-DD",
                 "       symphron record extend --name NAME --until YYYY-MM-DD",
+                "       symphron record import --record NAME",
+                "       symphron record render --record NAME",
                 "       symphron record status",
                 "       symphron destination set --record NAME --message ID (--item ITEM |"
                 " --none REASON) --agent AGENT --session ID",
                 "       symphron destination list [--record NAME] [--limit N]",
+                "       symphron item add --record NAME --id ID --level LEVEL [--state STATE]"
+                " [--reading TEXT] [--field LABEL=VALUE]... [--agent AGENT --session ID]",
+                "       symphron item change --record NAME --id ID [--level LEVEL]"
+                " [--field LABEL=VALUE]... [--agent AGENT --session ID]",
+                "       symphron item read --record NAME --id ID --text TEXT"
+                " [--agent AGENT --session ID]",
+                "       symphron item state --record NAME --id ID --state STATE"
+                " [--agent AGENT --session ID]",
+                "       symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]",
+                "       symphron item split --record NAME --id ID --into ID [--into ID]..."
+                " [--agent AGENT --session ID]",
                 "       symphron --version",
             ],
         )

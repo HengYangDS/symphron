@@ -207,8 +207,8 @@ class ServingThroughEveryAgent(Case):
 
 
 class CreatingTheRecord(Case):
-    def test_init_writes_the_declaration_and_leaves_the_body_alone(self):
-        before = (self.body.read_bytes(), self.body.stat().st_mtime_ns)
+    def test_init_writes_the_declaration_and_generates_the_body(self):
+        before = self.body.read_bytes()
         code, out = self.run_cli(
             "record",
             "init",
@@ -224,7 +224,9 @@ class CreatingTheRecord(Case):
         self.assertIn("[[record]]", text)
         self.assertIn(str(self.body), text)
         self.assertTrue((self.home / "records").is_dir())
-        self.assertEqual((self.body.read_bytes(), self.body.stat().st_mtime_ns), before)
+        ledgers = self.home / "records" / "record"
+        self.assertEqual((ledgers / "body.before-items.md").read_bytes(), before)
+        self.assertTrue(self.body.read_text(encoding="utf-8").startswith("<!-- Generated"))
 
     def test_init_reports_a_note_it_cannot_write(self):
         """The declaration is in place when its adoption note fails; the command says so

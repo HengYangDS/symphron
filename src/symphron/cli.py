@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
             "input)\n       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
             "[--output-style PATH] [--json]\n"
             "       symphron record init --body PATH (--scope DIR | --session ID | "
-            "--conversation ID)... --until YYYY-MM-DD\n"
+            "--conversation ID)... [--new] --until YYYY-MM-DD\n"
             "       symphron record extend --name NAME --until YYYY-MM-DD\n"
             "       symphron record import --record NAME\n"
             "       symphron record render --record NAME\n"
@@ -118,7 +118,7 @@ def _record(argv: list[str]) -> int:
 
     usage = (
         "usage: symphron record init --body PATH (--scope DIR | --session ID | --conversation ID)"
-        "... [--name NAME] [--budget CHARS] --until YYYY-MM-DD\n"
+        "... [--name NAME] [--budget CHARS] [--new] --until YYYY-MM-DD\n"
         "       symphron record extend --name NAME --until YYYY-MM-DD\n"
         "       symphron record import --record NAME\n"
         "       symphron record render --record NAME\n"
@@ -162,7 +162,12 @@ def _record(argv: list[str]) -> int:
     fields, index = {field: [] for field in repeated.values()}, 1
     while index < len(argv):
         item = argv[index]
-        if item in ("--body", "--name", "--until", "--budget", *repeated):
+        if item == "--new":
+            if "new" in fields:
+                print(usage, file=sys.stderr)
+                return 2
+            fields["new"] = True
+        elif item in ("--body", "--name", "--until", "--budget", *repeated):
             if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
                 print(usage, file=sys.stderr)
                 return 2
@@ -180,6 +185,7 @@ def _record(argv: list[str]) -> int:
             "body" in fields
             or any(fields[field] for field in repeated.values())
             or "budget" in fields
+            or "new" in fields
         ):
             print(usage, file=sys.stderr)
             return 2
@@ -200,6 +206,7 @@ def _record(argv: list[str]) -> int:
             sessions=fields["sessions"],
             conversations=fields["conversations"],
             budget=fields.get("budget"),
+            new=fields.get("new", False),
         )
     except (RecordFault, BodyFault) as fault:
         print(f"symphron record: {fault}", file=sys.stderr)

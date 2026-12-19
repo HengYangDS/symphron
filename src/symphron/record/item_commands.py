@@ -99,7 +99,10 @@ def update_declared(ledgers: Path, data: bytes) -> None:
     if not isinstance(kept, dict):
         kept = {}
     kept["body"] = "sha256:" + hashlib.sha256(data).hexdigest()
-    reading.replace_file(path, (json.dumps(kept) + "\n").encode("utf-8"))
+    try:
+        reading.replace_file(path, (json.dumps(kept) + "\n").encode("utf-8"))
+    except OSError as error:
+        raise ItemFault(f"the declaration note {path} cannot be written ({error})") from None
 
 
 def _write_body(ledgers: Path, body_path: Path, items: dict[str, dict], readings: dict) -> None:
@@ -479,3 +482,20 @@ def render_body(ledgers: Path, body_path: Path) -> int:
     items = load(ledgers)
     _write_body(ledgers, body_path, items, latest_texts(ledgers))
     return len(items)
+
+
+def start(ledgers: Path, body_path: Path) -> None:
+    """Create an empty items ledger, the generated empty body and the declaration's body hash."""
+    ledgers.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(ledger_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise ItemFault(
+            f"{ledger_path(ledgers)} already exists; start only an empty record"
+        ) from None
+    except OSError as error:
+        raise ItemFault(
+            f"the items ledger {ledger_path(ledgers)} cannot be written ({error})"
+        ) from None
+    os.close(descriptor)
+    _write_body(ledgers, body_path, {}, {})

@@ -1,7 +1,10 @@
 """The adoption note `declared.json` is replaced in one step; a failed write keeps the old note."""
 
+import hashlib
 import io
+import json
 import os
+import stat
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -176,6 +179,52 @@ class Note(unittest.TestCase):
         self.assertIn("cannot be read", out)
         self.assertFalse((self.home / "config.toml").exists())
         self.assertFalse((self.home / "records").exists())
+
+    def test_init_imports_an_existing_body_into_the_ledger(self):
+        code, out = self.init()
+        self.assertEqual(code, 0, out)
+        from symphron.record.items import ledger_path, load, original_path, render
+
+        original = BODY.encode("utf-8")
+        self.assertEqual(original_path(self.ledgers).read_bytes(), original)
+        self.assertEqual(stat.S_IMODE(original_path(self.ledgers).stat().st_mode) & 0o222, 0)
+        items = load(self.ledgers)
+        self.assertEqual(list(items), ["D-1"])
+        self.assertEqual(items["D-1"]["by"], {"rule": "import", "version": 1})
+        expected = render(items, {})
+        self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
+        self.assertTrue(self.body.read_text(encoding="utf-8").startswith("<!-- Generated"))
+        note = json.loads(self.note.read_text(encoding="utf-8"))
+        self.assertEqual(note["body"], "sha256:" + hashlib.sha256(expected.encode()).hexdigest())
+        self.assertTrue(ledger_path(self.ledgers).exists())
+
+    def test_init_new_creates_an_empty_ledger_and_generated_body(self):
+        fresh = self.body.parent / "new.md"
+        code, out = self.init(extra=["--new", "--name", "record"], body=fresh)
+        self.assertEqual(code, 0, out)
+        from symphron.record.items import ledger_path, load, render
+
+        self.assertEqual(ledger_path(self.ledgers).read_bytes(), b"")
+        self.assertEqual(load(self.ledgers), {})
+        self.assertEqual(fresh.read_text(encoding="utf-8"), render({}, {}))
+        self.assertIn(str(fresh), (self.home / "config.toml").read_text(encoding="utf-8"))
+
+    def test_init_refuses_a_missing_body_without_new(self):
+        fresh = self.body.parent / "new.md"
+        code, out = self.init(extra=["--name", "record"], body=fresh)
+        self.assertEqual(code, 1)
+        self.assertIn(str(fresh), out)
+        self.assertFalse((self.home / "config.toml").exists())
+        self.assertFalse(self.ledgers.exists())
+
+    def test_init_refuses_new_over_an_existing_body(self):
+        before = self.body.read_bytes()
+        code, out = self.init(extra=["--new", "--name", "record"])
+        self.assertEqual(code, 1)
+        self.assertIn(str(self.body), out)
+        self.assertEqual(self.body.read_bytes(), before)
+        self.assertFalse((self.home / "config.toml").exists())
+        self.assertFalse(self.ledgers.exists())
 
     def test_init_writes_nothing_when_the_declaration_cannot_be_encoded(self):
         path = os.fsdecode(os.path.join(os.fsencode(self.home.parent), b"record-\xff.md"))
