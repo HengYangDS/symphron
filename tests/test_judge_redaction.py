@@ -77,7 +77,7 @@ class RedactedJudge(judge_tests.JudgeCase):
         # boundary: the raw secret reaches no byte the product writes or sends, in any field
         self.assertNotIn(TOKEN, json.dumps(sent, ensure_ascii=False))
         question = sent["message"]["question"]
-        self.assertIn("github-pat", question)
+        self.assertEqual(question, "Publish the draft with [已遮:github-pat]?")
         self.assertEqual(sent["context"]["answered_question"], question)
         for name in ("proposals.jsonl", "words.jsonl"):
             raw = (self.ledgers / name).read_text(encoding="utf-8")

@@ -55,19 +55,11 @@ class Packaging(unittest.TestCase):
 
     def test_the_version_is_written_only_in_the_version_file(self):
         project = _project()
-        self.assertEqual(
-            set(project["project"]),
-            {
-                "name",
-                "dynamic",
-                "description",
-                "license",
-                "requires-python",
-                "dependencies",
-                "scripts",
-            },
-        )
+        # the version is the one dynamic field (PEP 621: a dynamic field has no static value),
+        # and hatch reads it from the version file alone
         self.assertEqual(project["project"]["dynamic"], ["version"])
+        static = set(project["project"]) - {"dynamic"}
+        self.assertEqual(static & set(project["project"]["dynamic"]), set())
         source = project.get("tool", {}).get("hatch", {}).get("version", {})
         self.assertEqual(source.get("path"), "VERSION")
         text = (ROOT / "VERSION").read_text(encoding="utf-8")

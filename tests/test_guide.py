@@ -169,8 +169,12 @@ class GuideFiles(unittest.TestCase):
         )
         section = readme.split("## Install and use\n", 1)[1].split("\n## ", 1)[0]
         self.assertEqual(
-            re.findall(r"\]\(([^)]+)\)", section),
-            [f"docs/{language}/{page}.md" for page in ("guide", "case") for language in LANGUAGES],
+            section,
+            "\nThe guide covers what Symphron solves, installing it from a release tag, writing a"
+            " record, daily\nuse, reading proposals from a judge sidecar, measuring the effect and"
+            " uninstalling: [English](docs/en/guide.md), [中文](docs/zh/guide.md).\n"
+            "A worked case follows one instruction through a correction, a compaction and a switch"
+            " of agent:\n[English](docs/en/case.md), [中文](docs/zh/case.md).\n",
         )
 
     def test_a_guide_names_no_version(self):

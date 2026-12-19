@@ -159,6 +159,8 @@ class Check(InstallCase):
         self.assertEqual(
             claude["other_entries"], {"UserPromptSubmit": "some-hook", "PreToolUse": "other-tool"}
         )
+        # boundary: no value from another tool's command reaches any field of the report
+        self.assertNotIn("xxxx", json.dumps(report))
 
     # The reply form.
 

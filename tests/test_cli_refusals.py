@@ -109,32 +109,27 @@ class RefusedFlags(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("usage:", out)
 
-    def test_top_level_usage_lists_every_command(self):
+    def test_top_level_usage_lists_every_command_and_its_flags(self):
         (self.home / "config.toml").unlink()
         code, out = self.run_cli()
         self.assertEqual(code, 2)
-        for phrase in (
-            "hook claude-code|codex|hermes",
-            "symphron install",
-            "record init",
-            "record extend",
-            "record status",
-            "proposals --stats",
-            "proposals --accepted",
-            "proposals review",
-            "--version",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, out)
-
-    def test_top_level_usage_names_the_flags_install_takes(self):
-        (self.home / "config.toml").unlink()
-        code, out = self.run_cli()
-        self.assertEqual(code, 2)
-        self.assertIn(
-            "       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
-            "[--output-style PATH] [--json]",
+        self.assertEqual(
             out.splitlines(),
+            [
+                "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard"
+                " input)",
+                "       symphron install [--apply|--uninstall|--check] [--reply-form PATH]"
+                " [--output-style PATH] [--json]",
+                "       symphron record init --body PATH (--scope DIR | --session ID |"
+                " --conversation ID)... --until YYYY-MM-DD",
+                "       symphron record extend --name NAME --until YYYY-MM-DD",
+                "       symphron record status",
+                "       symphron proposals [--record NAME] [--limit N]",
+                "       symphron proposals --stats [--record NAME]",
+                "       symphron proposals --accepted [--record NAME]",
+                "       symphron proposals review [--record NAME]",
+                "       symphron --version",
+            ],
         )
 
     def test_install_refuses_flags_its_operation_does_not_take(self):
