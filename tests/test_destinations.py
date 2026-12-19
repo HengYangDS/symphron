@@ -9,17 +9,7 @@ from pathlib import Path
 from test_state import Ledgers, at, said
 
 from symphron.extraction import conventions
-from symphron.record import append, entries, project, word_key
-from symphron.record.destinations import (
-    DestinationFault,
-    applied,
-    ledger_path,
-    mark,
-    mark_path,
-    needs_destination,
-    section,
-    set_destination,
-)
+from symphron.record import append, destinations, entries, project, word_key
 
 
 class Conventions(unittest.TestCase):
@@ -98,24 +88,25 @@ class DestinationLedger(unittest.TestCase):
         append(self.ledgers / "words.jsonl", list(words), key=key)
 
     def stored(self):
-        path = ledger_path(self.ledgers)
+        path = destinations.ledger_path(self.ledgers)
         return list(entries(path)) if path.exists() else []
 
     def set(self, message, **kw):
         options = {"item": None, "none": None, "agent": "codex", "session": "s-1"} | kw
-        return set_destination(self.ledgers, self.body, message=message, now=NOW, **options)
+        return destinations.set_destination(
+            self.ledgers, self.body, message=message, now=NOW, **options
+        )
 
     def test_rule_entry_shape_and_version(self):
-        from symphron.record.destinations import applied, decided
 
-        self.assertEqual(decided(" 继续 "), "acknowledgement")
-        self.assertEqual(decided("OK"), "acknowledgement")
-        self.assertEqual(decided("好。"), None)
-        self.assertEqual(decided("继续做下一件"), "acknowledgement")
-        self.assertEqual(decided("继续推进吧"), None)
-        self.assertEqual(decided(7), None)
+        self.assertEqual(destinations.decided(" 继续 "), "acknowledgement")
+        self.assertEqual(destinations.decided("OK"), "acknowledgement")
+        self.assertEqual(destinations.decided("好。"), None)
+        self.assertEqual(destinations.decided("继续做下一件"), "acknowledgement")
+        self.assertEqual(destinations.decided("继续推进吧"), None)
+        self.assertEqual(destinations.decided(7), None)
         self.add_words(word("m-1", " 继续 "))
-        self.assertEqual(applied(self.ledgers, NOW), 1)
+        self.assertEqual(destinations.applied(self.ledgers, NOW), 1)
         self.assertEqual(
             self.stored(),
             [
@@ -131,71 +122,71 @@ class DestinationLedger(unittest.TestCase):
         )
 
     def test_rule_leaves_other_texts_and_destined_messages(self):
-        from symphron.record.destinations import applied
 
         self.add_words(word("m-1", "继续做深度复盘"), word("m-2", "继续"))
         entry = self.set("m-2", item="G-1")
-        self.assertEqual(applied(self.ledgers, NOW), 0)
+        self.assertEqual(destinations.applied(self.ledgers, NOW), 0)
         self.assertEqual(self.stored(), [entry])
 
     def test_latest_wins_and_history_stays(self):
-        from symphron.record.destinations import latest
 
         self.add_words(word("m-1", "继续"))
         first = self.set("m-1", none="question")
         second = self.set("m-1", item="G-1")
         self.assertEqual(self.stored(), [first, second])
-        append(ledger_path(self.ledgers), [{"message_id": 1}, {"kind": "other"}])
+        append(destinations.ledger_path(self.ledgers), [{"message_id": 1}, {"kind": "other"}])
         self.assertEqual(
-            latest(list(entries(ledger_path(self.ledgers)))), {("m-1", "hash-m-1"): second}
+            destinations.latest(list(entries(destinations.ledger_path(self.ledgers)))),
+            {("m-1", "hash-m-1"): second},
         )
 
     def test_own_typed_predicate(self):
-        from symphron.record.destinations import counts, undestined
 
         own = word("m-1", "继续")
         self.add_words(
             own, word("m-2", "好", source="relayed"), word("m-3", "是的", control="answer")
         )
-        self.assertEqual(needs_destination(own), True)
-        self.assertEqual(needs_destination(word("m-2", "好", source="relayed")), False)
-        self.assertEqual(needs_destination(word("m-3", "是的", control="answer")), False)
-        self.assertEqual(undestined(self.ledgers), [(0, own)])
-        self.assertEqual(counts(self.ledgers), {"destined": 0, "undestined": 1, "rule": 0})
+        self.assertEqual(destinations.needs_destination(own), True)
+        self.assertEqual(destinations.needs_destination(word("m-2", "好", source="relayed")), False)
+        self.assertEqual(
+            destinations.needs_destination(word("m-3", "是的", control="answer")), False
+        )
+        self.assertEqual(destinations.undestined(self.ledgers), [(0, own)])
+        self.assertEqual(
+            destinations.counts(self.ledgers), {"destined": 0, "undestined": 1, "rule": 0}
+        )
 
     def test_mark_is_written_once(self):
         import json
 
-        from symphron.record.destinations import awaiting
-
         self.add_words(word("m-1", "继续"))
-        mark(self.ledgers)
-        mark(self.ledgers)
+        destinations.mark(self.ledgers)
+        destinations.mark(self.ledgers)
         self.assertEqual(
-            json.loads(mark_path(self.ledgers).read_text(encoding="utf-8")), {"after": 1}
+            json.loads(destinations.mark_path(self.ledgers).read_text(encoding="utf-8")),
+            {"after": 1},
         )
         fresh = word("m-2", "好")
         self.add_words(fresh)
-        self.assertEqual(awaiting(self.ledgers), ([fresh], 1))
+        self.assertEqual(destinations.awaiting(self.ledgers), ([fresh], 1))
 
     def test_without_a_mark_every_undestined_word_is_older(self):
-        from symphron.record.destinations import awaiting
 
         self.add_words(word("m-1", "继续"), word("m-2", "好"))
-        self.assertEqual(awaiting(self.ledgers), ([], 2))
+        self.assertEqual(destinations.awaiting(self.ledgers), ([], 2))
 
     def test_counts(self):
-        from symphron.record.destinations import applied, counts
 
         self.add_words(word("m-1", "继续"), word("m-2", "把导出改成 CSV"))
-        self.assertEqual(applied(self.ledgers, NOW), 1)
-        self.assertEqual(counts(self.ledgers), {"destined": 1, "undestined": 1, "rule": 1})
+        self.assertEqual(destinations.applied(self.ledgers, NOW), 1)
+        self.assertEqual(
+            destinations.counts(self.ledgers), {"destined": 1, "undestined": 1, "rule": 1}
+        )
 
     def test_one_message_stored_twice_counts_once(self):
-        from symphron.record.destinations import undestined
 
         self.add_words(word("m-1", "继续"), word("m-1", "继续"), key=None)
-        self.assertEqual(undestined(self.ledgers), [(0, word("m-1", "继续"))])
+        self.assertEqual(destinations.undestined(self.ledgers), [(0, word("m-1", "继续"))])
 
     def test_set_destination_item_and_none(self):
         self.add_words(word("m-1", "继续"), word("m-2", "做个事"))
@@ -218,7 +209,7 @@ class DestinationLedger(unittest.TestCase):
 
     def refused(self, message, **kw):
         before = self.stored()
-        with self.assertRaises(DestinationFault) as caught:
+        with self.assertRaises(destinations.DestinationFault) as caught:
             self.set(message, **kw)
         self.assertEqual(self.stored(), before)
         return str(caught.exception)
@@ -259,7 +250,7 @@ class DestinationLedger(unittest.TestCase):
         self.assertIn("exactly one", self.refused("m-1", item="G-1", none="question"))
 
     def test_section_excerpt_is_cut_and_a_missing_text_is_empty(self):
-        mark(self.ledgers)
+        destinations.mark(self.ledgers)
         long = word("m-1", "word " * 20, timestamp="2026-12-19T08:00:00.000Z")
         bare = word("m-2", "", timestamp="2026-12-19T08:00:01.000Z")
         del bare["text"]
@@ -269,7 +260,7 @@ class DestinationLedger(unittest.TestCase):
             for n in (0, 1)
         ]
         self.assertEqual(
-            section(self.ledgers, "main", compact=False),
+            destinations.section(self.ledgers, "main", compact=False),
             [
                 "## No destination yet",
                 "2 of the person's messages have no destination yet. Set one with: symphron "
@@ -324,7 +315,7 @@ class Destinations(unittest.TestCase):
         )
 
     def test_one_new_message_is_listed_with_its_details(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said("ask about the plan", 5, "rec-2")])
         lines = [
             "## No destination yet",
@@ -334,9 +325,9 @@ class Destinations(unittest.TestCase):
         self.assertEqual(self.with_section(), self.inserted(self.plain(), lines))
 
     def test_an_agent_destination_hides_the_message(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said("ask about the plan", 5, "rec-2")])
-        set_destination(
+        destinations.set_destination(
             self.dir,
             self.body,
             message="rec-2",
@@ -349,13 +340,13 @@ class Destinations(unittest.TestCase):
         self.assertEqual(self.with_section(), self.plain())
 
     def test_a_rule_destination_hides_the_message(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said("继续", 5, "rec-2")])
-        applied(self.dir, at(1))
+        destinations.applied(self.dir, at(1))
         self.assertEqual(self.with_section(), self.plain())
 
     def test_more_new_messages_than_the_limit_lists_the_most_recent(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said(f"message {n}", n, f"rec-{n}") for n in range(1, 8)])
         lines = [
             "## No destination yet",
@@ -368,7 +359,7 @@ class Destinations(unittest.TestCase):
 
     def test_messages_before_the_mark_are_counted_and_not_listed(self):
         self.ledgers.add(words=[said("first old", 1, "rec-1"), said("second old", 2, "rec-2")])
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said("new one", 3, "rec-3")])
         lines = [
             "## No destination yet",
@@ -380,11 +371,11 @@ class Destinations(unittest.TestCase):
         self.assertEqual(self.with_section(), self.inserted(self.plain(), lines))
 
     def test_nothing_without_a_destination_has_no_section(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.assertEqual(self.with_section(), self.plain())
 
     def test_tight_budget_keeps_the_body_and_drops_the_section(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said(f"message {n}", n, f"rec-{n}") for n in range(1, 3)])
         plain = self.plain()
         result = self.run_projection(budget=len(plain), name="invented", ledgers=self.dir)
@@ -392,10 +383,10 @@ class Destinations(unittest.TestCase):
         self.assertEqual((result.shortened, result.cut), (0, 0))
 
     def test_room_for_only_the_compact_section_fits_it_without_touching_items(self):
-        mark(self.dir)
+        destinations.mark(self.dir)
         self.ledgers.add(words=[said(f"message {n}", n, f"rec-{n}") for n in range(1, 3)])
         plain = self.plain()
-        compact = section(self.dir, "invented", compact=True)
+        compact = destinations.section(self.dir, "invented", compact=True)
         budget = len(plain) + sum(len(line) + 1 for line in compact)
         result = self.run_projection(budget=budget, name="invented", ledgers=self.dir)
         self.assertEqual(result.text, self.inserted(plain, compact))

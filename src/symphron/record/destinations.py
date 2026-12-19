@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
+from symphron import reading
+
 from .record import append, conventions, entries
 from .view import parse_body
 
@@ -62,11 +64,12 @@ def _destination(word: dict, have: dict) -> dict | None:
     return have.get(pair) if pair is not None else None
 
 
-def _own_words(ledgers: Path) -> list[tuple[int, dict]]:
+def _own_words(ledgers: Path, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
     """The person's own typed words, each message once at its first index."""
     seen: set[tuple[str, str]] = set()
     out = []
-    for index, word in enumerate(entries(ledgers / "words.jsonl")):
+    rows = entries(ledgers / "words.jsonl") if words is None else words
+    for index, word in enumerate(rows):
         if not isinstance(word, dict) or not needs_destination(word):
             continue
         pair = _identity(word)
@@ -77,11 +80,13 @@ def _own_words(ledgers: Path) -> list[tuple[int, dict]]:
     return out
 
 
-def undestined(ledgers: Path) -> list[tuple[int, dict]]:
+def undestined(ledgers: Path, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
     """The person's own typed words with no destination, oldest first, with their index."""
     have = latest(entries(ledger_path(ledgers)))
     return [
-        (index, word) for index, word in _own_words(ledgers) if _destination(word, have) is None
+        (index, word)
+        for index, word in _own_words(ledgers, words=words)
+        if _destination(word, have) is None
     ]
 
 
@@ -117,18 +122,19 @@ def mark(ledgers: Path) -> None:
 
 def _after(ledgers: Path, count: int) -> int:
     try:
-        kept = json.loads(mark_path(ledgers).read_text(encoding="utf-8"))
+        kept = reading.loads(mark_path(ledgers).read_text(encoding="utf-8"))
     except OSError, ValueError:
         return count
     value = kept.get("after") if isinstance(kept, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else count
 
 
-def awaiting(ledgers: Path) -> tuple[list[dict], int]:
+def awaiting(ledgers: Path, *, words: Iterable[dict] | None = None) -> tuple[list[dict], int]:
     """The undestined own typed messages stored after the mark, and the count of those before it."""
-    after = _after(ledgers, len(list(entries(ledgers / "words.jsonl"))))
+    rows = list(entries(ledgers / "words.jsonl")) if words is None else list(words)
+    after = _after(ledgers, len(rows))
     fresh, older = [], 0
-    for index, word in undestined(ledgers):
+    for index, word in undestined(ledgers, words=rows):
         if index >= after:
             fresh.append(word)
         else:
@@ -265,9 +271,11 @@ def _excerpt(text: object, limit: int) -> str:
     return flat if len(flat) <= limit else flat[:limit] + " […]"
 
 
-def section(ledgers: Path, name: str, *, compact: bool) -> list[str]:
+def section(
+    ledgers: Path, name: str, *, compact: bool, words: Iterable[dict] | None = None
+) -> list[str]:
     """The projection's lines for the person's own typed messages that still have no destination."""
-    fresh, older = awaiting(ledgers)
+    fresh, older = awaiting(ledgers, words=words)
     total = len(fresh) + older
     if not total:
         return []
@@ -314,7 +322,6 @@ def command(argv: list[str], home: Path, write) -> int:
         records,
         set_destination,
     )
-    from symphron.record.destinations import _local
 
     usage = (
         "usage: symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "

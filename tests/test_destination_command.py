@@ -11,8 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import append, entries, word_key
-from symphron.record.destinations import ledger_path
+from symphron.record import append, destinations, entries, word_key
 
 BODY = "### G-1 · goal · active\n\n- Words: 「keep it」.\n"
 
@@ -62,7 +61,7 @@ class DestinationCommand(unittest.TestCase):
         append(self.ledgers / "words.jsonl", list(words), key=word_key)
 
     def stored(self):
-        path = ledger_path(self.ledgers)
+        path = destinations.ledger_path(self.ledgers)
         return [
             {k: v for k, v in entry.items() if k != "at"}
             for entry in (entries(path) if path.exists() else [])

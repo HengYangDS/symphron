@@ -413,7 +413,7 @@ def project(
 
         room = budget - len(output)
         for compact in (False, True):
-            lines = destinations.section(ledgers, name, compact=compact)
+            lines = destinations.section(ledgers, name, compact=compact, words=rows)
             if lines and sum(len(line) + 1 for line in lines) <= room:
                 parts = output.split("\n")
                 return "\n".join([*parts[:2], *lines, *parts[2:]])
