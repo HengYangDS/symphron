@@ -20,7 +20,7 @@ On Monday morning Ning writes, in two prompts:
 
 > Add paging to the order list.
 
-At the end of each turn Symphron stores the message verbatim. Ning asks the agent to add both to the record, and it writes:
+At the end of each turn Symphron stores the message verbatim. Ning asks the agent to add both to the record. The agent writes the items into a Markdown body and declares the record with `symphron record init`, which imports the body once into the items ledger and regenerates it:
 
 ```markdown
 ## Constraints
@@ -74,7 +74,7 @@ That answer is neither a confirmation nor a rejection, so version 1 is corrected
 ## To confirm
 ```
 
-The agent adds Ning's answer to C-1's words (it was stored as Ning's reply in the control, so the quote verifies) and rewrites the reading:
+The agent adds Ning's answer to C-1's words (it was stored as Ning's reply in the control, so the quote verifies) with `symphron item change` and rewrites the reading with `symphron item read`; Symphron appends the new versions and regenerates the body:
 
 ```markdown
 - Words: 「Until 2.0, don't break the public API.」 「Renaming is fine if the old name keeps working until 2.0.」
