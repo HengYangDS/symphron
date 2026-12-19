@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import json
 from collections import Counter
 from pathlib import Path
 
@@ -225,6 +224,7 @@ def declare(
     sessions: list[str] = (),
     conversations: list[str] = (),
     budget: str | None = None,
+    new: bool = False,
 ):
     """Declare a record: check the body, the scope or the sessions it serves, the name and the
     budget, write the declaration, create the ledgers folder, and return the record as `status`
@@ -242,18 +242,25 @@ def declare(
         raise RecordFault(f"the body must be an absolute path (found {body!r})")
     data = None
     if path.is_file():
+        if new:
+            raise RecordFault(
+                f"the body {path} already exists; `--new` needs a path that does not exist"
+            )
         try:
             data = path.read_bytes()
         except OSError as error:
             raise RecordFault(f"the body {path} cannot be read ({error})") from None
-    if data is None:
+    elif path.exists():
         raise RecordFault(f"the body {path} cannot be read")
-    try:
-        parse_body(data.decode("utf-8"))
-    except UnicodeDecodeError as error:
-        raise RecordFault(f"the body {path} is not UTF-8 ({error})") from None
-    except BodyFault as error:
-        raise RecordFault(f"the body {path} cannot be read ({error})") from None
+    elif not new:
+        raise RecordFault(f"the body {path} does not exist; give `--new` to start an empty record")
+    if data is not None:
+        try:
+            parse_body(data.decode("utf-8"))
+        except UnicodeDecodeError as error:
+            raise RecordFault(f"the body {path} is not UTF-8 ({error})") from None
+        except BodyFault as error:
+            raise RecordFault(f"the body {path} cannot be read ({error})") from None
     if not scope and not sessions and not conversations:
         raise RecordFault(
             "`record init` needs `--scope`, a directory the record is in force in, or "
@@ -324,20 +331,23 @@ def declare(
         encoded = written.encode("utf-8")
     except UnicodeEncodeError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
+    from .item_commands import adopt, start
+    from .items import ItemFault, ledger_path, original_path
+
+    if ledger_path(ledgers).exists() or original_path(ledgers).exists():
+        raise RecordFault(
+            f"the ledger folder {ledgers} already holds items; choose another `--name`"
+        )
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
         reading.replace_file(config, encoded)
     except OSError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
-    note = ledgers / "declared.json"
-    note_text = (
-        json.dumps({"body": _digest(data), "adopted_at": dt.datetime.now(dt.UTC).isoformat()})
-        + "\n"
-    )
     try:
-        reading.replace_file(note, note_text.encode("utf-8"))
-    except OSError as error:
-        raise RecordFault(
-            f"the record is declared, but its adoption note cannot be written ({error})"
-        ) from None
+        if new:
+            start(ledgers, path)
+        else:
+            adopt(ledgers, path, dt.datetime.now(dt.UTC).strftime(STAMP))
+    except ItemFault as error:
+        raise RecordFault(f"the record is declared, but {error}") from None
     return _report(added, today)
