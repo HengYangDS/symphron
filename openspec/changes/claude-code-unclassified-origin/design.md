@@ -14,7 +14,7 @@ kind is absent, so one such record stops the update of the whole session.
 **Goals**
 
 - A session record holding a host-injected message is read to its end instead of being refused.
-- The host-injected text is kept verbatim with its provenance and is never the person's own words.
+- The host-injected text is never the person's own words and is left out of the messages.
 
 **Non-Goals**
 
@@ -28,9 +28,10 @@ kind is absent, so one such record stops the update of the whole session.
 `own` would record a host-injected message as the person's own words, which the repository
 forbids: no message is recorded as the person's without evidence of origin. `relayed` would call
 it a message another session handed over; the sample is the host's notice about a message, not the
-message itself. `other` is the class the criteria already give `task-notification` and `plugin`,
-whose text the client also produced itself and which the extraction keeps verbatim with its
-provenance and counts.
+message itself. `pending` would return the host notice as a message the record shows as possibly
+the person's; `other` is the class the criteria already give `task-notification` and `plugin`,
+whose text the client also produced itself and which the extraction leaves out of the messages and
+counts by reason.
 
 ### The owner is the criteria file
 
@@ -46,7 +47,9 @@ refusal stays, and the next unknown kind stops the run as this one did.
 ## Risks / Trade-offs
 
 - A client may use `unclassified` for a message the person really typed. The class `other` then
-  leaves the person's words out of the record rather than misattributing them, and the count under
-  `origin.kind=unclassified` makes the omission visible.
+  leaves the person's words out of the record rather than misattributing them. The count under
+  `origin.kind=unclassified` is carried only in the extraction result (`Extraction.left_out`); the
+  hook reads a record through `read_claude_code`, whose `SessionRead` does not carry that count, so
+  on the hook path the record is left out without a count in the status.
 - `checked_versions` stays `["2.1.325", "2.1.326"]`. Adding `2.1.353` would claim the whole file
   was checked against that client; this change adds one row of evidence, not that claim.

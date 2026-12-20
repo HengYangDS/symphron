@@ -7,10 +7,10 @@ this host stopped updating at that line.
 
 ## What Changes
 
-- The Claude Code criteria give `origin.kind` = `unclassified` the class `other`: the record's
-  text is kept verbatim with its provenance and left out of the person's words, like every other
-  message the criteria do not attribute to the person. A kind the criteria still do not name stops
-  the run, as before.
+- The Claude Code criteria give `origin.kind` = `unclassified` the class `other`: the record is
+  left out of the messages and counted under `origin.kind=unclassified`, and is never recorded as
+  the person's own words, like every other message the criteria do not attribute to the person. A
+  kind the criteria still do not name stops the run, as before.
 - `checked_versions` stays as it is: a checked version is a claim about the whole file, and this
   change adds one row of evidence.
 - Nothing else changes.
