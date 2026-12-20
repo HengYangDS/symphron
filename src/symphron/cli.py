@@ -233,6 +233,20 @@ def _record(argv: list[str]) -> int:
     return 0
 
 
+def _unresolved_line(found: dict) -> str:
+    if "fault" in found:
+        return f"  unresolved restatements: cannot be read ({found['fault']})"
+    items = found["items"]
+    if not items:
+        return "  unresolved restatements: none"
+    lines = [f"  unresolved restatements: {len(items)}"]
+    lines.extend(
+        f"    {item['message_id']} fits {', '.join(item['entries'])}: {item['text']}"
+        for item in items
+    )
+    return "\n".join(lines)
+
+
 def _status_lines(found: list[dict]) -> str:
     if not found:
         return (
@@ -264,6 +278,7 @@ def _status_lines(found: list[dict]) -> str:
             counts = ", ".join(f"{count} {state}" for state, count in record["items"].items())
             lines.append(f"  items: {record['total']} ({counts or 'none'})")
         lines.append(destinations.status_line(record["destinations"]))
+        lines.append(_unresolved_line(record["unresolved"]))
         if not record.get("fault") and record.get("items") is not None:
             defects = record["defects"]
             lines.append(f"  body defects: {len(defects) if defects else 'none'}")

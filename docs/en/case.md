@@ -84,7 +84,7 @@ The agent adds Ning's answer to C-1's words (it was stored as Ning's reply in th
 
 The command stores the new text as version 2 at once, and the agent restates it in plain text:
 
-> I read this as: [C-1 v2] Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.
+> I read this as: Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.
 
 Ning's next message is "Yes." It is the first message after the agent restated one item, and it begins with a confirming phrase, so version 2 is confirmed:
 

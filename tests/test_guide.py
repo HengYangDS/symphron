@@ -27,7 +27,7 @@ CASES = {
         "new_reading": "Until 2.0 ships, no response field is removed or changes type; a field "
         "may be renamed only if the old name keeps returning the same value.",
         "ask": "I read this as: [C-1 v1] {reading} Is that right?",
-        "restate": "I read this as: [C-1 v2] {reading}",
+        "restate": "I read this as: {reading}",
         "yes": "Yes.",
         "heads": ("# Ning's record", "## Constraints", "## Tasks"),
     },
@@ -39,7 +39,7 @@ CASES = {
         "new_reading": "2.0 发布之前，响应里的字段不删、不改类型；"
         "要改名，旧名字必须继续返回同样的值。",
         "ask": "我这样理解：[C-1 v1] {reading} 对吗？",
-        "restate": "我这样理解：[C-1 v2] {reading}",
+        "restate": "我这样理解：{reading}",
         "yes": "认可",
         "heads": ("# 阿宁的记录", "## 约束", "## 任务"),
     },
@@ -107,7 +107,7 @@ def projections(language: str) -> dict[str, list[str]]:
         )
         restated = case["restate"].format(reading=case["new_reading"])
         ledgers.add(
-            questions=[shown(restated, 8, "r2", kind="restatement", entry="C-1", version=2)],
+            questions=[shown(restated, 8, "r2", kind="restatement")],
             words=[said(case["yes"], 9, "t1")],
         )
         steps["confirmed"] = run(10)
