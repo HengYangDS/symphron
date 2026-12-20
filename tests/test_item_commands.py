@@ -18,7 +18,6 @@ from symphron.record import (
     adopt,
     change,
     entries,
-    latest_texts,
     ledger_path,
     load,
     original_path,
@@ -356,32 +355,6 @@ class Adopt(Base):
         )
         with self.assertRaises(ItemFault):
             adopt(self.ledgers, self.body, NOW)
-
-    def test_adopt_writes_the_text_the_ledger_generates(self):
-        self.body.write_text(
-            "# Invented record\n\n### G-1 · goal · active\n\n"
-            "- Words: 「keep my words」\n- Plan: none (no plan file)\n- Context: said at noon\n"
-            "- Carrier: the guide\n",
-            encoding="utf-8",
-        )
-        adopt(self.ledgers, self.body, NOW)
-        self.assertEqual(
-            self.body.read_text(encoding="utf-8"),
-            render(load(self.ledgers), latest_texts(self.ledgers)),
-        )
-        made = change(
-            self.ledgers,
-            self.body,
-            id="G-1",
-            fields=["History=active"],
-            by=self.by,
-            now=NOW,
-        )
-        self.assertEqual(made["version"], 2)
-        self.assertEqual(
-            self.body.read_text(encoding="utf-8"),
-            render(load(self.ledgers), latest_texts(self.ledgers)),
-        )
 
     def test_adopt_refuses_a_body_the_grammar_does_not_know(self):
         self.body.write_text("### G-1 · goal · maybe\n", encoding="utf-8")

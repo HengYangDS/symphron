@@ -9,6 +9,7 @@ from .item_commands import _finish_body, _reading_prepare, _stage_body, item_key
 from .items import (
     ItemFault,
     checked,
+    latest_texts,
     ledger_path,
     normalize_pattern,
     original_path,
@@ -84,7 +85,7 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
         # refuse a damaged readings ledger, or an entry it cannot read, before writing anything
         _reading_prepare(readings_pairs, now, False)(stored)
         items = {entry["id"]: entry for entry in batch}
-        texts = dict(readings_pairs)
+        texts = {**latest_texts(ledgers), **dict(readings_pairs)}
         staged = _stage_body(body_path, items, texts)
         descriptor = os.open(original_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
         try:

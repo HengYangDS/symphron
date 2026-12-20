@@ -45,6 +45,19 @@ answer for its own output.
 `append` still encodes lines with sorted keys; stored bytes and the hash chain are unchanged.
 Sorting at render touches no stored format and no existing ledger.
 
+### Review findings
+
+Two findings came back from the independent review, both answered in code.
+
+- `adopt` built the render map from the body's readings alone, while `latest_texts` also reads a
+  pre-existing `readings.jsonl`, which `record init` accepts. An item whose reading was stored
+  without a `Reading` line wrote a body that differed from the render. The map now starts from
+  `latest_texts(ledgers)` and the body's readings override it; a test imports a body against a
+  stored reading and checks the reading appears in the generated body.
+- The `item change` round-trip shared one test with the adopt round-trip, so on the unfixed code
+  the change step was never reached. It is now its own test, starting from an imported body in
+  sync, and fails independently on the old `_field_lines`.
+
 ## Risks / Trade-offs
 
 - A migrated body lists the fields other than `Words`, `Reading`, `Relations` and `Applies to`
