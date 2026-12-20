@@ -304,7 +304,7 @@ def compute(
     text_bound: dict[int, tuple[str, int] | None] = {}
     unresolved: list[Unresolved] = []
     for item in shown:
-        if item["kind"] != "restatement" or ("entry" in item and "version" in item):
+        if item["kind"] != "restatement" or "entry" in item or "version" in item:
             continue
         body = restatement_body(item["text"], phrases)
         fits: list[tuple[str, int]] = []
@@ -494,7 +494,7 @@ def compute(
             continue
         if text in reject:
             # only block when this is the first own message after the *latest* restatement
-            if latest.get(key) is restated[0]:
+            if latest.get(key) is restated[-1]:
                 typed_rejections.add(key)
             continue
         candidates[key].append(

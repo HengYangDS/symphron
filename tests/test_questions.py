@@ -284,6 +284,45 @@ class QuestionLog(unittest.TestCase):
             self.read(record, record)
         self.assertIn("twice", str(raised.exception))
 
+    def test_a_restatement_body_that_contains_a_phrase_is_logged_whole(self):
+        log = self.read(assistant("a-1", text("我这样理解：We say 我这样理解 every day.")))
+        self.assertEqual(
+            [(q.kind, q.text) for q in log.questions],
+            [("restatement", "我这样理解：We say 我这样理解 every day.")],
+        )
+
+    def test_a_restatement_body_keeps_a_question_mark_and_what_follows(self):
+        log = self.read(
+            assistant("a-1", text("I read this as: Should we keep the old name? Yes, until 2.0."))
+        )
+        self.assertEqual(
+            [(q.kind, q.text) for q in log.questions],
+            [("restatement", "I read this as: Should we keep the old name? Yes, until 2.0.")],
+        )
+
+    def test_a_marker_inside_a_restatement_body_does_not_name_it(self):
+        log = self.read(
+            assistant("a-1", text("I read this as: A restatement names [D-1 v1] at its end."))
+        )
+        self.assertEqual(
+            [(q.kind, q.entry, q.version) for q in log.questions],
+            [("restatement", None, None)],
+        )
+        self.assertEqual(len(log.unmarked_restatements), 1)
+
+    def test_a_marker_right_after_the_restatement_phrase_names_it(self):
+        log = self.read(assistant("a-1", text("我这样理解：[C-19 v4] 先查同名公司再给名字。")))
+        self.assertEqual(
+            [(q.kind, q.entry, q.version) for q in log.questions], [("restatement", "C-19", 4)]
+        )
+
+    def test_a_question_before_a_restatement_on_one_line_stays_a_question(self):
+        log = self.read(assistant("a-1", text("Shall I rename it? I read this as: Keep it.")))
+        self.assertEqual(
+            [(q.kind, q.text) for q in log.questions],
+            [("question", "Shall I rename it?"), ("restatement", "I read this as: Keep it.")],
+        )
+
     def test_what_an_entry_keeps(self):
         log = self.read(assistant("a-1", text("我这样理解：x [D-1 v1]")))
         entry = log.questions[0].entry_for_ledger()

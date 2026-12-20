@@ -57,13 +57,23 @@ text.
 `unresolved` attribute: a tuple of `Unresolved(message_id, text, entries)` in question-log order.
 Existing callers use it as the mapping it is. Both names are exported from `symphron.record`.
 
+**How a restatement's text is logged.** In a reply text line, the text from the first restatement
+phrase to the end of the line is one restatement; the text before the phrase on that line is read
+as questions. The reading stays whole when it holds another restatement phrase or a question
+mark. A restatement names only a marker right after its phrase or at its end; a marker elsewhere
+in its text is the reading's own text. Extraction is the owner of this grammar: the text logged
+is the key `compute` compares.
+
 **Marked rows are unchanged.** A row with an entry and a version binds by the marker, under the
 existing rules (the version exists, was written before, and the restatement's text holds the
-version's text). A marker with two or more versions still names none.
+version's text). A marker with two or more versions still names none. A row carrying only one of
+the two fields is marked, binds to nothing, and does not fall back to its text.
 
 **Typed confirmation.** The confirming or rejecting message right after a turn's restatements
 binds the version those restatements bound. The check compares the bound versions of the turn's
-restatements (one key, none unbound) instead of the rows' entry and version fields.
+restatements (one key, none unbound) instead of the rows' entry and version fields. A typed
+rejection blocks promotion when the latest restatement of the turn is the version's latest, even
+when the turn restated that version more than once.
 
 **Projection.** `view.project` shows the computed state for every item. The special "cannot be
 confirmed: no marker names …" status and the `nameable` check are removed; an item identifier
@@ -92,6 +102,10 @@ destination counts do, and the status line names the fault.
 - **Two items with the same latest reading leave both unbound.** The person sees the restatement
   listed as unresolved in `record status` and can restate each with a marker. The alternative —
   binding both — would put two readings in awaiting answer from one sentence.
+- **Two phrase-led restatements on one line are logged as one.** A line whose first phrase-led
+  restatement is followed by another phrase-led restatement on the same line is one restatement
+  whose text holds both, so it binds to nothing; the convention already asks for one restatement
+  per message, and separate lines still log separately.
 - **Unmarked rows already logged gain a binding.** Rows logged before this change with no marker
   now bind when their text matches a reading; the state of those versions changes on the next
   computation. No ledger row is rewritten, and a row with a marker keeps its marker binding.

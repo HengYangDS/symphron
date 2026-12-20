@@ -87,15 +87,20 @@ def question_key(entry: dict) -> tuple:
 
 
 def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[str]:
-    """A reply text cut into the pieces that can each be a restatement or a question: lines,
-    then a cut before each restatement phrase, then a cut after each question mark and the
-    marker that follows it."""
+    """A reply text cut into the pieces that can each be a restatement or a question: lines; a
+    line holding a restatement phrase is cut before its first phrase, whose text runs to the end
+    of the line; the text before that phrase, and a line without one, is cut after each question
+    mark and the marker that follows it."""
     starts = "|".join(re.escape(phrase) for phrase in phrases)
+    phrase = re.compile(starts, re.IGNORECASE) if starts else None
     sentence = re.compile(rf"[^?？]*[?？]+(?:\s*(?:{marker_source}))?|[^?？]+")
     pieces = []
     for line in text.split("\n"):
-        for part in re.split(rf"(?=(?:{starts}))", line) if starts else [line]:
-            pieces.extend(found.group(0).strip() for found in sentence.finditer(part))
+        found = phrase.search(line) if phrase else None
+        before = line[: found.start()] if found else line
+        pieces.extend(m.group(0).strip() for m in sentence.finditer(before))
+        if found:
+            pieces.append(line[found.start() :].strip())
     return [piece for piece in pieces if piece]
 
 
@@ -142,13 +147,34 @@ class ClaudeCodeQuestions:
         """What the next record needs from the ones before it, as JSON values."""
         return {"held": self.held}
 
-    def _named(self, text: str) -> tuple[str | None, int | None]:
+    def _named(self, kind: str, text: str) -> tuple[str | None, int | None]:
         """The one entry and version a text names; two or more different ones are ambiguous and
-        name none."""
-        found = {(m["entry"], int(m["version"])) for m in self.marker.finditer(text)}
+        name none. A restatement names only the markers right after its phrase or at its end; a
+        marker elsewhere in it is the reading's own text."""
+        source = self._restatement_markers(text) if kind == "restatement" else text
+        found = {(m["entry"], int(m["version"])) for m in self.marker.finditer(source)}
         if len(found) > 1:
             self.log.counts["ambiguous markers"] += 1
         return next(iter(found)) if len(found) == 1 else (None, None)
+
+    def _restatement_markers(self, text: str) -> str:
+        body = text.lstrip()
+        for phrase in self.phrases:
+            if body.casefold().startswith(phrase.casefold()):
+                body = body[len(phrase) :].lstrip(" \t:：")
+                break
+        found = []
+        while (lead := self.marker.match(body)) is not None:
+            found.append(lead.group(0))
+            body = body[lead.end() :].lstrip()
+        while True:
+            tail = body.rstrip()
+            matches = list(self.marker.finditer(tail))
+            if not matches or matches[-1].end() != len(tail):
+                break
+            found.append(matches[-1].group(0))
+            body = tail[: matches[-1].start()]
+        return " ".join(found)
 
     def _log(self, held: dict) -> None:
         """Number and log a record's pieces, leaving out the questions of refused calls."""
@@ -160,7 +186,7 @@ class ClaudeCodeQuestions:
             if item.get("call_id") in held["refused"]:
                 continue
             kind, text = item["kind"], item["text"]
-            entry, version = self._named(text)
+            entry, version = self._named(kind, text)
             if entry is None and kind == "question":
                 self.log.counts["unmarked questions"] += 1
             if entry is None and kind == "restatement":
@@ -266,7 +292,7 @@ class ClaudeCodeQuestions:
                     )
                 for piece in _segments(text, self.phrases, self.marker_source):
                     bare = self.marker.sub("", piece).strip()
-                    if any(phrase in piece for phrase in self.phrases) or (
+                    if any(phrase.casefold() in piece.casefold() for phrase in self.phrases) or (
                         self.marker.search(piece) and not bare.endswith(("?", "？"))
                     ):
                         items.append({"kind": "restatement", "text": piece})
