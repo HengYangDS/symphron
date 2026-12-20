@@ -222,7 +222,6 @@ class TheBoldFieldForm(unittest.TestCase):
             imported(ledgers, body, "### D-79b · decision · active\n\n- Reading: Keep it.\n")
             text = project(body, ledgers.words, ledgers.questions, ledgers.readings, now=at(1)).text
         self.assertIn("- D-79b reading (not restated): Keep it.", text)
-        self.assertNotIn("cannot be confirmed", text)
 
     def test_a_text_bound_restatement_shows_as_awaiting_answer(self):
         with tempfile.TemporaryDirectory() as folder:

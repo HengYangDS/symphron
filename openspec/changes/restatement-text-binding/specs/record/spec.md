@@ -34,6 +34,11 @@ An unmarked restatement SHALL bind by its text to the one entry whose latest rea
 - **WHEN** a restatement carries a marker naming an entry and a version, and its text holds that version's text
 - **THEN** it binds to the version the marker names
 
+#### Scenario: A restatement with only one marker field
+
+- **WHEN** a restatement row carries an entry without a version, or a version without an entry
+- **THEN** it is marked, binds to nothing, and is not bound by its text
+
 #### Scenario: A typed confirmation right after one unmarked restatement
 
 - **WHEN** the person's own message, the first after an assistant record that restated exactly one version without a marker, is a confirming answer
@@ -91,8 +96,23 @@ The question log SHALL record each restatement and each question an agent showed
 
 #### Scenario: Several restatements in one text
 
-- **WHEN** one reply text holds several restatements on separate lines or after separate phrases
+- **WHEN** one reply text holds several restatements on separate lines
 - **THEN** each is logged on its own, with the marker inside it or as unmarked
+
+#### Scenario: A restatement whose text holds a phrase or a question mark
+
+- **WHEN** a reply text line holds a restatement phrase
+- **THEN** the text from the first phrase to the end of the line is logged as one restatement, though it holds another restatement phrase or a question mark
+
+#### Scenario: A question before a restatement on one line
+
+- **WHEN** a question sentence on a reply text line comes before a restatement phrase
+- **THEN** the question is logged as a question and the text from the phrase to the end of the line as the restatement
+
+#### Scenario: A marker inside a restatement's text
+
+- **WHEN** a restatement holds a marker right after its phrase or at its end, and another marker elsewhere in its text
+- **THEN** it is logged with the entry and version of the markers outside its text, or as unmarked when there are none
 
 #### Scenario: Two versions named at once
 

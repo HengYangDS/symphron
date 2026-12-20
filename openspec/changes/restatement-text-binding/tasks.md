@@ -20,3 +20,9 @@
 
 - [x] 4.1 Update the restatement convention and explanation in `docs/en/guide.md` and `docs/zh/guide.md`, and the restatement samples in `docs/en/case.md` and `docs/zh/case.md`, without markers.
 - [x] 4.2 Update the guide and case tests that read those samples; run the full test suite, the linter and the formatter; all pass.
+
+## 5. Review fixes
+
+- [x] 5.1 Log a phrase-led restatement's text whole to the end of its line and name a restatement only by a marker right after its phrase or at its end, in `extraction/questions.py`; cover with tests in `tests/test_questions.py` and an extraction-to-compute test in `tests/test_state_text_binding.py`.
+- [x] 5.2 Block promotion on a typed rejection after a turn's restatements bound one version more than once, and treat a restatement row with only one marker field as marked; cover with tests in `tests/test_state_text_binding.py`.
+- [x] 5.3 Run the full test suite, the linter, the formatter and `openspec validate --all --strict`; all pass.

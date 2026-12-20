@@ -1,11 +1,12 @@
 """Restatements without a marker bind by their text, computed from invented ledgers only."""
 
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import question_key
+from symphron.extraction import question_key, read_claude_code_questions
 from symphron.record import Reading, Unresolved, append, compute, store_readings, word_key
 
 AGENT, SESSION = "claude-code", "sess-invented"
@@ -242,6 +243,62 @@ class TextBinding(unittest.TestCase):
                 Unresolved("rec-a2", "我这样理解：Same text.", ("D-2", "D-3")),
             ),
         )
+
+    def test_the_case_of_the_reading_must_match(self):
+        self.ledgers.add(questions=[restated("我这样理解：keep the old name.", 2, "rec-a1")])
+        states = self.ledgers.state()
+        self.assertEqual(states[("D-1", 1)].state, "not restated")
+        self.assertEqual(states.unresolved, ())
+
+    def test_cjk_whitespace_is_collapsed_before_comparing(self):
+        self.ledgers.readings.unlink()
+        self.ledgers.readings.with_name("readings.jsonl.head").unlink()
+        self.ledgers.add(readings=[reading("D-1", 1, "把旧名字留着。", 1)])
+        self.ledgers.add(questions=[restated("我这样理解：把旧名字 留着。", 2, "rec-a1")])
+        self.assertEqual(self.state().state, "awaiting answer")
+
+    def test_a_partial_marker_does_not_fall_back_to_its_text(self):
+        row = restated("我这样理解：Keep the old name.", 2, "rec-a1") | {"entry": "D-1"}
+        self.ledgers.add(questions=[row])
+        states = self.ledgers.state()
+        self.assertEqual(states[("D-1", 1)].state, "not restated")
+        self.assertEqual(states.unresolved, ())
+
+    def test_a_typed_rejection_after_two_restatements_of_one_version_blocks_promotion(self):
+        self.ledgers.add(
+            questions=[
+                restated("我这样理解：Keep the old name.", 2, "rec-a1", 0),
+                restated("I read this as: Keep the old name.", 3, "rec-a2", 0),
+            ]
+        )
+        self.ledgers.add(
+            words=[
+                said("不认可", 4, "rec-w2"),
+                *[said(f"another thing {n}", 5 + n, f"rec-x{n}") for n in range(5)],
+            ]
+        )
+        self.assertEqual(self.state().state, "awaiting answer")
+
+    def test_a_session_restatement_with_a_phrase_inside_its_reading_binds_through_extraction(self):
+        self.ledgers.readings.unlink()
+        self.ledgers.readings.with_name("readings.jsonl.head").unlink()
+        self.ledgers.add(readings=[reading("D-1", 1, "We say 我这样理解 every day.", 1)])
+        record = {
+            "type": "assistant",
+            "uuid": "rec-a1",
+            "sessionId": SESSION,
+            "timestamp": at(2),
+            "message": {
+                "role": "assistant",
+                "model": "invented-model",
+                "content": [{"type": "text", "text": "我这样理解：We say 我这样理解 every day."}],
+            },
+        }
+        path = Path(self.folder.name) / "session.jsonl"
+        path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        rows = [shown.entry_for_ledger() for shown in read_claude_code_questions(path).questions]
+        append(self.ledgers.questions, rows, key=question_key)
+        self.assertEqual(self.state().state, "awaiting answer")
 
 
 if __name__ == "__main__":
