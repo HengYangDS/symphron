@@ -6,7 +6,7 @@ from unittest import mock
 
 from install_case import CLAUDE, CODEX_AGENTS, CODEX_HOOKS, HERMES_SOUL, REPLY, InstallCase
 
-from symphron.install import InstallFault, apply, plan, uninstall
+from symphron.install import InstallFault, apply, convention_text, plan, uninstall
 from symphron.install import install as install_module
 
 
@@ -173,7 +173,12 @@ class Install(InstallCase):
         apply(self.home, self.state, reply_form=self.reply())
         for relative in (CODEX_AGENTS, HERMES_SOUL):
             text = (self.home / relative).read_text(encoding="utf-8")
-            self.assertIn(REPLY.strip(), text)
+            self.assertIn(
+                "<!-- symphron:reply-form:begin -->\n"
+                f"{REPLY.strip()}\n\n{convention_text().strip()}\n"
+                "<!-- symphron:reply-form:end -->\n",
+                text,
+            )
             self.assertEqual(text.count("symphron:reply-form:begin"), 1)
 
     def test_the_reply_form_block_is_replaced_in_place(self):
@@ -181,7 +186,8 @@ class Install(InstallCase):
         apply(self.home, self.state, reply_form=self.reply("A second reply form.\n"))
         self.assertEqual(
             (self.home / CODEX_AGENTS).read_text(encoding="utf-8"),
-            "<!-- symphron:reply-form:begin -->\nA second reply form.\n"
+            "<!-- symphron:reply-form:begin -->\n"
+            f"A second reply form.\n\n{convention_text().strip()}\n"
             "<!-- symphron:reply-form:end -->\n",
         )
 
@@ -259,7 +265,8 @@ class Install(InstallCase):
         self.assertEqual(
             path.read_text(encoding="utf-8"),
             "Existing instructions.\n\n<!-- symphron:reply-form:begin -->\n"
-            f"{REPLY.strip()}\n<!-- symphron:reply-form:end -->\n",
+            f"{REPLY.strip()}\n\n{convention_text().strip()}\n"
+            "<!-- symphron:reply-form:end -->\n",
         )
         path.write_text(path.read_text(encoding="utf-8") + "\nMore text.\n", encoding="utf-8")
         uninstall(self.state)

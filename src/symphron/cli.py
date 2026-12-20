@@ -28,6 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["--version"]:
         return _version()
+    if argv == ["convention"]:
+        from symphron.install import convention_text
+
+        _write(convention_text())
+        return 0
     if argv[:1] == ["install"]:
         return _install(argv[1:])
     if argv[:1] == ["record"]:
@@ -41,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
             "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard "
             "input)\n       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
             "[--output-style PATH] [--json]\n"
+            "       symphron convention  (prints the convention for agents)\n"
             "       symphron record init --body PATH (--scope DIR | --session ID | "
             "--conversation ID)... [--new] --until YYYY-MM-DD\n"
             "       symphron record extend --name NAME --until YYYY-MM-DD\n"

@@ -44,11 +44,12 @@ You need [uv](https://docs.astral.sh/uv/), [gitleaks](https://github.com/gitleak
 2. See what would be written, then write it.
    ```bash
    symphron install                              # the plan: every file and entry, per agent; writes nothing
-   symphron install --apply --reply-form <file>  # write the hook entries, and your reply form as one marked block
+   symphron install --apply --reply-form <file>  # write the hook entries, and your reply form with Symphron's convention as one marked block
    symphron install --check                      # report the state; changes nothing
+   symphron convention                           # print the convention Symphron gives your agents
    ```
 
-   `--reply-form` is optional. The file stays yours and Symphron keeps no copy of it; the plan names where its block lands. Symphron writes no block for Claude Code: its carrier is your own output style, which `--check` reports and does not write. Put the reply form and the [convention below](#daily-use) in your output style, or in your `CLAUDE.md`.
+   `--reply-form` is optional. The file stays yours and Symphron keeps no copy of it; the plan names where its block lands. The block holds your reply form followed by the convention Symphron generates from `conventions.toml`. Symphron writes no block for Claude Code: its carrier is your own output style, which `--check` reports and does not write. Put the reply form and the output of `symphron convention` in your output style, or in your `CLAUDE.md`.
 
 3. Do what `--check` names for each agent. Codex runs a new or changed hook only after you trust it in Codex, and Hermes only after you approve it (unless it accepts hooks automatically). Symphron grants neither.
 
@@ -112,27 +113,13 @@ The ledgers (the items and their versions, your stored words, the questions Clau
 
 On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. The projection selects the items that apply everywhere, whose patterns cover the session's current directory, or whose patterns meet a path named in the prompt (a token holding `/`, a relative one resolved against the session's directory); when it leaves items out, a line under the header gives their count and points to `symphron item list --record NAME`, and the budget applies to the selected items only. At the end of each turn Symphron stores your new words; for Claude Code it also stores the questions the agent showed you in the question log. A Codex or Hermes session has no question log, so only your words are stored there. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
 
-Give your agents this convention, in your reply form or instruction file:
-
-```text
-When you restate how you read an item of my record, restate one item per message:
-I read this as: <the reading, exactly as written in the record body>
-When you ask me to confirm a reading through the question control, name its item and version:
-[<ID> v<N>]
-My confirming a reading never approves an action.
-```
+Symphron generates the convention it gives your agents from [`conventions.toml`](../../src/symphron/conventions.toml): how an agent restates a reading, how it names an item and version in the question control, which answers confirm, reject or skip a reading, how it asks for approval, and the habits that make the record useful. `symphron install --apply --reply-form <file>` writes it into the reply-form block after your reply form, and `symphron convention` prints it, for Claude Code's output style.
 
 Symphron binds a restatement by its text: when the text is the latest reading of exactly one item, the restatement is about that item; when two items have the same latest reading, it binds neither and `record status` lists the restatement as unresolved. A marker in an older restatement keeps the binding it gave.
 
-Confirmation works only in Claude Code, whose session record holds the questions and restatements the agent showed you; in Codex and Hermes your answer is stored as your words but confirms no reading: a reading not confirmed in Claude Code stays "not contradicted", and one confirmed there keeps its confirmation. In Claude Code you confirm a reading by choosing a confirming option in the agent's question control, or, when the agent has restated one item, by starting your next message with a confirming phrase such as "Yes" followed by punctuation, a space or nothing. Answering the control with anything else corrects the reading (rejecting voids it; skipping leaves it as it was); the agent then rewrites it, and the new version goes through the same steps. The phrases that count are listed under `[agreement]` in `conventions.toml`.
+Confirmation works only in Claude Code, whose session record holds the questions and restatements the agent showed you; in Codex and Hermes your answer is stored as your words but confirms no reading: a reading not confirmed in Claude Code stays "not contradicted", and one confirmed there keeps its confirmation. In Claude Code you confirm a reading by choosing a confirming option in the agent's question control, or, when the agent has restated one item, by starting your next message with a confirming phrase. The phrases that count are in the convention Symphron prints. Answering the control with anything else corrects the reading (rejecting voids it; skipping leaves it as it was); the agent then rewrites it, and the new version goes through the same steps.
 
 A reading shown long ago and never answered is shown as "not contradicted", never as confirmed. Confirming a reading does not approve a hard-to-undo action it allows; that needs its own approval question.
-
-Three habits make the record useful, and they belong in the same convention above:
-
-- One item holds one instruction, written as a rule the agent can act on, with your words verbatim in `Words` and the agent's reading in `Reading`. An item that mixes two instructions is split, so that each can be confirmed, limited or withdrawn on its own.
-- The agent restates its reading of an item whenever its reading could change what it does: before acting on the item, when the item changed, and when the person's words admit more than one reading. It restates one item at a time, in the form above.
-- Before an action an item allows, the agent reads the whole item, not only its projection line. A projection line is a reminder; the body is the item.
 
 ## Destinations
 

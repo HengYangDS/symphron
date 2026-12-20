@@ -113,6 +113,7 @@ class RefusedFlags(unittest.TestCase):
                 " input)",
                 "       symphron install [--apply|--uninstall|--check] [--reply-form PATH]"
                 " [--output-style PATH] [--json]",
+                "       symphron convention  (prints the convention for agents)",
                 "       symphron record init --body PATH (--scope DIR | --session ID |"
                 " --conversation ID)... [--new] --until YYYY-MM-DD",
                 "       symphron record extend --name NAME --until YYYY-MM-DD",
