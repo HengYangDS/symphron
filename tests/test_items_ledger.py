@@ -133,6 +133,35 @@ class Ledger(unittest.TestCase):
         self.assertEqual(back[0].reading, "always keep the words")
         self.assertEqual(back[0].fields["Plan"], "notes/plan.md")
 
+    def test_render_writes_the_other_fields_in_label_order(self):
+        items = {
+            "G-1": entry(
+                fields={
+                    "Words": "「keep my words」",
+                    "Plan": "notes/plan.md",
+                    "Context": "said at noon",
+                    "Relations": "serves T-1",
+                    "Carrier": "the guide",
+                },
+                applies=["src"],
+            )
+        }
+        text = render(items, {"G-1": "always keep the words"})
+        lines = text.splitlines()
+        g = lines.index("### G-1 · goal · active")
+        self.assertEqual(
+            lines[g + 2 : g + 9],
+            [
+                "- Words: 「keep my words」",
+                "- Reading: always keep the words",
+                "- Relations: serves T-1",
+                "- Applies to: src",
+                "- Carrier: the guide",
+                "- Context: said at noon",
+                "- Plan: notes/plan.md",
+            ],
+        )
+
     def test_render_of_an_empty_ledger_is_the_header_alone(self):
         text = render({}, {})
         self.assertEqual(len(text.splitlines()), 1)

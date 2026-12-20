@@ -171,7 +171,7 @@ def _field_lines(
         lines.append((relations, fields[relations]))
     if applies:
         lines.append((rules["applies_label"], ", ".join(applies)))
-    for label, value in fields.items():
+    for label, value in sorted(fields.items()):
         if label not in (words, relations):
             lines.append((label, value))
     return [f"- {label}: {value}" for label, value in lines]
