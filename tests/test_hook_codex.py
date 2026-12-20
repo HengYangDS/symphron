@@ -16,7 +16,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
-from symphron.record import Unfinished, adopt, append, entries
+from symphron.record import Unfinished, add, adopt, append, entries
 
 SESSION = codex_records.THREAD
 BODY = """### D-1 · decision · active
@@ -71,6 +71,49 @@ class CodexHook(unittest.TestCase):
 
     def context(self, output):
         return output["hookSpecificOutput"]["additionalContext"]
+
+    def add_task(self, ident, applies):
+        add(
+            self.ledgers,
+            self.body,
+            id=ident,
+            level="task",
+            fields=[
+                "Words=「finish the thing」",
+                "Carrier=notes/plan.md",
+                "Plan=none (no plan file)",
+            ],
+            applies=applies,
+            by={"person": True},
+            now="2026-12-19T08:00:00Z",
+        )
+
+    def test_a_prompt_gives_the_projection_the_directory_and_its_text(self):
+        self.add_task("T-1", ["src"])
+        root = Path(self.folder.name)
+        output = handle_codex(
+            self.payload(cwd=str(root / "docs"), prompt="look at `../src/app.py`"), self.home
+        )
+        self.assertIn("- T-1 ", self.context(output))
+        output = handle_codex(
+            self.payload(cwd=str(root / "docs"), prompt="nothing here"), self.home
+        )
+        self.assertNotIn("- T-1 ", self.context(output))
+        self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
+
+    def test_a_session_start_gives_the_directory_without_a_prompt(self):
+        self.add_task("T-1", ["src"])
+        self.add_task("T-2", ["docs"])
+        root = Path(self.folder.name)
+        output = handle_codex(
+            self.payload(
+                "SessionStart", source="resume", cwd=str(root / "src"), prompt="docs/a.md"
+            ),
+            self.home,
+        )
+        self.assertIn("- T-1 ", self.context(output))
+        self.assertNotIn("- T-2 ", self.context(output))
+        self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
 
     def test_a_prompt_says_when_its_message_arrived(self):
         with local_zone():

@@ -227,7 +227,21 @@ def _claude_code_work(record: dict, transcript: Path):
     return work
 
 
-def _context(record: dict, agent: str, event: str, source: str | None, session: str, now: str):
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _context(
+    record: dict,
+    agent: str,
+    event: str,
+    source: str | None,
+    session: str,
+    now: str,
+    *,
+    cwd: str | None = None,
+    prompt: str | None = None,
+):
     """The projection's context for one delivery, and the projection (None when it failed); the
     delivery is logged as it is made, under the agent that reads it, so the record's own state can
     name the agents it reaches."""
@@ -246,6 +260,8 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
             words=words,
             name=record["name"],
             ledgers=ledgers,
+            cwd=cwd,
+            prompt=prompt,
         )
         status = session_state.status_line(record, session)
         context = f"{status}\n{projection.text}"
@@ -290,10 +306,20 @@ def _context(record: dict, agent: str, event: str, source: str | None, session: 
 
 
 def _deliver(
-    record: dict, agent: str, event: str, source: str | None, session: str, now: str
+    record: dict,
+    agent: str,
+    event: str,
+    source: str | None,
+    session: str,
+    now: str,
+    *,
+    cwd: str | None = None,
+    prompt: str | None = None,
 ) -> dict:
     """The Claude Code hook output for one delivery."""
-    context, projection = _context(record, agent, event, source, session, now)
+    context, projection = _context(
+        record, agent, event, source, session, now, cwd=cwd, prompt=prompt
+    )
     output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
     if projection and (projection.shortened or projection.cut or projection.exceeded):
         output["systemMessage"] = (
@@ -371,7 +397,17 @@ def handle(
             )
         return None
     if projects:
-        return _deliver(record, "claude-code", event, source, session, now)
+        prompt = payload.get("prompt") if event == CLAUDE_PROJECTS else None
+        return _deliver(
+            record,
+            "claude-code",
+            event,
+            source,
+            session,
+            now,
+            cwd=_text(payload.get("cwd")),
+            prompt=_text(prompt),
+        )
     return None
 
 
@@ -415,10 +451,10 @@ def handle_hermes(
             if projects
             else None
         )
+    extra = payload.get("extra")
     if record is None:
         # Hermes has no session-start event: its first `pre_llm_call` is the session's start, and
         # `extra.is_first_turn` is how the client states that this is it.
-        extra = payload.get("extra")
         first = isinstance(extra, dict) and extra.get("is_first_turn") is True
         line = outside(declared, payload.get("cwd")) if projects and first else None
         return {"context": line} if line else None
@@ -426,7 +462,16 @@ def handle_hermes(
     if event == HERMES_UPDATES:
         _update(record, session, now, _hermes_work(record, session, store or _hermes_store()))
         return None
-    context, _ = _context(record, "hermes", event, None, session, now)
+    context, _ = _context(
+        record,
+        "hermes",
+        event,
+        None,
+        session,
+        now,
+        cwd=_text(payload.get("cwd")),
+        prompt=_text(extra.get("user_message")) if isinstance(extra, dict) else None,
+    )
     return {"context": context}
 
 
@@ -471,5 +516,15 @@ def handle_codex(
             _update(record, session, now, _codex_work(record, Path(transcript)))
         return None
     if projects:
-        return _deliver(record, "codex", event, source, session, now)
+        prompt = payload.get("prompt") if event == CODEX_PROJECTS else None
+        return _deliver(
+            record,
+            "codex",
+            event,
+            source,
+            session,
+            now,
+            cwd=_text(payload.get("cwd")),
+            prompt=_text(prompt),
+        )
     return None

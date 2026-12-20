@@ -15,7 +15,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle
-from symphron.record import adopt, change, destinations, entries
+from symphron.record import add, adopt, change, destinations, entries
 
 SESSION = claude_code.SESSION
 BODY = """### D-1 · decision · active
@@ -80,6 +80,22 @@ class HookCase(unittest.TestCase):
 
     def status(self, session=SESSION):
         return json.loads((self.ledgers / "status" / f"{session}.json").read_text())
+
+    def add_task(self, ident, applies):
+        add(
+            self.ledgers,
+            self.body,
+            id=ident,
+            level="task",
+            fields=[
+                "Words=「finish the thing」",
+                "Carrier=notes/plan.md",
+                "Plan=none (no plan file)",
+            ],
+            applies=applies,
+            by={"person": True},
+            now="2026-12-19T08:00:00Z",
+        )
 
 
 class Hook(HookCase):

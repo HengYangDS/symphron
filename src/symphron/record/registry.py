@@ -365,7 +365,8 @@ def declare(
         encoded = written.encode("utf-8")
     except UnicodeEncodeError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
-    from .item_commands import adopt, start
+    from .item_commands import start
+    from .item_import import adopt
     from .items import ItemFault, ledger_path, original_path
 
     if ledger_path(ledgers).exists() or original_path(ledgers).exists():

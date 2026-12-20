@@ -3,6 +3,7 @@ versions and the latest readings, and the comparison that catches a body edited 
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -43,6 +44,42 @@ def _is_number(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def pattern_problem(pattern: object) -> str | None:
+    """Why a pattern cannot be stored, or None when it can."""
+    if not isinstance(pattern, str) or not pattern.strip():
+        return "a pattern cannot be empty"
+    if any(ch in pattern for ch in ",\n\r"):
+        return "a pattern cannot hold a comma or a line break"
+    if pattern.strip().startswith("~"):
+        return "a pattern cannot start with ~"
+    return None
+
+
+def repository_root(body_path: Path) -> Path:
+    """The nearest ancestor of the body holding `.git`, else the body's directory."""
+    root = body_path.resolve().parent
+    for candidate in (root, *root.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return root
+
+
+def normalize_pattern(pattern: str, anchor: Path) -> str:
+    """The pattern with `.` and `..` resolved, its trailing slash dropped, and symbolic links and
+    letter case resolved; a relative pattern stays relative to the anchor."""
+    from .config import real
+
+    pattern = pattern.strip()
+    problem = pattern_problem(pattern)
+    if problem:
+        raise ItemFault(f"{problem}: {pattern!r}")
+    if Path(pattern).is_absolute():
+        return str(real(pattern))
+    base = real(str(anchor))
+    resolved = real(str(base / pattern))
+    return os.path.relpath(resolved, base) if resolved != base else "."
+
+
 def _writer(by: object) -> bool:
     if not isinstance(by, dict):
         return False
@@ -80,6 +117,16 @@ def checked(entry: object, where: str) -> dict:
         raise ItemFault(f"{label} has fields that are not label and text pairs")
     if rules["reading_label"] in fields:
         raise ItemFault(f"{label} holds its reading in the item entry")
+    if rules.get("applies_label") in fields:
+        raise ItemFault(f"{label} holds its applicability in the item entry")
+    if "applies" in entry:
+        applies = entry["applies"]
+        if not isinstance(applies, list) or not applies:
+            raise ItemFault(f"{label} has an applies that is not a non-empty list of patterns")
+        for pattern in applies:
+            problem = pattern_problem(pattern)
+            if problem:
+                raise ItemFault(f"{label} has {problem}: {pattern!r}")
     if entry.get("action") not in ACTIONS:
         raise ItemFault(f"{label} has an action the ledger does not know: {entry.get('action')!r}")
     if not (isinstance(entry.get("at"), str) and entry["at"]):
@@ -110,7 +157,9 @@ def load(ledgers: Path) -> dict[str, dict]:
     return latest
 
 
-def _field_lines(fields: dict[str, str], reading: str | None) -> list[str]:
+def _field_lines(
+    fields: dict[str, str], reading: str | None, applies: list[str] | None = None
+) -> list[str]:
     rules = conventions()["body"]
     words, relations = rules["words_label"], rules["relations_label"]
     lines = []
@@ -120,6 +169,8 @@ def _field_lines(fields: dict[str, str], reading: str | None) -> list[str]:
         lines.append((rules["reading_label"], reading))
     if relations in fields:
         lines.append((relations, fields[relations]))
+    if applies:
+        lines.append((rules["applies_label"], ", ".join(applies)))
     for label, value in fields.items():
         if label not in (words, relations):
             lines.append((label, value))
@@ -133,7 +184,9 @@ def render(items: dict[str, dict], readings: dict[str, str]) -> str:
     for ident, entry in items.items():
         reading = readings.get(ident)
         heading = f"### {ident} · {entry['level']} · {entry['state']}"
-        blocks.append("\n".join([heading, "", *_field_lines(entry["fields"], reading)]))
+        blocks.append(
+            "\n".join([heading, "", *_field_lines(entry["fields"], reading, entry.get("applies"))])
+        )
     return "\n\n".join(blocks) + "\n"
 
 

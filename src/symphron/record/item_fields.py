@@ -51,6 +51,10 @@ def parse_fields(pairs: Iterable[str]) -> dict[str, str]:
             )
         if label == rules["reading_label"]:
             raise ItemFault("set a reading with `item read --text` or `item add --reading`")
+        if label == rules.get("applies_label"):
+            raise ItemFault(
+                "set where an item applies with `item add --applies` or `item change --applies`"
+            )
         if label == "State":
             raise ItemFault("set a state with `item state --state`")
         if label in out:

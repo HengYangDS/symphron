@@ -70,19 +70,23 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
 - 标题写成 `### <编号> · <层级> · <状态>`。语法接受哪些层级和状态、哪些状态会被送出，见 `conventions.toml` 的 `[body]`。`Words`、`Reading` 这些字段名，`constraint`、`active` 这些层级名和状态名，都照原样用英文。
 - `Words` 放你的原话，每段用「」括起。只有在 Symphron 存下的你的消息里逐字找得到，这段才算你的原话；找不到就标为未核实。
 - `Reading` 是 Agent 的理解，按版本存在 `readings.jsonl` 里。`Relations` 可以写 `serves G-1` 或 `limited by C-1`。
+- `Applies to` 列出这项要求适用的目录或文件，用逗号分开。相对路径以记录所在仓库的根目录为准（正文向上最近的含 `.git` 的目录；没有就取正文所在目录）；不写这一行，就是处处适用。
 
 改动条目用 `symphron item` 命令：
 
 ```text
-symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--agent AGENT --session ID]
-symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--agent AGENT --session ID]
+symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
+symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
 symphron item read --record NAME --id ID --text TEXT [--agent AGENT --session ID]
 symphron item state --record NAME --id ID --state STATE [--agent AGENT --session ID]
 symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]
 symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID]
+symphron item list --record NAME
 ```
 
 每条命令先持有账本目录的锁，把整个改动校验完再写，追加这个条目的一版（`item read` 则是往 `readings.jsonl` 追加理解的下一版），再从账本重写正文。早先的版本都留着。`--agent` 和 `--session` 都给了，记录人就是该 Agent 和会话；都没给，记录人是本人；只给一个，命令拒绝。`item add` 和 `item change` 碰到结果缺少所在层级要求的字段时拒绝。不要手工改正文：每次追加前，条目命令都把正文和账本生成的文字逐行比对，不一样就停下，点名最先不同的几行，什么也不写。`symphron record render --record NAME` 从账本重新写出正文，覆盖手工的改动。
+
+`--applies PATTERN` 可以给多次，写明这项要求在哪里适用；`--everywhere` 把适用处清掉。路径不能为空、不能含逗号或换行、不能以 `~` 开头；存进去时会解开 `.` 和 `..`、去掉末尾斜杠，并解析符号链接和字母大小写。`Applies to` 不能用 `--field` 来给。拆分出来的子项继承父项的路径，导入正文时会把 `Applies to` 读回成路径。`symphron item list --record NAME` 为每一项打印一行：编号、层级、状态和适用处（处处适用写 `everywhere`，否则是用 `, ` 连起来的路径）。
 
 用 `symphron record init` 登记这份记录。它把一份已有的 Markdown 正文导入一次：把原文按只读方式另存为账本旁的 `body.before-items.md`，为每一项、每条理解追加第 1 版，写出生成的正文，记下它的哈希，并写配置。带 `--new` 且路径还不存在时，它建一个空账本，正文只含生成的头一行。登记完打印它做了什么：
 
@@ -106,7 +110,7 @@ Hermes 的钩子在它的网关进程里运行，所以要设 `SYMPHRON_HOME`，
 
 ## 平时怎么用
 
-每次提问时，以及压缩或恢复会话之后，Agent 都会收到一份投影，也就是从记录生成、每次送给它的那份内容：核实过的原话和你认可的理解列在「依据」（Agent 看到的标签是 Basis）下，其余的连同状态列在「待认可」（To confirm）下。每轮结束时，Symphron 把你新说的话存进账本；在 Claude Code 里，还会把 Agent 问过你的问题存进问题日志。Codex 和 Hermes 的会话记录没有可供提取的问题日志，那里只存原话。它从上一轮停下的地方接着读每个会话的记录，所以一轮结束时的开销只跟新增的内容有关；读完本会话，再读这份记录列出的其他会话。一份会话记录太大、一轮的时限内读不完，就分几轮读完；读完之前，投影的第一行会说还有多少字节没读，并点名记录列出、却找不到会话记录的会话。
+每次提问时，以及压缩或恢复会话之后，Agent 都会收到一份投影，也就是从记录生成、每次送给它的那份内容：核实过的原话和你认可的理解列在「依据」（Agent 看到的标签是 Basis）下，其余的连同状态列在「待认可」（To confirm）下。投影只挑出处处适用的条目、路径覆盖会话当前目录的条目，以及路径与提问里点到的路径相交的条目（提问里的路径是含 `/` 的一段文字，相对路径按会话所在目录解析）；有条目没被挑中时，头一行下面会写出没挑中的条数，并指出用 `symphron item list --record NAME` 查看全部，预算也只按挑中的条目算。每轮结束时，Symphron 把你新说的话存进账本；在 Claude Code 里，还会把 Agent 问过你的问题存进问题日志。Codex 和 Hermes 的会话记录没有可供提取的问题日志，那里只存原话。它从上一轮停下的地方接着读每个会话的记录，所以一轮结束时的开销只跟新增的内容有关；读完本会话，再读这份记录列出的其他会话。一份会话记录太大、一轮的时限内读不完，就分几轮读完；读完之前，投影的第一行会说还有多少字节没读，并点名记录列出、却找不到会话记录的会话。
 
 把下面这段约定交给你的 Agent，放进回复格式或说明文件都行：
 

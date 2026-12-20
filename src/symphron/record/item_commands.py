@@ -28,11 +28,12 @@ from .items import (
     latest_texts,
     ledger_path,
     load,
-    original_path,
+    normalize_pattern,
     render,
+    repository_root,
     require_ledger,
 )
-from .record import append, conventions, entries, ledger_lock
+from .record import append, conventions, ledger_lock
 from .state import Reading, reading_entry, reading_key
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -223,9 +224,24 @@ def _snapshot(current: dict, version: int, **changes) -> dict:
         "action": current["action"],
         "at": current["at"],
         "by": current["by"],
-        **changes,
     }
+    if "applies" in current:
+        entry["applies"] = list(current["applies"])
+    if "applies" in changes:
+        if changes["applies"] is None:
+            entry.pop("applies", None)
+        else:
+            entry["applies"] = list(changes["applies"])
+        del changes["applies"]
+    entry.update(changes)
     return checked(entry, f"item {current['id']} v{version}")
+
+
+def _applies(patterns: Iterable[str], body_path: Path) -> list[str] | None:
+    """The normalized patterns, or None when none are given; a list is never empty."""
+    anchor = repository_root(body_path)
+    normalized = [normalize_pattern(pattern, anchor) for pattern in patterns]
+    return normalized or None
 
 
 def _current(items: dict, ident: str, *, changeable: bool = False) -> dict:
@@ -246,6 +262,8 @@ def add(
     state: str = "active",
     fields: Iterable[str] = (),
     reading: str | None = None,
+    applies: Iterable[str] | None = None,
+    everywhere: bool = False,
     by: dict,
     now: str,
 ) -> dict:
@@ -257,10 +275,13 @@ def add(
         _check_id(id)
         if id in items:
             raise ItemFault(f"item {id} already exists")
+        if applies and everywhere:
+            raise ItemFault("give --applies or --everywhere, not both")
         rules = conventions()["body"]
         _check_choice(level, "level", rules["levels"])
         _check_choice(state, "state", rules["states"])
         parsed = parse_fields(fields)
+        patterns = None if everywhere else _applies(applies or (), body_path)
         text = None if reading is None else _reading_text(reading)
         _check_defects(id, level, state, parsed, body_path)
         entry = checked(
@@ -271,6 +292,7 @@ def add(
                 "level": level,
                 "state": state,
                 "fields": parsed,
+                **({"applies": patterns} if patterns else {}),
                 "action": "create",
                 "at": now,
                 "by": by,
@@ -294,6 +316,8 @@ def change(
     id: str,
     level: str | None = None,
     fields: Iterable[str] = (),
+    applies: Iterable[str] | None = None,
+    everywhere: bool = False,
     by: dict,
     now: str,
 ) -> dict:
@@ -303,15 +327,29 @@ def change(
         if not _writer(by):
             raise ItemFault("a writer is not one the ledger knows")
         current = _current(items, id, changeable=True)
+        if applies and everywhere:
+            raise ItemFault("give --applies or --everywhere, not both")
         rules = conventions()["body"]
         new_level = current["level"] if level is None else level
         _check_choice(new_level, "level", rules["levels"])
         parsed = parse_fields(fields)
         new_fields = dict(current["fields"])
         new_fields.update(parsed)
-        if level is None and not parsed:
-            raise ItemFault("nothing to change; give --level or --field")
-        if new_level == current["level"] and new_fields == current["fields"]:
+        if level is None and not parsed and applies is None and not everywhere:
+            raise ItemFault("nothing to change; give --level, --field, --applies or --everywhere")
+        new_applies = current.get("applies")
+        changes: dict = {}
+        if everywhere:
+            new_applies = None
+            changes["applies"] = None
+        elif applies is not None:
+            new_applies = _applies(applies, body_path)
+            changes["applies"] = new_applies
+        if (
+            new_level == current["level"]
+            and new_fields == current["fields"]
+            and new_applies == current.get("applies")
+        ):
             raise ItemFault(f"item {id} already holds that")
         _check_defects(id, new_level, current["state"], new_fields, body_path)
         entry = _snapshot(
@@ -322,6 +360,7 @@ def change(
             action="change",
             at=now,
             by=by,
+            **changes,
         )
         _apply(ledgers, body_path, {**items, id: entry}, texts, [entry], [], now)
         return entry
@@ -421,6 +460,7 @@ def split(
                         "level": current["level"],
                         "state": current["state"],
                         "fields": dict(copied),
+                        **({"applies": list(current["applies"])} if "applies" in current else {}),
                         "action": "split",
                         "at": now,
                         "by": by,
@@ -445,88 +485,6 @@ def split(
         return batch
 
 
-def adopt(ledgers: Path, body_path: Path, now: str) -> int:
-    """Read an existing body into version 1 of each item, keep its original bytes read-only, and
-    write the generated body. One path for `record init` and `record import`."""
-    from .view import parse_body
-
-    if ledger_path(ledgers).exists():
-        raise ItemFault(f"{ledger_path(ledgers)} already exists; the body is already imported")
-    if original_path(ledgers).exists():
-        raise ItemFault(
-            f"{original_path(ledgers)} already exists; move it away before importing the body"
-        )
-    try:
-        data = body_path.read_bytes()
-    except OSError as error:
-        raise ItemFault(f"the body {body_path} cannot be read ({error})") from None
-    try:
-        parsed = parse_body(data.decode("utf-8"))
-    except UnicodeDecodeError as error:
-        raise ItemFault(f"the body {body_path} is not UTF-8 ({error})") from None
-    rules = conventions()["body"]
-    batch, readings_pairs = [], []
-    for item in parsed:
-        fields = {k: v for k, v in item.fields.items() if k != rules["reading_label"]}
-        batch.append(
-            checked(
-                {
-                    "kind": "item",
-                    "id": item.id,
-                    "version": 1,
-                    "level": item.level,
-                    "state": item.state,
-                    "fields": fields,
-                    "action": "create",
-                    "at": now,
-                    "by": {"rule": "import", "version": 1},
-                },
-                f"item {item.id}",
-            )
-        )
-        if item.reading:
-            readings_pairs.append((item.id, item.reading))
-    ledgers.mkdir(parents=True, exist_ok=True)
-    with ledger_lock(ledgers):
-        if ledger_path(ledgers).exists():
-            raise ItemFault(f"{ledger_path(ledgers)} already exists; the body is already imported")
-        if original_path(ledgers).exists():
-            raise ItemFault(
-                f"{original_path(ledgers)} already exists; move it away before importing the body"
-            )
-        try:
-            stored = list(entries(ledgers / "readings.jsonl"))
-        except OSError as error:
-            raise ItemFault(f"the readings ledger cannot be read ({error})") from None
-        # refuse a damaged readings ledger, or an entry it cannot read, before writing anything
-        _reading_prepare(readings_pairs, now, False)(stored)
-        items = {entry["id"]: entry for entry in batch}
-        texts = dict(readings_pairs)
-        staged = _stage_body(body_path, items, texts)
-        descriptor = os.open(original_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
-        try:
-            remaining = data
-            while remaining:
-                remaining = remaining[os.write(descriptor, remaining) :]
-        finally:
-            os.close(descriptor)
-        data_out, target, scratch = staged
-        try:
-            if batch:
-                append(ledger_path(ledgers), batch, key=item_key, lock_held=True)
-            if readings_pairs:
-                append(
-                    ledgers / "readings.jsonl",
-                    prepare=_reading_prepare(readings_pairs, now, False),
-                    key=reading_key,
-                )
-        except BaseException:
-            scratch.unlink(missing_ok=True)
-            raise
-        _finish_body(ledgers, target, scratch, data_out, body_path)
-    return len(batch)
-
-
 def _write(ledgers: Path, body_path: Path, items: dict, texts: dict) -> None:
     data, target, scratch = _stage_body(body_path, items, texts)
     _finish_body(ledgers, target, scratch, data, body_path)
@@ -538,6 +496,16 @@ def render_body(ledgers: Path, body_path: Path) -> int:
         items = load(ledgers)
         _write(ledgers, body_path, items, latest_texts(ledgers))
         return len(items)
+
+
+def list_items(ledgers: Path) -> list[str]:
+    """One line per item in ledger order: its id, level, state and where it applies."""
+    require_ledger(ledgers)
+    return [
+        f"{ident} {entry['level']} {entry['state']}: "
+        f"{', '.join(entry['applies']) if entry.get('applies') else 'everywhere'}"
+        for ident, entry in load(ledgers).items()
+    ]
 
 
 def start(ledgers: Path, body_path: Path) -> None:
