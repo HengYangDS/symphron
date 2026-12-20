@@ -70,19 +70,23 @@ A record is an items ledger, a body Symphron generates from it, and a few lines 
 - The heading is `### <ID> · <level> · <state>`. The levels and states the grammar accepts, and the states that are delivered, are listed under `[body]` in `conventions.toml`.
 - `Words` holds your words verbatim, each quote between 「 and 」. A quote counts as yours only when it is found, character for character, in a message Symphron stored from you; otherwise it is shown as unverified.
 - `Reading` is the agent's interpretation, kept as versions in `readings.jsonl`. `Relations` may say `serves G-1` or `limited by C-1`.
+- `Applies to` lists the directories or files the item applies to, separated by commas. A relative path resolves against the record's repository root (the nearest ancestor of the body holding `.git`, or the body's directory when there is none); without the line the item applies everywhere.
 
 Change items with the item commands:
 
 ```text
-symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--agent AGENT --session ID]
-symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--agent AGENT --session ID]
+symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
+symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
 symphron item read --record NAME --id ID --text TEXT [--agent AGENT --session ID]
 symphron item state --record NAME --id ID --state STATE [--agent AGENT --session ID]
 symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]
 symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID]
+symphron item list --record NAME
 ```
 
 Each command holds the ledger folder's lock, validates the whole change before writing, appends one version of the item (or, for `item read`, the next version of the reading in `readings.jsonl`), and rewrites the body from the ledger. Earlier versions stay. With both `--agent` and `--session` the writer is the agent and session; with neither it is the person; with only one the command refuses. `item add` and `item change` refuse a result that lacks a field its level requires. Do not edit the body by hand: before appending, each item command compares the body with the text the ledger generates and, when they differ, stops naming the first differing lines and writes nothing. `symphron record render --record NAME` writes the generated body again from the ledger, replacing a hand edit.
+
+`--applies PATTERN`, repeated, sets where an item applies; `--everywhere` clears it. A pattern cannot be empty, hold a comma or a line break, or start with `~`; it is stored with `.` and `..` resolved, its trailing slash dropped, and symbolic links and letter case resolved. `Applies to` cannot be given as `--field`. A split child inherits its parent's patterns, and an import reads `Applies to` back into them. `symphron item list --record NAME` prints one line per item: its id, level, state and where it applies (`everywhere`, or the patterns joined by `, `).
 
 Declare the record with `symphron record init`. It imports an existing Markdown body once: saves the original bytes read-only as `body.before-items.md` beside the ledgers, appends version 1 of each item and each reading, writes the generated body, records its hash and writes the configuration. With `--new` and a path that does not exist yet, it creates an empty ledger and a body holding only the generated header. It prints what it made:
 
@@ -106,7 +110,7 @@ The ledgers (the items and their versions, your stored words, the questions Clau
 
 ## Daily use
 
-On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. At the end of each turn Symphron stores your new words; for Claude Code it also stores the questions the agent showed you in the question log. A Codex or Hermes session has no question log, so only your words are stored there. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
+On every prompt, and after compaction or resume, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. The projection selects the items that apply everywhere, whose patterns cover the session's current directory, or whose patterns meet a path named in the prompt (a token holding `/`, a relative one resolved against the session's directory); when it leaves items out, a line under the header gives their count and points to `symphron item list --record NAME`, and the budget applies to the selected items only. At the end of each turn Symphron stores your new words; for Claude Code it also stores the questions the agent showed you in the question log. A Codex or Hermes session has no question log, so only your words are stored there. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
 
 Give your agents this convention, in your reply form or instruction file:
 

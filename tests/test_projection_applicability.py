@@ -1,0 +1,162 @@
+"""The projection selects the items that apply to the session's directory or a path named in the
+prompt; on invented bodies and ledgers only."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_state import at
+
+from symphron.record import adopt, ledger_path, original_path, project
+
+BODY = """# Invented record
+
+### G-1 · goal · active
+
+- Words: 「keep my words in front of the agent」.
+- Applies to: src
+
+### T-1 · task · active
+
+- Words: 「finish the thing」.
+- Applies to: docs
+
+### D-1 · decision · active
+
+- Words: 「先不换」.
+"""
+
+
+def shown(result):
+    return [line.split()[1] for line in result.text.splitlines() if line.startswith("- ")]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name)
+        (self.root / ".git").mkdir()
+        self.ledgers = self.root / "records" / "invented"
+        self.ledgers.mkdir(parents=True)
+        self.body = self.root / "record.md"
+        self.words = self.ledgers / "words.jsonl"
+        self.questions = self.ledgers / "questions.jsonl"
+        self.readings = self.ledgers / "readings.jsonl"
+        self.import_body(BODY)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def import_body(self, content, body=None):
+        body = self.body if body is None else body
+        ledger = ledger_path(self.ledgers)
+        for path in (ledger, ledger.with_name(ledger.name + ".head"), original_path(self.ledgers)):
+            path.unlink(missing_ok=True)
+        body.write_text(content, encoding="utf-8")
+        adopt(self.ledgers, body, at(1))
+
+    def run_projection(self, *, cwd=None, prompt=None, budget=4000, name="invented"):
+        return project(
+            self.body,
+            self.words,
+            self.questions,
+            self.readings,
+            budget=budget,
+            now=at(1),
+            name=name,
+            cwd=cwd,
+            prompt=prompt,
+        )
+
+
+class Selection(Base):
+    def test_an_item_without_applies_is_always_selected(self):
+        for cwd in (self.root / "src", self.root / "docs", self.root / "other"):
+            with self.subTest(cwd=cwd):
+                result = self.run_projection(cwd=cwd)
+                self.assertIn("D-1", shown(result))
+
+    def test_a_pattern_covering_the_session_directory_selects_the_item(self):
+        result = self.run_projection(cwd=self.root / "src" / "symphron")
+        self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
+        self.assertEqual(result.not_selected, 1)
+
+    def test_a_pattern_not_covering_the_directory_is_not_selected_and_named(self):
+        result = self.run_projection(cwd=self.root / "docs")
+        self.assertEqual(sorted(shown(result)), ["D-1", "T-1"])
+        self.assertEqual(result.not_selected, 1)
+        line = result.text.splitlines()[1]
+        self.assertEqual(
+            line,
+            "Not selected for this directory or prompt: 1 item; see all with: "
+            "symphron item list --record invented.",
+        )
+
+    def test_no_directory_and_no_prompt_selects_everything(self):
+        result = self.run_projection()
+        self.assertEqual(sorted(shown(result)), ["D-1", "G-1", "T-1"])
+        self.assertEqual(result.not_selected, 0)
+        self.assertNotIn("Not selected", result.text)
+
+    def test_a_relative_pattern_resolves_against_the_records_repository_root(self):
+        nested = self.root / "notes" / "record.md"
+        nested.parent.mkdir()
+        self.import_body(BODY, body=nested)
+        result = self.run_projection(cwd=self.root / "src" / "pkg")
+        self.assertIn("G-1", shown(result))
+
+    def test_a_prompt_path_selects_the_item_it_meets(self):
+        body = BODY.replace("- Applies to: src\n", "- Applies to: src/app.py\n")
+        self.import_body(body)
+        for prompt in ("read `src/app.py`.", "check src/app.py, then report", "(src/app.py)"):
+            with self.subTest(prompt=prompt):
+                result = self.run_projection(cwd=self.root, prompt=prompt)
+                self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
+                self.assertEqual(result.not_selected, 1)
+
+    def test_a_pattern_covering_a_prompt_path_selects_the_item(self):
+        result = self.run_projection(cwd=self.root, prompt="read `src/app.py`.")
+        self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
+
+    def test_a_prompt_naming_a_directory_selects_an_item_under_it(self):
+        body = BODY.replace("- Applies to: src\n", "- Applies to: src/app.py\n")
+        self.import_body(body)
+        result = self.run_projection(cwd=self.root, prompt="look in ./src first")
+        self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
+
+    def test_a_relative_prompt_path_resolves_against_the_session_directory(self):
+        body = BODY.replace("- Applies to: docs\n", "- Applies to: docs/a.md\n")
+        self.import_body(body)
+        result = self.run_projection(cwd=self.root / "src", prompt="see ../docs/a.md.")
+        self.assertIn("T-1", shown(result))
+
+    def test_a_bare_filename_is_not_a_path(self):
+        body = BODY.replace("- Applies to: src\n", "- Applies to: app.py\n")
+        self.import_body(body)
+        result = self.run_projection(cwd=self.root / "other", prompt="open app.py")
+        self.assertNotIn("G-1", shown(result))
+
+    def test_the_not_selected_line_counts_the_items(self):
+        body = BODY.replace("- Applies to: docs\n", "- Applies to: tools\n")
+        self.import_body(body)
+        result = self.run_projection(cwd=self.root / "other")
+        self.assertEqual(result.not_selected, 2)
+        self.assertIn(
+            "Not selected for this directory or prompt: 2 items; see all with: "
+            "symphron item list --record invented.",
+            result.text,
+        )
+
+    def test_the_budget_applies_to_the_selected_items_only(self):
+        rows = "\n".join(
+            f"### Q-{n} · question · active\n\n- Words: 「{'x' * 120}」.\n- Applies to: src\n"
+            for n in range(1, 7)
+        )
+        self.import_body(BODY + "\n" + rows)
+        selected = self.run_projection(cwd=self.root / "docs", budget=4000)
+        budget = len(selected.text)
+        result = self.run_projection(cwd=self.root / "docs", budget=budget)
+        self.assertEqual(result.text, selected.text)
+        self.assertEqual((result.shortened, result.cut, result.exceeded), (0, 0, False))
+        everything = self.run_projection(budget=budget)
+        self.assertTrue(everything.cut or everything.exceeded)

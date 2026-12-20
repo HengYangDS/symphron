@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .items import latest_texts, load, require_ledger
+from .items import latest_texts, load, repository_root, require_ledger
 from .items import render as render_items
 from .record import conventions, entries
 from .state import StateFault, collapse, compute
@@ -42,6 +42,7 @@ class Projection:
     shortened: int
     cut: int
     exceeded: bool
+    not_selected: int = 0
 
 
 def parse_body(text: str) -> list[Item]:
@@ -154,11 +155,7 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
     rules = conventions()["body"]
     required = rules.get("required", {})
     plan = rules.get("plan_label")
-    root = body.resolve().parent
-    for candidate in (root, *root.parents):
-        if (candidate / ".git").exists():
-            root = candidate
-            break
+    root = repository_root(body)
     found: list[str] = []
     for item in items:
         if item.state not in rules["projected_states"]:
@@ -232,6 +229,51 @@ def _sentence(text: str, limit: int) -> str:
     return first + " […]" if more and not first.endswith("[…]") else first
 
 
+def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
+    """The paths named in the prompt: tokens holding `/` and no `://`, with surrounding punctuation
+    dropped, a relative one resolved against the session's directory (skipped without one)."""
+    from .config import real
+
+    opening = "\"'`“‘([{<「『（【《"
+    closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』"
+    paths: list[Path] = []
+    for raw in prompt.split():
+        token = raw.lstrip(opening).rstrip(closing)
+        if "/" not in token or "://" in token:
+            continue
+        path = Path(token)
+        if not path.is_absolute():
+            if cwd is None:
+                continue
+            path = Path(cwd) / path
+        paths.append(real(str(path)))
+    return paths
+
+
+def _covers(pattern: Path, path: Path) -> bool:
+    return path == pattern or pattern in path.parents
+
+
+def _selects(
+    applies: list[str] | None, anchor: Path, cwd: Path | None, prompt_paths: list[Path]
+) -> bool:
+    if not applies:
+        return True
+    from .config import real
+
+    patterns = [
+        real(pattern) if Path(pattern).is_absolute() else real(str(anchor / pattern))
+        for pattern in applies
+    ]
+    if cwd is not None and any(_covers(pattern, cwd) for pattern in patterns):
+        return True
+    return any(
+        _covers(pattern, path) or _covers(path, pattern)
+        for pattern in patterns
+        for path in prompt_paths
+    )
+
+
 def project(
     body_path: Path,
     words_path: Path,
@@ -243,12 +285,17 @@ def project(
     words: Iterable[dict] | None = None,
     name: str | None = None,
     ledgers: Path | None = None,
+    cwd: str | Path | None = None,
+    prompt: str | None = None,
 ) -> Projection:
+    from .config import real
+
     rules = conventions()["projection"]
     budget = budget if budget is not None else rules["budget"]
     ledgers_dir = readings_path.parent
     require_ledger(ledgers_dir)
-    text = render_items(load(ledgers_dir), latest_texts(ledgers_dir))
+    loaded = load(ledgers_dir)
+    text = render_items(loaded, latest_texts(ledgers_dir))
     items = parse_body(text)
     rows = list(entries(words_path) if words is None else words)
     verified = verify_quotes(items, words_path, words=rows)
@@ -258,7 +305,20 @@ def project(
         if key[0] not in latest or key[1] > latest[key[0]].version:
             latest[key[0]] = state
 
-    shown = [i for i in items if i.state in conventions()["body"]["projected_states"]]
+    in_force = [i for i in items if i.state in conventions()["body"]["projected_states"]]
+    anchor = real(str(repository_root(body_path)))
+    cwd_path = real(str(cwd)) if cwd is not None else None
+    prompt_paths = _prompt_paths(prompt, cwd) if prompt else []
+    scoped = cwd is not None or bool(prompt and prompt.strip())
+    if scoped:
+        shown = [
+            item
+            for item in in_force
+            if _selects(loaded[item.id].get("applies"), anchor, cwd_path, prompt_paths)
+        ]
+    else:
+        shown = in_force
+    not_selected = len(in_force) - len(shown)
     keep_rank = {level: rank for rank, level in enumerate(rules["keep_order"])}
     show_rank = {level: rank for rank, level in enumerate(rules["show_order"])}
     by_keep = sorted(shown, key=lambda i: (keep_rank.get(i.level, len(keep_rank)), i.line))
@@ -305,12 +365,19 @@ def project(
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
     def header(count: int, shortened: int, cut: int, exceeded: bool) -> str:
-        return (
+        lines = [
             f"Record {body_path} (sha {digest}); {count} items, {shortened} shortened, "
             f"{cut} cut{', over budget' if exceeded else ''}. Basis is the person's verified words "
             "and confirmed readings; act on it. To confirm: act only in ways that can be undone. "
             "Read the body for anything shortened or cut."
-        )
+        ]
+        if not_selected:
+            noun = "item" if not_selected == 1 else "items"
+            lines.append(
+                f"Not selected for this directory or prompt: {not_selected} {noun}; see all with: "
+                f"symphron item list --record {name or 'NAME'}."
+            )
+        return "\n".join(lines)
 
     weights: dict[tuple[str, bool], int] = {}
     for item in by_keep:
@@ -360,13 +427,14 @@ def project(
             lines = destinations.section(ledgers, name, compact=compact, words=rows)
             if lines and sum(len(line) + 1 for line in lines) <= room:
                 parts = output.split("\n")
-                return "\n".join([*parts[:2], *lines, *parts[2:]])
+                at = parts.index("## Basis")
+                return "\n".join([*parts[:at], *lines, *parts[at:]])
         return output
 
     kept, no_reading = list(by_keep), set()
     full = render(kept, no_reading, 0, 0, False)
     if len(full) <= budget:
-        return Projection(with_destinations(full, False), 0, 0, False)
+        return Projection(with_destinations(full, False), 0, 0, False, not_selected)
     total = sum(weights[(item.id, True)] for item in by_keep)
     shortened = 0
     # Shorten first, from the last item of the keep order, and only items whose reading line is
@@ -398,4 +466,4 @@ def project(
     exceeded = len(output) > budget
     if exceeded:
         output = render(kept, no_reading, shortened, cut, True)
-    return Projection(with_destinations(output, exceeded), shortened, cut, exceeded)
+    return Projection(with_destinations(output, exceeded), shortened, cut, exceeded, not_selected)

@@ -17,7 +17,7 @@ from read_budget import read_share
 from symphron.cli import main
 from symphron.delivery import handle_hermes
 from symphron.extraction import Read
-from symphron.record import adopt, entries
+from symphron.record import add, adopt, entries
 from symphron.record import append as append_words
 
 SESSION = SESSION
@@ -55,8 +55,41 @@ class HermesHook(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def payload(self, event="pre_llm_call", session=SESSION):
-        return {"hook_event_name": event, "session_id": session}
+    def payload(self, event="pre_llm_call", session=SESSION, **more):
+        return {"hook_event_name": event, "session_id": session} | more
+
+    def add_task(self, ident, applies):
+        add(
+            self.ledgers,
+            self.body,
+            id=ident,
+            level="task",
+            fields=[
+                "Words=「finish the thing」",
+                "Carrier=notes/plan.md",
+                "Plan=none (no plan file)",
+            ],
+            applies=applies,
+            by={"person": True},
+            now="2026-12-19T08:00:00Z",
+        )
+
+    def test_a_turn_gives_the_projection_its_directory_and_message(self):
+        self.add_task("T-1", ["src"])
+        root = Path(self.folder.name)
+        output = handle_hermes(
+            self.payload(cwd=str(root / "docs"), extra={"user_message": "look at `../src/app.py`"}),
+            self.home,
+            store=self.store,
+        )
+        self.assertIn("- T-1 ", output["context"])
+        output = handle_hermes(
+            self.payload(cwd=str(root / "docs"), extra={"user_message": "nothing here"}),
+            self.home,
+            store=self.store,
+        )
+        self.assertNotIn("- T-1 ", output["context"])
+        self.assertIn("Not selected for this directory or prompt: 1 item;", output["context"])
 
     def test_a_turn_says_when_its_message_arrived(self):
         with local_zone():

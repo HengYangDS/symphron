@@ -11,6 +11,7 @@ from .item_commands import (
     ItemFault,
     add,
     change,
+    list_items,
     read,
     set_state,
     split,
@@ -20,9 +21,10 @@ from .item_fields import writer
 
 ITEM_USAGE = (
     "       symphron item add --record NAME --id ID --level LEVEL [--state STATE] "
-    "[--reading TEXT] [--field LABEL=VALUE]... [--agent AGENT --session ID]\n"
+    "[--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] "
+    "[--agent AGENT --session ID]\n"
     "       symphron item change --record NAME --id ID [--level LEVEL] "
-    "[--field LABEL=VALUE]... [--agent AGENT --session ID]\n"
+    "[--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]\n"
     "       symphron item read --record NAME --id ID --text TEXT "
     "[--agent AGENT --session ID]\n"
     "       symphron item state --record NAME --id ID --state STATE "
@@ -30,6 +32,7 @@ ITEM_USAGE = (
     "       symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]\n"
     "       symphron item split --record NAME --id ID --into ID [--into ID]... "
     "[--agent AGENT --session ID]\n"
+    "       symphron item list --record NAME\n"
 )
 
 
@@ -48,14 +51,28 @@ def command(argv: list[str], home: Path, write) -> int:
 
     usage = "usage: " + ITEM_USAGE.replace("\n       ", "\n").lstrip()
     takes = {
-        "add": ("--record", "--id", "--level", "--state", "--reading", "--agent", "--session"),
+        "add": (
+            "--record",
+            "--id",
+            "--level",
+            "--state",
+            "--reading",
+            "--agent",
+            "--session",
+        ),
         "change": ("--record", "--id", "--level", "--agent", "--session"),
         "read": ("--record", "--id", "--text", "--agent", "--session"),
         "state": ("--record", "--id", "--state", "--agent", "--session"),
         "withdraw": ("--record", "--id", "--agent", "--session"),
         "split": ("--record", "--id", "--into", "--agent", "--session"),
+        "list": ("--record",),
     }
-    repeated = {"add": ("--field",), "change": ("--field",), "split": ("--into",)}
+    switches = {"add": ("--everywhere",), "change": ("--everywhere",)}
+    repeated = {
+        "add": ("--field", "--applies"),
+        "change": ("--field", "--applies"),
+        "split": ("--into",),
+    }
     required = {
         "add": ("--record", "--id", "--level"),
         "change": ("--record", "--id"),
@@ -63,6 +80,7 @@ def command(argv: list[str], home: Path, write) -> int:
         "state": ("--record", "--id", "--state"),
         "withdraw": ("--record", "--id"),
         "split": ("--record", "--id", "--into"),
+        "list": ("--record",),
     }
     if not argv or argv[0] not in takes:
         print(usage, file=sys.stderr)
@@ -70,10 +88,18 @@ def command(argv: list[str], home: Path, write) -> int:
     action, argv = argv[0], argv[1:]
     fields: dict[str, str] = {}
     lists: dict[str, list[str]] = {flag: [] for flag in repeated.get(action, ())}
+    chosen: set[str] = set()
     flags = (*takes[action], *lists)
     index = 0
     while index < len(argv):
         flag = argv[index]
+        if flag in switches.get(action, ()):
+            if flag in chosen:
+                print(usage, file=sys.stderr)
+                return 2
+            chosen.add(flag)
+            index += 1
+            continue
         if flag not in flags or index + 1 >= len(argv):
             print(usage, file=sys.stderr)
             return 2
@@ -95,46 +121,57 @@ def command(argv: list[str], home: Path, write) -> int:
         return 1
     now = dt.datetime.now(dt.UTC).strftime(STAMP)
     ledgers, body = record["ledgers"], record["body"]
-    ident = fields["--id"]
     try:
-        by = writer(fields.get("--agent"), fields.get("--session"))
-        if action == "add":
-            done = add(
-                ledgers,
-                body,
-                id=ident,
-                level=fields["--level"],
-                state=fields.get("--state", "active"),
-                fields=lists.get("--field", ()),
-                reading=fields.get("--reading"),
-                by=by,
-                now=now,
-            )
-            lines = [_entry_line(done)]
-        elif action == "change":
-            done = change(
-                ledgers,
-                body,
-                id=ident,
-                level=fields.get("--level"),
-                fields=lists.get("--field", ()),
-                by=by,
-                now=now,
-            )
-            lines = [_entry_line(done)]
-        elif action == "read":
-            result = read(ledgers, body, id=ident, text=fields["--text"], by=by, now=now)
-            lines = [f"{ident} reading v{result['version']}"]
-        elif action == "state":
-            done = set_state(ledgers, body, id=ident, state=fields["--state"], by=by, now=now)
-            lines = [_entry_line(done)]
-        elif action == "withdraw":
-            lines = [_entry_line(withdraw(ledgers, body, id=ident, by=by, now=now))]
+        if action == "list":
+            lines = list_items(ledgers)
         else:
-            lines = [
-                _entry_line(entry)
-                for entry in split(ledgers, body, id=ident, into=lists["--into"], by=by, now=now)
-            ]
+            ident = fields["--id"]
+            by = writer(fields.get("--agent"), fields.get("--session"))
+            applies = lists.get("--applies") or None
+            everywhere = "--everywhere" in chosen
+            if action == "add":
+                done = add(
+                    ledgers,
+                    body,
+                    id=ident,
+                    level=fields["--level"],
+                    state=fields.get("--state", "active"),
+                    fields=lists.get("--field", ()),
+                    reading=fields.get("--reading"),
+                    applies=applies,
+                    everywhere=everywhere,
+                    by=by,
+                    now=now,
+                )
+                lines = [_entry_line(done)]
+            elif action == "change":
+                done = change(
+                    ledgers,
+                    body,
+                    id=ident,
+                    level=fields.get("--level"),
+                    fields=lists.get("--field", ()),
+                    applies=applies,
+                    everywhere=everywhere,
+                    by=by,
+                    now=now,
+                )
+                lines = [_entry_line(done)]
+            elif action == "read":
+                result = read(ledgers, body, id=ident, text=fields["--text"], by=by, now=now)
+                lines = [f"{ident} reading v{result['version']}"]
+            elif action == "state":
+                done = set_state(ledgers, body, id=ident, state=fields["--state"], by=by, now=now)
+                lines = [_entry_line(done)]
+            elif action == "withdraw":
+                lines = [_entry_line(withdraw(ledgers, body, id=ident, by=by, now=now))]
+            else:
+                lines = [
+                    _entry_line(entry)
+                    for entry in split(
+                        ledgers, body, id=ident, into=lists["--into"], by=by, now=now
+                    )
+                ]
     except (ItemFault, LedgerFault, RewrittenWords, LedgerBusy, OSError) as fault:
         print(f"symphron item: {fault}", file=sys.stderr)
         return 1

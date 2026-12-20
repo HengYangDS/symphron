@@ -4,7 +4,6 @@ from .config import ConfigFault, records
 from .destinations import DestinationFault, listing, set_destination
 from .item_commands import (
     add,
-    adopt,
     change,
     read,
     render_body,
@@ -13,6 +12,7 @@ from .item_commands import (
     start,
     withdraw,
 )
+from .item_import import adopt
 from .items import (
     ItemFault,
     compare,

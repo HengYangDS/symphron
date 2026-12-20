@@ -66,6 +66,7 @@ states = ["active", "deferred", "done", "replaced", "withdrawn"]
 projected_states = ["active", "deferred"]
 words_label = "Words"
 reading_label = "Reading"
+applies_label = "Applies to"
 relations_label = "Relations"
 quote = '「([^」]*)」'
 gloss = '」 \(([^)]*)\)'

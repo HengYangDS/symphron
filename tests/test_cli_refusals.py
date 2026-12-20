@@ -123,9 +123,11 @@ class RefusedFlags(unittest.TestCase):
                 " --none REASON) --agent AGENT --session ID",
                 "       symphron destination list [--record NAME] [--limit N]",
                 "       symphron item add --record NAME --id ID --level LEVEL [--state STATE]"
-                " [--reading TEXT] [--field LABEL=VALUE]... [--agent AGENT --session ID]",
+                " [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]..."
+                " [--everywhere] [--agent AGENT --session ID]",
                 "       symphron item change --record NAME --id ID [--level LEVEL]"
-                " [--field LABEL=VALUE]... [--agent AGENT --session ID]",
+                " [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere]"
+                " [--agent AGENT --session ID]",
                 "       symphron item read --record NAME --id ID --text TEXT"
                 " [--agent AGENT --session ID]",
                 "       symphron item state --record NAME --id ID --state STATE"
@@ -133,6 +135,7 @@ class RefusedFlags(unittest.TestCase):
                 "       symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]",
                 "       symphron item split --record NAME --id ID --into ID [--into ID]..."
                 " [--agent AGENT --session ID]",
+                "       symphron item list --record NAME",
                 "       symphron --version",
             ],
         )
