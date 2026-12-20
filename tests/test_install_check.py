@@ -9,7 +9,7 @@ from unittest import mock
 
 from install_case import CLAUDE, CODEX_AGENTS, HERMES_SOUL, REPLY, InstallCase
 
-from symphron.install import apply, check
+from symphron.install import apply, block_body, check
 from symphron.record import adopt
 
 
@@ -182,10 +182,22 @@ class Check(InstallCase):
         self.assertEqual(
             (verdict["source"], verdict["block"]),
             (
-                "sha256:" + hashlib.sha256(b"Speak differently.").hexdigest(),
-                "sha256:" + hashlib.sha256(REPLY.strip().encode("utf-8")).hexdigest(),
+                "sha256:" + hashlib.sha256(block_body("Speak differently.").encode()).hexdigest(),
+                "sha256:" + hashlib.sha256(block_body(REPLY).encode()).hexdigest(),
             ),
         )
+
+    def test_a_block_without_the_convention_differs_from_its_source(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        (self.home / CODEX_AGENTS).write_text(
+            "<!-- symphron:reply-form:begin -->\n"
+            f"{REPLY.strip()}\n"
+            "<!-- symphron:reply-form:end -->\n",
+            encoding="utf-8",
+        )
+        report = check(self.home, self.state, reply_form=self.reply())
+        codex = next(a for a in report["agents"] if a["name"] == "codex")
+        self.assertEqual(codex["reply_form_check"]["state"], "different")
 
     def test_a_reply_form_source_that_cannot_be_read_is_not_verified(self):
         """A source the check cannot read makes every comparison "not verified", never a failure;
@@ -216,10 +228,18 @@ class Check(InstallCase):
     def test_the_check_compares_a_named_output_style(self):
         apply(self.home, self.state, reply_form=self.reply())
         style = Path(self.folder.name) / "style.md"
-        style.write_text(REPLY, encoding="utf-8")
+        style.write_text(block_body(REPLY), encoding="utf-8")
         report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
         claude = next(a for a in report["agents"] if a["name"] == "claude-code")
         self.assertEqual(claude["reply_form_check"]["state"], "matching")
+
+    def test_an_output_style_without_the_convention_differs_from_its_source(self):
+        apply(self.home, self.state, reply_form=self.reply())
+        style = Path(self.folder.name) / "style.md"
+        style.write_text(REPLY, encoding="utf-8")
+        report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
+        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["reply_form_check"]["state"], "different")
 
     def test_an_output_style_that_cannot_be_read_is_not_verified(self):
         apply(self.home, self.state, reply_form=self.reply())
@@ -302,7 +322,7 @@ class Check(InstallCase):
     def test_a_matching_output_style_has_the_same_source_and_block_digests(self):
         apply(self.home, self.state, reply_form=self.reply())
         style = Path(self.folder.name) / "style.md"
-        style.write_text(REPLY, encoding="utf-8")
+        style.write_text(block_body(REPLY), encoding="utf-8")
         report = check(self.home, self.state, reply_form=self.reply(), output_style=style)
         claude = next(a for a in report["agents"] if a["name"] == "claude-code")
         verdict = claude["reply_form_check"]

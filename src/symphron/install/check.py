@@ -26,6 +26,7 @@ from .install import (
     _read_json,
     _runs,
     _states,
+    block_body,
 )
 
 
@@ -111,6 +112,7 @@ def check(
     events, every record in force, whether the reply-form blocks match their source, the command,
     and any unreleased run."""
     source = _source(reply_form)
+    expected = block_body(source) if source is not None else None
     agents = []
     for agent, spec in ENTRIES.items():
         path = home / spec["file"]
@@ -156,7 +158,7 @@ def check(
                 block = _block_text(carrier_text)
             except InstallFault:
                 state_text, block = "unreadable", None
-        verdict = _compared(block, source, path, reply_form, state_text)
+        verdict = _compared(block, expected, path, reply_form, state_text)
         named = next(a for a in agents if a["name"] == carrier)
         named["reply_form"] = state_text
         named["block_file"] = str(path)
@@ -172,7 +174,7 @@ def check(
             ),
         }
     elif (style := _source(output_style)) is not None:
-        claude["reply_form_check"] = _compared(style, source, output_style, reply_form)
+        claude["reply_form_check"] = _compared(style, expected, output_style, reply_form)
     elif not output_style.exists():
         claude["reply_form_check"] = {
             "state": "not verified",

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from test_state import Ledgers, at, said, shown
 
+from symphron.extraction import conventions
 from symphron.record import adopt, body_defects, change, parse_body, project, read
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -241,6 +242,27 @@ class GuideFiles(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, section)
+
+    def test_each_guide_points_to_the_generated_convention(self):
+        headings = {"en": "## Daily use", "zh": "## 平时怎么用"}
+        for language, heading in headings.items():
+            with self.subTest(language=language):
+                text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
+                section = text.split(heading + "\n", 1)[1].split("\n## ", 1)[0]
+                self.assertIn("symphron convention", section)
+
+    def test_each_case_uses_the_restatement_phrases_and_question_form_from_the_conventions(self):
+        rules = conventions()
+        form = rules["question_form"].replace("<ID>", "C-1").replace("<N>", "1")
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                for key in ("ask", "restate"):
+                    line = CASES[language][key]
+                    self.assertTrue(
+                        any(line.startswith(phrase) for phrase in rules["restatement_phrases"]),
+                        line,
+                    )
+                self.assertIn(form, CASES[language]["ask"])
 
     def test_each_guide_states_the_supported_platforms(self):
         statements = {

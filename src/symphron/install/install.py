@@ -1,8 +1,9 @@
 """Install and uninstall what Symphron writes into each agent's own configuration: the delivery
-hook entries that call `symphron hook <agent>`, and the reply-form block the person supplies. A
-plan comes before any write; each applying run keeps one numbered backup, written beside a
-manifest before the first write, and restores every file of the run when a write fails; an
-uninstall removes only what the run wrote and checks each file against its recorded hash."""
+hook entries that call `symphron hook <agent>`, and the reply-form block holding the person's reply
+form followed by the convention generated from the conventions. A plan comes before any write; each
+applying run keeps one numbered backup, written beside a manifest before the first write, and
+restores every file of the run when a write fails; an uninstall removes only what the run wrote
+and checks each file against its recorded hash."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from pathlib import Path
 from .. import reading
 from ..extraction import conventions
 from . import entry_name, hermes_hooks
+from .convention import convention_text
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, remove_created, sha256
 from .install_run import Run
@@ -214,6 +216,12 @@ def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
     return document
 
 
+def block_body(reply_form: str) -> str:
+    """The text of the reply-form block: the person's reply form, then the convention generated
+    from the conventions, separated by a blank line."""
+    return reply_form.strip() + "\n\n" + convention_text().strip()
+
+
 def _block_state(text: str) -> str:
     if BEGIN in text or END in text:
         if text.count(BEGIN) == 1 and text.count(END) == 1 and text.index(BEGIN) < text.index(END):
@@ -301,8 +309,8 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
 def plan(home: Path, *, reply_form: Path | None = None) -> dict:
     """The report of what an apply would do; nothing is written."""
     if reply_form is not None:
-        body = read_text(reply_form)
-        if BEGIN in body or END in body:
+        source = read_text(reply_form)
+        if BEGIN in source or END in source:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
     return {"agents": _plan_agents(home, reply_form)}
 
@@ -312,9 +320,10 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     failure."""
     body = None
     if reply_form is not None:
-        body = read_text(reply_form)
-        if BEGIN in body or END in body:
+        source = read_text(reply_form)
+        if BEGIN in source or END in source:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
+        body = block_body(source)
     run = Run(state)
     results = []
     try:
