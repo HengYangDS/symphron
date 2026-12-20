@@ -107,12 +107,22 @@ class CodexHook(unittest.TestCase):
         root = Path(self.folder.name)
         output = handle_codex(
             self.payload(
-                "SessionStart", source="resume", cwd=str(root / "src"), prompt="docs/a.md"
+                "SessionStart", source="resume", cwd=str(root / "src"), prompt="../docs/a.md"
             ),
             self.home,
         )
         self.assertIn("- T-1 ", self.context(output))
         self.assertNotIn("- T-2 ", self.context(output))
+        self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
+
+    def test_a_payload_value_that_is_not_text_is_passed_as_none(self):
+        self.add_task("T-1", ["src"])
+        root = Path(self.folder.name)
+        output = handle_codex(self.payload(cwd=5), self.home)
+        self.assertIn("- T-1 ", self.context(output))
+        self.assertNotIn("Not selected", self.context(output))
+        output = handle_codex(self.payload(cwd=str(root / "docs"), prompt=5), self.home)
+        self.assertNotIn("- T-1 ", self.context(output))
         self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
 
     def test_a_prompt_says_when_its_message_arrived(self):

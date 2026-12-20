@@ -54,8 +54,9 @@ item is selected when:
   pattern (a prompt naming a directory selects the items that apply to a file under it).
 
 Paths named in the prompt are the whitespace- and punctuation-delimited tokens that hold `/` and
-no `://`, with trailing sentence punctuation dropped; a token without `/` is not taken as a path.
-Relative tokens need the session's directory and are skipped without it.
+no `://`, with surrounding punctuation dropped; a token without `/`, or one resolving to the
+filesystem root, is not taken as a path. Relative tokens need the session's directory and are
+skipped without it.
 
 Alternatives: glob patterns (rejected: `fnmatch` is not path-aware and a second pattern language is
 not needed for directory and file entries); selecting in the hook (rejected: `project()` owns the
@@ -102,7 +103,9 @@ not-selected header line names.
 No ledger rewrite: an item entry without `applies` applies everywhere. After landing, each record's
 items in force get their applicability written with `item change --applies`, from the evidence the
 design names (Plan path, Carrier, the message the words came from), asking the person only where
-the evidence does not settle it.
+the evidence does not settle it. The body label `Applies to` is now reserved: an existing item
+whose custom field used that label is refused on load and should be renamed with `item change`
+before upgrading.
 
 ## Open Questions
 

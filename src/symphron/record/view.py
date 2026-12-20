@@ -234,8 +234,8 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     dropped, a relative one resolved against the session's directory (skipped without one)."""
     from .config import real
 
-    opening = "\"'`“‘([{<「『（【《"
-    closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』"
+    opening = "\"'`“‘([{<「『（【《*—–"
+    closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
     paths: list[Path] = []
     for raw in prompt.split():
         token = raw.lstrip(opening).rstrip(closing)
@@ -246,7 +246,11 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
             if cwd is None:
                 continue
             path = Path(cwd) / path
-        paths.append(real(str(path)))
+        resolved = real(str(path))
+        # the filesystem root covers every absolute path, so it is never a named path
+        if resolved == resolved.parent:
+            continue
+        paths.append(resolved)
     return paths
 
 

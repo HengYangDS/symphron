@@ -114,6 +114,31 @@ class Selection(Base):
                 self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
                 self.assertEqual(result.not_selected, 1)
 
+    def test_a_prompt_path_in_bold_selects_the_item(self):
+        body = BODY.replace("- Applies to: src\n", "- Applies to: src/app.py\n")
+        self.import_body(body)
+        result = self.run_projection(cwd=self.root, prompt="see **src/app.py** now")
+        self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
+
+    def test_a_lone_slash_is_not_a_named_path(self):
+        result = self.run_projection(cwd=self.root / "docs", prompt="use / for the root")
+        self.assertEqual(sorted(shown(result)), ["D-1", "T-1"])
+
+    def test_a_relative_prompt_path_needs_the_session_directory(self):
+        body = BODY.replace("- Applies to: src\n", "- Applies to: src/app.py\n")
+        self.import_body(body)
+        result = self.run_projection(prompt="read src/app.py.")
+        self.assertEqual(shown(result), ["D-1"])
+        self.assertEqual(result.not_selected, 2)
+
+    def test_an_absolute_pattern_selects_the_item(self):
+        target = self.root / "elsewhere" / "file.md"
+        target.parent.mkdir()
+        body = BODY.replace("- Applies to: docs\n", f"- Applies to: {target}\n")
+        self.import_body(body)
+        result = self.run_projection(cwd=self.root / "other", prompt=f"edit {target}.")
+        self.assertEqual(sorted(shown(result)), ["D-1", "T-1"])
+
     def test_a_pattern_covering_a_prompt_path_selects_the_item(self):
         result = self.run_projection(cwd=self.root, prompt="read `src/app.py`.")
         self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
@@ -158,5 +183,7 @@ class Selection(Base):
         result = self.run_projection(cwd=self.root / "docs", budget=budget)
         self.assertEqual(result.text, selected.text)
         self.assertEqual((result.shortened, result.cut, result.exceeded), (0, 0, False))
+        tighter = self.run_projection(cwd=self.root / "docs", budget=budget - 1)
+        self.assertEqual((tighter.cut, tighter.exceeded), (1, False))
         everything = self.run_projection(budget=budget)
         self.assertTrue(everything.cut or everything.exceeded)

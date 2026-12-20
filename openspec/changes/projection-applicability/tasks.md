@@ -18,7 +18,7 @@
 
 ## 4. Hook inputs
 
-- [x] 4.1 Add failing tests in `tests/test_hook.py`, `tests/test_hook_codex.py` and `tests/test_hook_hermes.py`: a prompt's directory and text reach the projection; a session start uses the directory without a prompt; Hermes uses `cwd` and `extra.user_message`.
+- [x] 4.1 Add failing tests in `tests/test_hook_applicability.py`, `tests/test_hook_codex.py` and `tests/test_hook_hermes.py`: a prompt's directory and text reach the projection; a session start uses the directory without a prompt; Hermes uses `cwd` and `extra.user_message`.
 - [x] 4.2 Pass `cwd` and `prompt` through `delivery/hook.py` into `project()`.
 - [x] 4.3 Run the hook tests and the full test suite; all pass.
 
