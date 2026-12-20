@@ -17,6 +17,7 @@ from .config import extend as config_extend
 from .destinations import counts
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .record import LedgerBusy, LedgerFault, RewrittenWords, entries
+from .state import StateFault, compute
 from .view import BodyFault, body_defects, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
@@ -109,6 +110,24 @@ def _report(record: dict, today: dt.date) -> dict:
         "delivery_chars": delivery["chars"],
         "carriers": delivery["agents"],
         "destinations": _destination_counts(record["ledgers"]),
+        "unresolved": _unresolved(record["ledgers"]),
+    }
+
+
+def _unresolved(ledgers: Path) -> dict:
+    """The restatements no one entry's reading can claim, or the fault that keeps them from being
+    computed: a damaged ledger is a state of the record, not a failure to report it."""
+    try:
+        states = compute(
+            ledgers / "words.jsonl", ledgers / "questions.jsonl", ledgers / "readings.jsonl"
+        )
+    except (StateFault, LedgerFault, OSError) as fault:
+        return {"fault": str(fault)}
+    return {
+        "items": [
+            {"message_id": item.message_id, "text": item.text, "entries": list(item.entries)}
+            for item in states.unresolved
+        ]
     }
 
 

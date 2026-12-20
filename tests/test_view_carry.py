@@ -216,15 +216,21 @@ class TheBoldFieldForm(unittest.TestCase):
         with self.assertRaises(BodyFault):
             parse_body("### D-1 · decision · active\n\n- **Words:** 「先不换」\n")
 
-    def test_a_reading_no_marker_can_name_is_said_to_be_unconfirmable(self):
+    def test_a_reading_no_marker_can_name_shows_its_computed_state(self):
         with tempfile.TemporaryDirectory() as folder:
             ledgers, body = Ledgers(folder), Path(folder) / "record.md"
             imported(ledgers, body, "### D-79b · decision · active\n\n- Reading: Keep it.\n")
             text = project(body, ledgers.words, ledgers.questions, ledgers.readings, now=at(1)).text
-        self.assertIn(
-            "- D-79b reading (cannot be confirmed: no marker names D-79b): Keep it.",
-            text,
-        )
+        self.assertIn("- D-79b reading (not restated): Keep it.", text)
+        self.assertNotIn("cannot be confirmed", text)
+
+    def test_a_text_bound_restatement_shows_as_awaiting_answer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers, body = Ledgers(folder), Path(folder) / "record.md"
+            imported(ledgers, body, "### D-1 · decision · active\n\n- Reading: Keep it.\n")
+            ledgers.add(questions=[shown("我这样理解：Keep it.", 2, "rec-a1", kind="restatement")])
+            text = project(body, ledgers.words, ledgers.questions, ledgers.readings, now=at(3)).text
+        self.assertIn("- D-1 reading (awaiting answer): Keep it.", text)
 
 
 class SecondReview(unittest.TestCase):

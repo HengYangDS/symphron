@@ -98,7 +98,7 @@ Session ids narrow a record rather than scope it. `record status` and `install -
 
 `record init` declares sessions too: `--session ID` and `--conversation ID`, each repeatable, name what the record serves, and a record needs a scope, a session or a conversation. Claude Code's desktop app continues a conversation under a new session id after some stops, and it states the conversation's own id to the hooks in `CLAUDE_CODE_HOST_SESSION_ID`; a record that lists that id under `--conversation` keeps serving the conversation across its session ids. An agent in the conversation can print it with `echo $CLAUDE_CODE_HOST_SESSION_ID`. List the session ids the conversation has run under with `--session` as well, so that their words reach the ledgers. `record init` refuses a session or conversation that another record in force already serves. `--budget CHARS` sets how many characters the projection keeps within.
 
-`symphron record status` reports each record: its body's path and its declared and current hashes, its items by state read from the items ledger, the time of its last ledger update and of its last delivery, in this host's local time with the UTC offset, and whether it is still in force or has expired. A body edited outside the product shows two different hashes and a line naming the first changed line; a record without an items ledger is reported with the command that imports it. `body defects` counts the items in force that state no value for a field their level requires, or whose Plan names no `.md` file or does not name the item; each is listed on its own line, and `none` means the record is whole. `install --check` reports the same state, and names, at each lifecycle event, the entries that are some other tool's, so a second projector is visible without being changed.
+`symphron record status` reports each record: its body's path and its declared and current hashes, its items by state read from the items ledger, the time of its last ledger update and of its last delivery, in this host's local time with the UTC offset, and whether it is still in force or has expired. A body edited outside the product shows two different hashes and a line naming the first changed line; a record without an items ledger is reported with the command that imports it. Restatements whose text fits the latest reading of two or more items are listed under `unresolved restatements`, each with its message, its text and the items it fits; `none` means there are none. `body defects` counts the items in force that state no value for a field their level requires, or whose Plan names no `.md` file or does not name the item; each is listed on its own line, and `none` means the record is whole. `install --check` reports the same state, and names, at each lifecycle event, the entries that are some other tool's, so a second projector is visible without being changed.
 
 Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
 
@@ -112,10 +112,13 @@ Give your agents this convention, in your reply form or instruction file:
 
 ```text
 When you restate how you read an item of my record, restate one item per message:
-I read this as: [<ID> v<N>] <the reading, exactly as written in the record body>
-<N> is the reading's latest version in readings.jsonl in the record's ledgers folder.
+I read this as: <the reading, exactly as written in the record body>
+When you ask me to confirm a reading through the question control, name its item and version:
+[<ID> v<N>]
 My confirming a reading never approves an action.
 ```
+
+Symphron binds a restatement by its text: when the text is the latest reading of exactly one item, the restatement is about that item; when two items have the same latest reading, it binds neither and `record status` lists the restatement as unresolved. A marker in an older restatement keeps the binding it gave.
 
 Confirmation works only in Claude Code, whose session record holds the questions and restatements the agent showed you; in Codex and Hermes your answer is stored as your words but confirms no reading: a reading not confirmed in Claude Code stays "not contradicted", and one confirmed there keeps its confirmation. In Claude Code you confirm a reading by choosing a confirming option in the agent's question control, or, when the agent has restated one item, by starting your next message with a confirming phrase such as "Yes" followed by punctuation, a space or nothing. Answering the control with anything else corrects the reading (rejecting voids it; skipping leaves it as it was); the agent then rewrites it, and the new version goes through the same steps. The phrases that count are listed under `[agreement]` in `conventions.toml`.
 

@@ -5,6 +5,7 @@ import json
 from local_zone import OFFSET, local_zone
 from test_record_in_force import BODY, Case
 
+from symphron.extraction import question_key
 from symphron.record import append, word_key
 
 
@@ -61,6 +62,52 @@ class ReportingTheRecord(Case):
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
         self.assertIn("  destinations: 1 with one, 1 without, 0 by rule\n", out)
+
+    def test_status_reports_unresolved_restatements(self):
+        self.body.write_text(
+            "### D-1 · decision · active\n\n- Words: 「Keep it.」\n"
+            "- Reading: The public API stays as it is.\n\n"
+            "### D-2 · decision · active\n\n- Words: 「Keep it too.」\n"
+            "- Reading: The public API stays as it is.\n",
+            encoding="utf-8",
+        )
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        text = "我这样理解：The public API stays as it is."
+        append(
+            ledgers / "questions.jsonl",
+            [
+                {
+                    "kind": "restatement",
+                    "agent": "claude-code",
+                    "session": "s-1",
+                    "message_id": "rec-a1",
+                    "timestamp": "2026-12-19T09:00:00.000Z",
+                    "position": 0,
+                    "text": text,
+                    "sha256": __import__("hashlib").sha256(text.encode()).hexdigest(),
+                }
+            ],
+            key=question_key,
+        )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  unresolved restatements: 1\n", out)
+        self.assertIn(f"    rec-a1 fits D-1, D-2: {text}\n", out)
+
+    def test_status_says_when_there_are_no_unresolved_restatements(self):
+        self.write_config(scope=[self.inside])
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  unresolved restatements: none\n", out)
+
+    def test_status_reports_a_damaged_question_log_not_crashes(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        (ledgers / "questions.jsonl").write_text("not a ledger line\n", encoding="utf-8")
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  unresolved restatements: cannot be read", out)
 
     def test_status_reports_a_damaged_destinations_ledger_not_crashes(self):
         self.write_config(scope=[self.inside])

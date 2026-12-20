@@ -245,7 +245,6 @@ def project(
     ledgers: Path | None = None,
 ) -> Projection:
     rules = conventions()["projection"]
-    nameable = re.compile(conventions()["body"]["item_id"])
     budget = budget if budget is not None else rules["budget"]
     ledgers_dir = readings_path.parent
     require_ledger(ledgers_dir)
@@ -294,14 +293,9 @@ def project(
                 f"{_sentence(item.reading, rules['reading_limit'])}"
             )
         elif reading_shown and state.state not in ("corrected", "void"):
-            # an identifier outside the marker's form can never be restated, so never confirmed
-            status = (
-                state.state
-                if nameable.fullmatch(item.id)
-                else f"cannot be confirmed: no marker names {item.id}"
-            )
             to_confirm.append(
-                f"- {item.id} reading ({status}): {_sentence(item.reading, rules['reading_limit'])}"
+                f"- {item.id} reading ({state.state}): "
+                f"{_sentence(item.reading, rules['reading_limit'])}"
             )
         if not item.quotes and not (reading_shown and state.state not in ("corrected", "void")):
             # nothing else would show this item, so say that its words are missing

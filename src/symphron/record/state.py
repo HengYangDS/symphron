@@ -45,6 +45,24 @@ class State:
     to_verify: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Unresolved:
+    """A restatement whose text fits the latest reading of two or more entries; it binds none."""
+
+    message_id: str
+    text: str
+    entries: tuple[str, ...]
+
+
+class States(dict[tuple[str, int], State]):
+    """The agreement state of every stored version, with the restatements no one version can
+    claim."""
+
+    def __init__(self, *args, unresolved: Iterable[Unresolved] = (), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.unresolved: tuple[Unresolved, ...] = tuple(unresolved)
+
+
 # Han characters, kana, bopomofo and CJK punctuation: scripts written without spaces between
 # words. Hangul is left out, because Korean writes spaces; so are fullwidth Latin letters and
 # digits.
@@ -65,6 +83,19 @@ def collapse(text: str) -> str:
     space, so a wrapped line holds what it held unwrapped. The quote check and the restatement match
     compare both sides through it; stored texts are kept as written."""
     return re.sub(r"\s+", " ", _WRAP_BETWEEN_CJK.sub("", text)).strip()
+
+
+def restatement_body(text: str, phrases: Iterable[str]) -> str:
+    """A restatement's body: its text without one leading restatement phrase and the colon after
+    it, with whitespace runs collapsed."""
+    body = text.lstrip()
+    for phrase in phrases:
+        if body.casefold().startswith(phrase.casefold()):
+            body = body[len(phrase) :].lstrip()
+            break
+    if body.startswith((":", "：")):
+        body = body[1:].lstrip()
+    return collapse(body)
 
 
 def answer_text(text: str) -> str:
@@ -195,7 +226,7 @@ def compute(
     readings_path: Path,
     *,
     words: Iterable[dict] | None = None,
-) -> dict[tuple[str, int], State]:
+) -> States:
     rules = conventions()
     agreement = rules["agreement"]
     marker, approval_marker = re.compile(rules["marker"]), re.compile(rules["approval_marker"])
@@ -254,6 +285,42 @@ def compute(
         for r in readings
     }
     written = {(r["entry"], r["version"]): r["_at"] for r in readings}
+    versions: dict[str, list[dict]] = defaultdict(list)
+    for r in readings:
+        versions[r["entry"]].append(r)
+    for rows in versions.values():
+        rows.sort(key=lambda r: r["version"])
+
+    def latest_before(entry: str, at: datetime) -> dict | None:
+        found = None
+        for r in versions.get(entry, ()):
+            if r["_at"] < at:
+                found = r
+        return found
+
+    # An unmarked restatement binds by its text to the one entry whose latest reading version
+    # written before it has that text; a text that fits two or more entries binds none.
+    phrases = rules["restatement_phrases"]
+    text_bound: dict[int, tuple[str, int] | None] = {}
+    unresolved: list[Unresolved] = []
+    for item in shown:
+        if item["kind"] != "restatement" or ("entry" in item and "version" in item):
+            continue
+        body = restatement_body(item["text"], phrases)
+        fits: list[tuple[str, int]] = []
+        if body:
+            for entry in sorted(versions):
+                r = latest_before(entry, item["_at"])
+                if r is not None and texts[(entry, r["version"])] == body:
+                    fits.append((entry, r["version"]))
+        if len(fits) == 1:
+            text_bound[id(item)] = fits[0]
+        else:
+            text_bound[id(item)] = None
+            if len(fits) > 1:
+                unresolved.append(
+                    Unresolved(item["message_id"], item["text"], tuple(e for e, _ in fits))
+                )
     words_in, word_times = _by_place(words)
     shown_in, shown_times = _by_place(shown)
     own_times = {
@@ -274,9 +341,10 @@ def compute(
 
     def bound(item: dict) -> tuple[str, int] | None:
         """The version a shown item names, if it exists and was written strictly before it was
-        shown, and, for a restatement, only when its text holds that version's text."""
+        shown; a marked restatement binds by its marker only when its text holds that version's
+        text, and an unmarked restatement binds by its text."""
         if "entry" not in item or "version" not in item:
-            return None
+            return text_bound.get(id(item)) if item.get("kind") == "restatement" else None
         key = (item["entry"], item["version"])
         if key not in states or written[key] >= item["_at"]:
             return None
@@ -413,14 +481,17 @@ def compute(
             continue  # another message at the same moment: which came first cannot be shown
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
+        keys = {bound(s) for s in restated}
         if (
             not restated
-            or len({(s.get("entry"), s.get("version")) for s in restated}) != 1
-            or any(bound(s) is None for s in restated)
+            or len(keys) != 1
+            or None in keys
             or any(s["kind"] == "question" for s in turn)
         ):
             continue
         key = bound(restated[0])
+        if key is None:
+            continue
         if text in reject:
             # only block when this is the first own message after the *latest* restatement
             if latest.get(key) is restated[0]:
@@ -478,4 +549,4 @@ def compute(
             times = own_times.get((item["agent"], item["session"]), [])
             if len(times) - bisect_right(times, item["_at"]) >= agreement["not_contradicted_after"]:
                 state.state = "not contradicted"
-    return states
+    return States(states, unresolved=unresolved)
