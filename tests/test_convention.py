@@ -40,8 +40,26 @@ class ConventionText(unittest.TestCase):
                 self.assertIsNotNone(re.fullmatch(self.rules[pattern], written))
                 self.assertIn(self.rules[form], self.text)
 
+    def test_the_text_limits_the_answer_lists_to_the_question_control(self):
+        text = convention_text()
+        self.assertIn("a next message that is one of the confirming phrases", text)
+        self.assertIn("In the question control, confirm:", text)
+        self.assertIn(
+            "A typed rejecting phrase right after one restatement leaves the reading awaiting an"
+            " answer.",
+            text,
+        )
+
     def test_the_text_has_no_unfilled_placeholder(self):
         self.assertIsNone(re.search(r"\{[a-z_]+\}", self.text))
+
+    def test_the_body_labels_in_the_text_follow_the_body_grammar(self):
+        changed = copy.deepcopy(self.rules)
+        changed["body"]["words_label"] = "Verbatim"
+        changed["body"]["reading_label"] = "Interpretation"
+        text = convention_text(changed)
+        self.assertIn("in Verbatim and your reading in Interpretation", text)
+        self.assertNotIn("in Words and your reading in Reading", text)
 
     def test_a_changed_conventions_value_changes_the_text(self):
         changed = copy.deepcopy(self.rules)

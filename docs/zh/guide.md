@@ -49,7 +49,7 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
    symphron convention                           # 打印 Symphron 给 Agent 的约定
    ```
 
-   `--reply-form` 可以不带。那个文件始终是你的，Symphron 不留副本；区块落在哪里，计划里会列出。区块里是你的回复格式，后面接着 Symphron 从 `conventions.toml` 生成的约定。Symphron 不为 Claude Code 写区块：它的落点是你自己的输出风格（output style），`--check` 只报告、不写入。请把回复格式和 `symphron convention` 的输出放进你的输出风格，或者放进你的 `CLAUDE.md`。
+   `--reply-form` 可以不带。那个文件始终是你的，Symphron 不留副本；区块落在哪里，计划里会列出。区块里是你的回复格式，后面接着 Symphron 从 `conventions.toml` 生成的约定。Symphron 不为 Claude Code 写区块：它的落点是你自己的输出风格（output style），`--check` 只报告、不写入。请把回复格式和 `symphron convention` 的输出（两者之间空一行）放进你的输出风格，或者放进你的 `CLAUDE.md`。
 
 3. `--check` 会为每家列出还要做的步骤，照着做。新的或改过的钩子，Codex 要你在 Codex 里信任之后才运行，Hermes 要你批准之后才运行（设为自动接受钩子的除外）。这两件事 Symphron 都不替你做。
 
@@ -117,7 +117,7 @@ Symphron 给 Agent 的约定由产品从 [`conventions.toml`](../../src/symphron
 
 Symphron 按文字把复述绑到条目上：文字恰好是一个条目的最新读法时，这条复述说的是那个条目；两个条目的最新读法文字相同时，它不绑任何一个，`record status` 会把这条复述列在 `unresolved restatements` 下。旧复述里写过的标记仍按它绑定的版本读。
 
-认可只在 Claude Code 里生效：它的会话记录里有 Agent 展示的问题和复述；在 Codex 和 Hermes 里，你的回答会存成原话，但认可不了任何理解：没在 Claude Code 里认可过的理解停在「未反驳」，在 Claude Code 里认可过的仍是已认可。在 Claude Code 里，认可一条理解有两种办法：在 Agent 的提问控件里选认可的选项；或者在它只复述了一项之后，你发的下一条消息以一句认可开头。哪些说法算数，见 Symphron 打印的那份约定。在控件里答别的内容，就是更正这条理解（选不认可则作废，选跳过则不变）；Agent 随后改写，新的一版再走一遍同样的流程。
+认可只在 Claude Code 里生效：它的会话记录里有 Agent 展示的问题和复述；在 Codex 和 Hermes 里，你的回答会存成原话，但认可不了任何理解：没在 Claude Code 里认可过的理解停在「未反驳」，在 Claude Code 里认可过的仍是已认可。在 Claude Code 里，认可一条理解有两种办法：在 Agent 的提问控件里选认可的选项；或者在它只复述了一项之后，发一条消息，这条消息整句是某一句认可。哪些说法算数，见 Symphron 打印的那份约定。在控件里答别的内容，就是更正这条理解（选不认可则作废，选跳过则不变）；在复述之后直接打一句不认可，不会作废这条理解，只让它停在「待回答」，不会被当作「未反驳」。Agent 随后改写，新的一版再走一遍同样的流程。
 
 复述过很久、一直没回答的理解，显示为「未反驳」，不会显示为认可。认可了一条理解，并不批准它所允许的、难以撤回的操作；要批准这样的操作，Agent 得另外问你一次。
 

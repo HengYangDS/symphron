@@ -20,6 +20,8 @@ def convention_text(rules: dict | None = None) -> str:
         "restatement_phrases": _words(data["restatement_phrases"]),
         "question_form": data["question_form"],
         "approval_form": data["approval_form"],
+        "words_label": data["body"]["words_label"],
+        "reading_label": data["body"]["reading_label"],
         **{
             name: _words(data["agreement"][name])
             for name in (
