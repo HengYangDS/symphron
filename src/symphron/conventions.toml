@@ -4,8 +4,9 @@
 marker = '\[(?P<entry>{id}) v(?P<version>\d+)\]'
 # An approval question names the action of a version with this marker, e.g. [A:D-14 v2].
 approval_marker = '\[A:(?P<entry>{id}) v(?P<version>\d+)\]'
-# The forms the agent writes those markers in, as the convention tells it: `<ID>` is an item's
-# identifier and `<N>` a version number, and each form matches its pattern above.
+# The forms the agent writes those markers in, as the convention tells it: `<ID>` is an identifier
+# the markers name (of the form `body.item_id`) and `<N>` a version number; each form matches its
+# pattern above.
 question_form = "[<ID> v<N>]"
 approval_form = "[A:<ID> v<N>]"
 restatement_phrases = ["我这样理解", "I read this as"]
@@ -66,9 +67,9 @@ approve_answers = ["批准", "同意", "Approve", "Yes"]
 heading = "Symphron record convention"
 restate = "Restate how you read one item of my record whenever your reading could change what you do: before acting on the item, when the item changed, and when my words admit more than one reading. Restate one item per message: start with one of these phrases, then a colon and the reading exactly as written in the record body: {restatement_phrases}."
 whole_item = "Before an action an item allows, read the whole item, not only its projection line: a projection line is a reminder, the body is the item."
-one_instruction = "One item holds one instruction, written as a rule you can act on, with my words verbatim in Words and your reading in Reading; split an item that mixes two instructions, so each can be confirmed, limited or withdrawn on its own."
+one_instruction = "One item holds one instruction, written as a rule you can act on, with my words verbatim in {words_label} and your reading in {reading_label}; split an item that mixes two instructions, so each can be confirmed, limited or withdrawn on its own."
 question = "When you ask me to confirm a reading through the question control, name its item and version in the question: {question_form}."
-agree = "I confirm a reading only in Claude Code: by choosing a confirming answer in the question control, or by starting my next message with a confirming phrase right after you restated one item. An answer is matched on its whole text, with letter case folded and trailing sentence punctuation dropped. Confirm: {confirm_answers}; reject (voids the reading): {reject_answers}; skip (leaves it as it was): {no_change_answers}; any other control answer corrects the reading."
+agree = "I confirm a reading only in Claude Code: by choosing a confirming answer in the question control, or, right after you restated one item, by sending a next message that is one of the confirming phrases. An answer is matched on its whole text, with letter case folded and trailing sentence punctuation dropped. In the question control, confirm: {confirm_answers}; reject (voids the reading): {reject_answers}; skip (leaves it as it was): {no_change_answers}; any other answer corrects the reading. A typed rejecting phrase right after one restatement leaves the reading awaiting an answer."
 approval = "Confirming a reading never approves an action. To ask me to approve an action of a reading, name its item and version in the question: {approval_form}; the answer approves it only when its whole text is one of: {approve_answers}."
 
 # The record body (record format 4): the grammar of its items. It is the grammar of the pilot lists on this

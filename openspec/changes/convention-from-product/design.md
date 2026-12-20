@@ -36,8 +36,9 @@ conventions data, written into the reply-form block, and the guides reference it
 
 **Where the text comes from.** `conventions.toml` gains a `[convention]` table of prose lines and
 two marker forms, `question_form` and `approval_form`. The generator fills the lines'
-placeholders — `{restatement_phrases}`, `{question_form}`, `{approval_form}` and the four answer
-lists of `[agreement]` — from the same file and joins the heading and the lines with blank lines.
+placeholders — `{restatement_phrases}`, `{question_form}`, `{approval_form}`, `{words_label}` and
+`{reading_label}` from `[body]`, and the four answer lists of `[agreement]` — from the same file and
+joins the heading and the lines with blank lines.
 The wording therefore lives with the data it names, and a phrase list or form changes in one edit
 both what the product matches and what the agent reads. A test checks that each marker form,
 with an invented identifier and version number filled in, matches its pattern.
@@ -45,9 +46,11 @@ with an invented identifier and version number filled in, matches its pattern.
 **What the convention says.** The restatement form (one item per message, a restatement phrase
 and a colon, then the reading exactly as in the body), when to restate, reading the whole item
 before acting, one instruction per item, the question-control marker for a reading, the answers
-that confirm, reject or skip a reading (in Claude Code only; a typed confirmation follows a single
-restatement), and the approval question with its marker and answer list, with the rule that
-confirming a reading never approves an action. The habits the guide listed as belonging in the
+that confirm, reject or skip a reading in the question control (in Claude Code only; a typed
+confirmation is a next message that is one of the confirming phrases right after a single
+restatement, and a typed rejecting phrase leaves the reading awaiting an answer), and the approval
+question with its marker and answer list, with the rule that confirming a reading never approves an
+action. The habits the guide listed as belonging in the
 convention move into the generated text, so no agent-facing instruction is left hand-written in a
 guide.
 
@@ -89,6 +92,10 @@ nothing. It is the product output that the guides and host rule files point to.
 - **An output style holding only the reply form reports different.** The guide tells the person
   to put the printed convention in the output style beside the reply form; until then the check
   names both hashes.
+- **Markers name identifiers of the form `body.item_id`.** An item heading whose identifier is
+  outside that form is read like any other and its restatement binds by text, as the record spec
+  states; the convention's marker forms name only identifiers the markers can match, which is what
+  every item the product creates has.
 - **The generated text is English.** The product's text is English and the phrases it lists
   include the Chinese ones from the data, so a Chinese-speaking person's agent reads the same
   text. The Chinese guide points to it rather than translating it, so there is one convention.
