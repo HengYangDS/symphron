@@ -177,6 +177,38 @@ class Applies(Base):
         self.assertNotIn("Applies to", entry["fields"])
         self.assertIn("- Applies to: src, docs\n", self.body.read_text(encoding="utf-8"))
 
+    def test_add_everywhere_stores_no_applies(self):
+        entry = self.add(everywhere=True)
+        self.assertNotIn("applies", entry)
+        self.assertNotIn("Applies to", self.body.read_text(encoding="utf-8"))
+
+    def test_adopt_normalizes_a_relative_pattern(self):
+        original = (
+            "# Invented record\n\n### G-1 · goal · active\n\n- Words: 「keep it」.\n"
+            "- Reading: keep it.\n- Applies to: ./src/, docs/../docs/a.md\n"
+            "- Plan: none (no plan file)\n"
+        )
+        self.body.write_text(original, encoding="utf-8")
+        ledger_path(self.ledgers).unlink()
+        adopt(self.ledgers, self.body, NOW)
+        self.assertEqual(load(self.ledgers)["G-1"]["applies"], ["src", "docs/a.md"])
+
+    def test_adopt_refuses_an_empty_or_invalid_applies_without_writing(self):
+        for value in ("", "~/notes"):
+            with self.subTest(value=value):
+                original = (
+                    "# Invented record\n\n### G-1 · goal · active\n\n- Words: 「keep it」.\n"
+                    f"- Reading: keep it.\n- Applies to: {value}\n- Plan: none (no plan file)\n"
+                )
+                self.body.write_text(original, encoding="utf-8")
+                ledger_path(self.ledgers).unlink(missing_ok=True)
+                head = ledger_path(self.ledgers).with_name("items.jsonl.head")
+                head.unlink(missing_ok=True)
+                with self.assertRaises(ItemFault):
+                    adopt(self.ledgers, self.body, NOW)
+                self.assertFalse(ledger_path(self.ledgers).exists())
+                self.assertEqual(self.body.read_text(encoding="utf-8"), original)
+
     def test_a_malformed_applies_entry_stops_the_load(self):
         good = {
             "kind": "item",
@@ -265,6 +297,11 @@ class ItemListCli(unittest.TestCase):
         self.assertNotIn("applies", load(self.ledgers)["T-1"])
         code, out = self.run_cli(*self.add_args("T-2"))
         self.assertEqual(code, 0)
+
+    def test_add_everywhere_through_the_cli(self):
+        code, out = self.run_cli(*self.add_args("T-1", "--everywhere"))
+        self.assertEqual((code, out), (0, "T-1 v1 create (active)\n"))
+        self.assertNotIn("applies", load(self.ledgers)["T-1"])
 
     def test_item_list_prints_each_item_and_where_it_applies(self):
         self.run_cli(*self.add_args("T-1", "--applies", "src", "--applies", "docs"))

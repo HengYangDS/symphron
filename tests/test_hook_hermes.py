@@ -91,6 +91,24 @@ class HermesHook(unittest.TestCase):
         self.assertNotIn("- T-1 ", output["context"])
         self.assertIn("Not selected for this directory or prompt: 1 item;", output["context"])
 
+    def test_a_payload_value_that_is_not_text_is_passed_as_none(self):
+        self.add_task("T-1", ["src"])
+        root = Path(self.folder.name)
+        output = handle_hermes(self.payload(cwd=5), self.home, store=self.store)
+        self.assertIn("- T-1 ", output["context"])
+        self.assertNotIn("Not selected", output["context"])
+        for extra in ("x", {"user_message": 5}):
+            with self.subTest(extra=extra):
+                output = handle_hermes(
+                    self.payload(cwd=str(root / "docs"), extra=extra),
+                    self.home,
+                    store=self.store,
+                )
+                self.assertNotIn("- T-1 ", output["context"])
+                self.assertIn(
+                    "Not selected for this directory or prompt: 1 item;", output["context"]
+                )
+
     def test_a_turn_says_when_its_message_arrived(self):
         with local_zone():
             output = handle_hermes(
