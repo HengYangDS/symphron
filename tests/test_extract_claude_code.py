@@ -345,15 +345,15 @@ class ExtractClaudeCode(unittest.TestCase):
     def test_host_injected_message_is_left_out_and_counted(self):
         result = self.run_on(
             [
-                user("Keep going.", "u-50", origin={"kind": "human"}),
                 user(
                     "[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]\nThe app was quit.",
-                    "u-51",
+                    "u-50",
                     origin={"kind": "unclassified"},
                     turnOrigin="host_synthetic",
                     isMeta=True,
                     promptSource="system",
                 ),
+                user("Keep going.", "u-51", origin={"kind": "human"}),
             ]
         )
 
