@@ -4,5 +4,18 @@ from .check import check
 from .convention import convention_text
 from .faults import InstallFault
 from .install import apply, block_body, plan, uninstall
+from .report import apply_result, check_result, plan_result, uninstall_result
 
-__all__ = ["InstallFault", "apply", "block_body", "check", "convention_text", "plan", "uninstall"]
+__all__ = [
+    "InstallFault",
+    "apply",
+    "apply_result",
+    "block_body",
+    "check",
+    "check_result",
+    "convention_text",
+    "plan",
+    "plan_result",
+    "uninstall",
+    "uninstall_result",
+]

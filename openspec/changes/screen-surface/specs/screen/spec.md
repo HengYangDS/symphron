@@ -10,11 +10,11 @@ commands write the client protocol; and how diagnostics are logged.
 
 ### Requirement: Every command result has a human frame and a JSON document
 
-Every command that reports a result (`install`, `record`, `destination`, `item`, `--version`,
-`convention`) SHALL derive a human frame and a JSON document from one result value. By default
-the command SHALL write the human frame to standard output; with `--json` it SHALL write the JSON
-document to standard output and nothing else there. Both renderings SHALL carry the same facts,
-and the exit status SHALL tell success from refusal in both.
+Every command that reports a result (`install`, `record`, `destination`, `item`) SHALL derive a
+human frame and a JSON document from one result value: by default it writes the frame to standard
+output, and with `--json` the document and nothing else there. `--version` and `convention` keep
+their text output and with `--json` write a document carrying the same fact. Both renderings
+carry the same facts and the same exit status.
 
 #### Scenario: A command without `--json` writes a human frame
 
@@ -32,6 +32,12 @@ and the exit status SHALL tell success from refusal in both.
 
 - **WHEN** a command is refused with and without `--json`
 - **THEN** the exit status is the same non-zero value in both renderings
+
+#### Scenario: Version and convention keep their text and gain a document
+
+- **WHEN** `symphron --version` or `symphron convention` runs with and without `--json`
+- **THEN** without `--json` standard output is the version line or the convention text, and with
+  `--json` it is one JSON object carrying `version` or `text`
 
 ### Requirement: The JSON document opens with its version and outcome
 

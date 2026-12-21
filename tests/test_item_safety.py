@@ -237,16 +237,18 @@ class Cli(Base):
             "--field", "Words=「keep it」", "--field", "Carrier=notes/plan.md",
             "--field", "Plan=none (no plan file)", "--reading", "every word stays",
         )  # fmt: skip
-        self.assertEqual((code, out), (0, "G-1 v1 create (active)\n"))
+        self.assertEqual((code, out), (0, "symphron item add: ok\nitem  G-1 v1 create (active)\n"))
         code, out = self.run_cli(
             "item", "change", "--record", "record", "--id", "G-1",
             "--field", "Words=「keep it always」",
         )  # fmt: skip
-        self.assertEqual((code, out), (0, "G-1 v2 change (active)\n"))
+        self.assertEqual(
+            (code, out), (0, "symphron item change: ok\nitem  G-1 v2 change (active)\n")
+        )
         code, out = self.run_cli(
             "item", "state", "--record", "record", "--id", "G-1", "--state", "done"
         )
-        self.assertEqual((code, out), (0, "G-1 v3 state (done)\n"))
+        self.assertEqual((code, out), (0, "symphron item state: ok\nitem  G-1 v3 state (done)\n"))
         code, out = self.run_cli(
             "item", "split", "--record", "record", "--id", "G-1",
             "--into", "G-2", "--into", "G-3",
@@ -254,11 +256,16 @@ class Cli(Base):
         self.assertEqual(code, 0, out)
         self.assertEqual(
             out,
-            "G-2 v1 split (done)\nG-3 v1 split (done)\nG-1 v4 split (replaced)\n",
+            "symphron item split: ok\n"
+            "item  G-2 v1 split (done)\n"
+            "item  G-3 v1 split (done)\n"
+            "item  G-1 v4 split (replaced)\n",
         )
         self.assertEqual(sorted(load(self.ledgers)), ["G-1", "G-2", "G-3"])
         code, out = self.run_cli("item", "withdraw", "--record", "record", "--id", "G-2")
-        self.assertEqual((code, out), (0, "G-2 v2 withdraw (withdrawn)\n"))
+        self.assertEqual(
+            (code, out), (0, "symphron item withdraw: ok\nitem  G-2 v2 withdraw (withdrawn)\n")
+        )
 
     def test_split_refuses_a_single_identifier_and_missing_into(self):
         self.run_cli(
@@ -282,11 +289,11 @@ class Cli(Base):
             "--field", "Words=「keep it」",
         )  # fmt: skip
         self.assertEqual(code, 1)
-        self.assertTrue(out.startswith("symphron item: "), out)
+        self.assertTrue(out.startswith("symphron item add: refused\n"), out)
         self.assertNotIn("Traceback", out)
         code, out = self.run_cli("record", "render", "--record", "record")
         self.assertEqual(code, 1)
-        self.assertTrue(out.startswith("symphron record: "), out)
+        self.assertTrue(out.startswith("symphron record render: refused\n"), out)
 
     def test_import_with_a_damaged_readings_ledger_writes_nothing(self):
         ledger_path(self.ledgers).unlink()
@@ -295,7 +302,7 @@ class Cli(Base):
         original = self.body.read_bytes()
         code, out = self.run_cli("record", "import", "--record", "record")
         self.assertEqual(code, 1)
-        self.assertTrue(out.startswith("symphron record: "), out)
+        self.assertTrue(out.startswith("symphron record import: refused\n"), out)
         self.assertFalse(ledger_path(self.ledgers).exists())
         self.assertFalse(original_path(self.ledgers).exists())
         self.assertEqual(self.body.read_bytes(), original)

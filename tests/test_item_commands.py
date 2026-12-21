@@ -422,7 +422,7 @@ class Cli(unittest.TestCase):
 
     def test_item_add_and_read_through_the_cli(self):
         code, out = self.run_cli(*self.add_args("G-1", "--reading", "every word stays"))
-        self.assertEqual((code, out), (0, "G-1 v1 create (active)\n"))
+        self.assertEqual((code, out), (0, "symphron item add: ok\nitem  G-1 v1 create (active)\n"))
         stored = list(load(self.ledgers).values())
         self.assertEqual(stored[0]["by"], {"person": True})
         self.assertIn("- Reading: every word stays", self.body.read_text(encoding="utf-8"))
@@ -436,7 +436,7 @@ class Cli(unittest.TestCase):
             "--text",
             "a shorter reading",
         )
-        self.assertEqual((code, out), (0, "G-1 reading v2\n"))
+        self.assertEqual((code, out), (0, "symphron item read: ok\nG-1 reading v2\n"))
         self.assertIn("- Reading: a shorter reading", self.body.read_text(encoding="utf-8"))
         self.assertEqual([e["version"] for e in entries(self.ledgers / "readings.jsonl")], [1, 2])
 
@@ -446,7 +446,8 @@ class Cli(unittest.TestCase):
         lines = len(list(entries(ledger_path(self.ledgers))))
         code, out = self.run_cli(*self.add_args("G-1"))
         self.assertEqual(code, 1)
-        self.assertIn("symphron item: item G-1 already exists", out)
+        self.assertTrue(out.startswith("symphron item add: refused\n"), out)
+        self.assertIn("item G-1 already exists", out)
         self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines)
         self.assertEqual(self.body.read_text(encoding="utf-8"), before)
 
@@ -460,19 +461,22 @@ class Cli(unittest.TestCase):
         )
         code, out = self.run_cli(*self.add_args("G-2", "--agent", "claude-code"))
         self.assertEqual(code, 1)
-        self.assertIn("symphron item: give both --agent and --session, or neither", out)
+        self.assertTrue(out.startswith("symphron item add: refused\n"), out)
+        self.assertIn("give both --agent and --session, or neither", out)
 
     def test_record_import_and_render(self):
         ledger_path(self.ledgers).unlink()
         self.body.write_text(BODY, encoding="utf-8")
         code, out = self.run_cli("record", "import", "--record", "invented")
-        self.assertEqual((code, out), (0, "imported 2 items into invented\n"))
+        self.assertEqual(
+            (code, out), (0, "symphron record import: ok\nimported 2 items into invented\n")
+        )
         self.assertEqual(list(load(self.ledgers)), ["G-1", "T-1"])
         self.assertTrue(original_path(self.ledgers).exists())
         self.assertTrue(self.body.read_text(encoding="utf-8").startswith("<!-- Generated"))
         code, out = self.run_cli("record", "import", "--record", "invented")
         self.assertEqual(code, 1)
-        self.assertIn("symphron record: ", out)
+        self.assertTrue(out.startswith("symphron record import: refused\n"), out)
         self.assertIn("already exists", out)
         generated = self.body.read_text(encoding="utf-8")
         self.body.write_text(
@@ -480,18 +484,21 @@ class Cli(unittest.TestCase):
         )
         code, out = self.run_cli("record", "render", "--record", "invented")
         self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("symphron record render: ok\n"), out)
         self.assertEqual(self.body.read_text(encoding="utf-8"), generated)
 
     def test_record_import_and_item_commands_refuse_an_unknown_record(self):
         ledger_path(self.ledgers).unlink()
         code, out = self.run_cli("record", "import", "--record", "absent")
         self.assertEqual(code, 1)
-        self.assertIn("symphron record: no record named absent", out)
+        self.assertTrue(out.startswith("symphron record import: refused\n"), out)
+        self.assertIn("no record named absent", out)
         code, out = self.run_cli(
             "item", "add", "--record", "absent", "--id", "G-1", "--level", "goal"
         )
         self.assertEqual(code, 1)
-        self.assertIn("symphron item: no record named absent", out)
+        self.assertTrue(out.startswith("symphron item add: refused\n"), out)
+        self.assertIn("no record named absent", out)
 
     def test_usage_lines_name_the_item_commands_and_record_import_and_render(self):
         code, out = self.run_cli("item")

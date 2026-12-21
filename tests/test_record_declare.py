@@ -218,7 +218,7 @@ class Note(unittest.TestCase):
         (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.init()
         self.assertEqual(code, 1, out)
-        self.assertTrue(out.startswith("symphron record: "), out)
+        self.assertTrue(out.startswith("symphron record init: refused\n"), out)
         self.assertNotIn("Traceback", out)
         self.assertFalse((self.home / "config.toml").exists())
         self.assertFalse(self.ledgers.joinpath("items.jsonl").exists())

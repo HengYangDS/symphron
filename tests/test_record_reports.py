@@ -10,6 +10,7 @@ from unittest import mock
 
 from local_zone import OFFSET, local_zone
 from test_record_in_force import BODY, SESSION, Case
+from test_record_status import field
 
 from symphron.delivery import handle
 from symphron.record import config as config_module
@@ -31,7 +32,7 @@ class DefectsFoundByReview(Case):
         self.body.write_text(BODY + "### not a heading the grammar knows\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("body changed outside the product: line 1:", out)
+        self.assertTrue(field(out, "body changed outside the product").startswith("line 1:"))
 
     def test_a_status_ledger_that_is_not_an_object_is_skipped(self):
         self.write_config(scope=[self.inside])
@@ -40,7 +41,7 @@ class DefectsFoundByReview(Case):
         (folder / "s.json").write_text("[]", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("ledger update: none", out)
+        self.assertEqual(field(out, "ledger update"), "none; last delivery: none")
 
     def test_two_scopes_of_one_init_that_overlap_are_refused(self):
         code, out = self.run_cli(
@@ -126,7 +127,7 @@ class DefectsFoundByReview(Case):
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
         self.assertIn("characters", out)
-        self.assertIn("carriers: claude-code", out)
+        self.assertEqual(field(out, "carriers"), "claude-code")
 
     def test_a_prompt_only_delivery_names_its_agent_as_a_carrier(self):
         """A prompt delivery writes no status file; the delivery itself is what says which agent
@@ -145,13 +146,13 @@ class DefectsFoundByReview(Case):
         )
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("carriers: hermes", out)
+        self.assertEqual(field(out, "carriers"), "hermes")
 
     def test_a_record_nothing_served_names_no_carrier(self):
         self.write_config(scope=[self.inside])
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("carriers: none", out)
+        self.assertEqual(field(out, "carriers"), "none")
 
     def test_status_names_the_command_that_extends_an_expired_record(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
@@ -320,7 +321,7 @@ class DefectsFoundByReview(Case):
         with mock.patch.object(Path, "read_text", counting):
             code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("carriers: claude-code", out)
+        self.assertEqual(field(out, "carriers"), "claude-code")
         self.assertEqual(len(reads), 1)
 
     def test_status_reads_the_last_delivery_and_every_carrier_from_the_log(self):
@@ -338,7 +339,7 @@ class DefectsFoundByReview(Case):
             code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
         self.assertIn(f"last delivery: 2031-01-02 00:15:00{OFFSET}, 140 characters", out)
-        self.assertIn("carriers: claude-code, hermes", out)
+        self.assertEqual(field(out, "carriers"), "claude-code, hermes")
 
     def test_a_working_directory_with_an_unknown_user_names_no_folder(self):
         self.assertIsNone(config_module.folder_of("~zz_nosuchuser_zz/x"))

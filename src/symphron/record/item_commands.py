@@ -498,12 +498,16 @@ def render_body(ledgers: Path, body_path: Path) -> int:
         return len(items)
 
 
-def list_items(ledgers: Path) -> list[str]:
-    """One line per item in ledger order: its id, level, state and where it applies."""
+def list_items(ledgers: Path) -> list[dict]:
+    """One entry per item in ledger order: its id, level, state and where it applies."""
     require_ledger(ledgers)
     return [
-        f"{ident} {entry['level']} {entry['state']}: "
-        f"{', '.join(entry['applies']) if entry.get('applies') else 'everywhere'}"
+        {
+            "id": ident,
+            "level": entry["level"],
+            "state": entry["state"],
+            "applies": entry.get("applies") or None,
+        }
         for ident, entry in load(ledgers).items()
     ]
 

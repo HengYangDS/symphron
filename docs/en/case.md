@@ -82,6 +82,29 @@ The agent adds Ning's answer to C-1's words (it was stored as Ning's reply in th
 - Reading: Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.
 ```
 
+Each command prints its result as a frame, and with `--json` as one JSON document that a script reads:
+
+```console
+symphron item change: ok
+item  C-1 v2 change (active)
+```
+
+```console
+symphron item read: ok
+C-1 reading v2
+```
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "symphron item read",
+  "id": "C-1",
+  "version": 2,
+  "text": "Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value."
+}
+```
+
 The command stores the new text as version 2 at once, and the agent restates it in plain text:
 
 > I read this as: Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name keeps returning the same value.

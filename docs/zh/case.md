@@ -82,6 +82,29 @@ Agent 用 `symphron item change` 把阿宁这句回答加进 C-1 的原话（它
 - Reading: 2.0 发布之前，响应里的字段不删、不改类型；要改名，旧名字必须继续返回同样的值。
 ```
 
+每条命令把结果打印成一份 frame，加 `--json` 时打印成一个 JSON 文档，供脚本读取：
+
+```console
+symphron item change: ok
+item  C-1 v2 change (active)
+```
+
+```console
+symphron item read: ok
+C-1 reading v2
+```
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "symphron item read",
+  "id": "C-1",
+  "version": 2,
+  "text": "2.0 发布之前，响应里的字段不删、不改类型；要改名，旧名字必须继续返回同样的值。"
+}
+```
+
 这条命令当场把新文本存为第 2 版，Agent 随后用纯文本复述：
 
 > 我这样理解：2.0 发布之前，响应里的字段不删、不改类型；要改名，旧名字必须继续返回同样的值。

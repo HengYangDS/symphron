@@ -8,8 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "symphron"
 
-CAPABILITIES = {"reading", "record", "extraction", "delivery", "install"}
+CAPABILITIES = {"reading", "record", "extraction", "delivery", "install", "screen"}
 BESIDE_THE_COMMAND = {"cli.py"}
+SCREEN_WRITES = re.compile(r"(?<![\w.])print\s*\(|sys\.(?:stdout|stderr)(?:\.buffer)?\.write\s*\(")
 
 
 def modules(directory):
@@ -66,3 +67,30 @@ class Layout(unittest.TestCase):
         message = "imports that name a module inside a package:\n" + "\n".join(offenders)
 
         self.assertEqual(offenders, [], message)
+
+    def test_only_the_screen_package_writes_the_screen(self):
+        offenders = []
+        for path in sorted(SRC.rglob("*.py")):
+            if path.is_relative_to(SRC / "screen"):
+                continue
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if SCREEN_WRITES.search(line):
+                    offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+
+        message = "modules that write the screen directly:\n" + "\n".join(offenders)
+
+        self.assertEqual(offenders, [], message)
+
+    def test_the_direct_write_pattern_names_the_writes_it_refuses(self):
+        for line in (
+            'print("x")',
+            'print("x", file=sys.stderr)',
+            'sys.stdout.write("x")',
+            'sys.stderr.write("x")',
+            'sys.stdout.buffer.write(b"x")',
+        ):
+            with self.subTest(line=line):
+                self.assertIsNotNone(SCREEN_WRITES.search(line))
+        for line in ("_fingerprint(text)", 'out.write("x")', "logger.info('x')"):
+            with self.subTest(line=line):
+                self.assertIsNone(SCREEN_WRITES.search(line))

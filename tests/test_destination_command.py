@@ -87,7 +87,7 @@ class DestinationCommand(unittest.TestCase):
             "--session",
             "s-1",
         )
-        self.assertEqual((code, out), (0, "recorded m-1 -> G-1\n"))
+        self.assertEqual((code, out), (0, "symphron destination set: ok\nrecorded m-1 -> G-1\n"))
         self.assertEqual(
             self.stored(),
             [
@@ -117,7 +117,9 @@ class DestinationCommand(unittest.TestCase):
             "--session",
             "s-1",
         )
-        self.assertEqual((code, out), (0, "recorded m-1 -> none:question\n"))
+        self.assertEqual(
+            (code, out), (0, "symphron destination set: ok\nrecorded m-1 -> none:question\n")
+        )
         self.assertEqual(self.stored()[0]["to"], {"none": "question"})
 
     def test_set_refuses_an_unknown_record_or_offender(self):
@@ -156,7 +158,7 @@ class DestinationCommand(unittest.TestCase):
                     *flags,
                 )
                 self.assertEqual(code, 1)
-                self.assertIn("symphron destination:", out)
+                self.assertTrue(out.startswith("symphron destination set: refused\n"), out)
                 self.assertIn(needle, out)
         self.assertEqual(self.stored(), [])
 
@@ -193,8 +195,11 @@ class DestinationCommand(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(
             out,
-            f"- m-2 (codex, {self.local('2026-12-19T08:00:01.000Z')}): 把导出格式改成 CSV\n"
-            f"- m-4 (codex, {self.local('2026-12-19T08:00:03.000Z')}): 第二件事\n",
+            "symphron destination list: ok\n"
+            f"m-2  (codex, {self.local('2026-12-19T08:00:01.000Z')})\n"
+            "     把导出格式改成 CSV\n"
+            f"m-4  (codex, {self.local('2026-12-19T08:00:03.000Z')})\n"
+            "     第二件事\n",
         )
         self.assertEqual(
             self.stored(),
@@ -214,7 +219,12 @@ class DestinationCommand(unittest.TestCase):
         self.add_words(word("m-1", "第一件"), word("m-2", "第二件"))
         code, out = self.run_cli("destination", "list", "--limit", "1")
         self.assertEqual(code, 0)
-        self.assertEqual(out, f"- m-1 (codex, {self.local('2026-12-19T08:00:00.000Z')}): 第一件\n")
+        self.assertEqual(
+            out,
+            "symphron destination list: ok\n"
+            f"m-1  (codex, {self.local('2026-12-19T08:00:00.000Z')})\n"
+            "     第一件\n",
+        )
         code, out = self.run_cli("destination", "list", "--record", "other")
         self.assertEqual(code, 1)
         self.assertIn("other", out)
@@ -291,11 +301,13 @@ class DestinationCommand(unittest.TestCase):
             "s",
         )
         self.assertEqual(code, 1)
-        self.assertIn("symphron destination:", out)
+        self.assertTrue(out.startswith("symphron destination set: refused\n"), out)
         self.assertIn("items ledger cannot be read", out)
         self.assertEqual(self.stored(), [])
 
     def test_list_says_so_when_nothing_is_without_a_destination(self):
         self.add_words(word("m-1", "继续"))
         code, out = self.run_cli("destination", "list", "--record", "invented")
-        self.assertEqual((code, out), (0, "no message is without a destination\n"))
+        self.assertEqual(
+            (code, out), (0, "symphron destination list: ok\nno message is without a destination\n")
+        )

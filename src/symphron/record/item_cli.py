@@ -1,10 +1,12 @@
 """The `symphron item` command line: parse flags, find the record in force, call the item command
-and print the versions it wrote."""
+and report the versions it wrote."""
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
+
+from symphron import screen
+from symphron.screen import Field, Result
 
 from .item_commands import (
     STAMP,
@@ -22,27 +24,28 @@ from .item_fields import writer
 ITEM_USAGE = (
     "       symphron item add --record NAME --id ID --level LEVEL [--state STATE] "
     "[--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] "
-    "[--agent AGENT --session ID]\n"
+    "[--agent AGENT --session ID] [--json]\n"
     "       symphron item change --record NAME --id ID [--level LEVEL] "
-    "[--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]\n"
+    "[--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID] "
+    "[--json]\n"
     "       symphron item read --record NAME --id ID --text TEXT "
-    "[--agent AGENT --session ID]\n"
+    "[--agent AGENT --session ID] [--json]\n"
     "       symphron item state --record NAME --id ID --state STATE "
-    "[--agent AGENT --session ID]\n"
-    "       symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]\n"
+    "[--agent AGENT --session ID] [--json]\n"
+    "       symphron item withdraw --record NAME --id ID [--agent AGENT --session ID] [--json]\n"
     "       symphron item split --record NAME --id ID --into ID [--into ID]... "
-    "[--agent AGENT --session ID]\n"
-    "       symphron item list --record NAME\n"
+    "[--agent AGENT --session ID] [--json]\n"
+    "       symphron item list --record NAME [--json]\n"
 )
 
 
-def _entry_line(entry: dict) -> str:
+def _entry_value(entry: dict) -> str:
     return f"{entry['id']} v{entry['version']} {entry['action']} ({entry['state']})"
 
 
-def command(argv: list[str], home: Path, write) -> int:
+def command(argv: list[str], home: Path, as_json: bool, out) -> int:
     """`symphron item add|change|read|state|withdraw|split`: change one record's items ledger and
-    rewrite its generated body."""
+    rewrite its generated body; `list` reports the items."""
     import datetime as dt
 
     from symphron.record import ConfigFault, LedgerBusy, LedgerFault, RewrittenWords
@@ -83,97 +86,115 @@ def command(argv: list[str], home: Path, write) -> int:
         "list": ("--record",),
     }
     if not argv or argv[0] not in takes:
-        print(usage, file=sys.stderr)
-        return 2
-    action, argv = argv[0], argv[1:]
+        return screen.refuse_usage("symphron item", argv, usage, as_json=as_json, out=out)
+    action, args = argv[0], argv[1:]
+    name = f"symphron item {action}"
     fields: dict[str, str] = {}
     lists: dict[str, list[str]] = {flag: [] for flag in repeated.get(action, ())}
     chosen: set[str] = set()
     flags = (*takes[action], *lists)
     index = 0
-    while index < len(argv):
-        flag = argv[index]
+    while index < len(args):
+        flag = args[index]
         if flag in switches.get(action, ()):
             if flag in chosen:
-                print(usage, file=sys.stderr)
-                return 2
+                return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
             chosen.add(flag)
             index += 1
             continue
-        if flag not in flags or index + 1 >= len(argv):
-            print(usage, file=sys.stderr)
-            return 2
+        if flag not in flags or index + 1 >= len(args):
+            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
         if flag in lists:
-            lists[flag].append(argv[index + 1])
+            lists[flag].append(args[index + 1])
         elif flag in fields:
-            print(usage, file=sys.stderr)
-            return 2
+            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
         else:
-            fields[flag] = argv[index + 1]
+            fields[flag] = args[index + 1]
         index += 2
     if any(not fields.get(flag) and not lists.get(flag) for flag in required[action]):
-        print(usage, file=sys.stderr)
-        return 2
+        return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
     try:
         record = in_force(home, fields["--record"])
     except ConfigFault as fault:
-        print(f"symphron item: {fault}", file=sys.stderr)
-        return 1
+        return screen.refuse_fault(name, fault, "nothing changed", as_json=as_json, out=out)
     now = dt.datetime.now(dt.UTC).strftime(STAMP)
     ledgers, body = record["ledgers"], record["body"]
     try:
         if action == "list":
-            lines = list_items(ledgers)
+            items = list_items(ledgers)
+            item_fields = tuple(
+                Field(
+                    item["id"],
+                    f"{item['level']} {item['state']}: "
+                    f"{', '.join(item['applies']) if item['applies'] else 'everywhere'}",
+                )
+                for item in items
+            )
+            result = Result(command=name, fields=item_fields, keys=(("items", items),))
         else:
             ident = fields["--id"]
             by = writer(fields.get("--agent"), fields.get("--session"))
             applies = lists.get("--applies") or None
             everywhere = "--everywhere" in chosen
             if action == "add":
-                done = add(
-                    ledgers,
-                    body,
-                    id=ident,
-                    level=fields["--level"],
-                    state=fields.get("--state", "active"),
-                    fields=lists.get("--field", ()),
-                    reading=fields.get("--reading"),
-                    applies=applies,
-                    everywhere=everywhere,
-                    by=by,
-                    now=now,
-                )
-                lines = [_entry_line(done)]
-            elif action == "change":
-                done = change(
-                    ledgers,
-                    body,
-                    id=ident,
-                    level=fields.get("--level"),
-                    fields=lists.get("--field", ()),
-                    applies=applies,
-                    everywhere=everywhere,
-                    by=by,
-                    now=now,
-                )
-                lines = [_entry_line(done)]
-            elif action == "read":
-                result = read(ledgers, body, id=ident, text=fields["--text"], by=by, now=now)
-                lines = [f"{ident} reading v{result['version']}"]
-            elif action == "state":
-                done = set_state(ledgers, body, id=ident, state=fields["--state"], by=by, now=now)
-                lines = [_entry_line(done)]
-            elif action == "withdraw":
-                lines = [_entry_line(withdraw(ledgers, body, id=ident, by=by, now=now))]
-            else:
-                lines = [
-                    _entry_line(entry)
-                    for entry in split(
-                        ledgers, body, id=ident, into=lists["--into"], by=by, now=now
+                entries = [
+                    add(
+                        ledgers,
+                        body,
+                        id=ident,
+                        level=fields["--level"],
+                        state=fields.get("--state", "active"),
+                        fields=lists.get("--field", ()),
+                        reading=fields.get("--reading"),
+                        applies=applies,
+                        everywhere=everywhere,
+                        by=by,
+                        now=now,
                     )
                 ]
+            elif action == "change":
+                entries = [
+                    change(
+                        ledgers,
+                        body,
+                        id=ident,
+                        level=fields.get("--level"),
+                        fields=lists.get("--field", ()),
+                        applies=applies,
+                        everywhere=everywhere,
+                        by=by,
+                        now=now,
+                    )
+                ]
+            elif action == "read":
+                done = read(ledgers, body, id=ident, text=fields["--text"], by=by, now=now)
+                result = Result(
+                    command=name,
+                    reasons=(f"{ident} reading v{done['version']}",),
+                    keys=(
+                        ("id", ident),
+                        ("version", done["version"]),
+                        ("text", done["text"]),
+                    ),
+                )
+                return screen.emit(result, as_json=as_json, out=out)
+            elif action == "state":
+                entries = [
+                    set_state(ledgers, body, id=ident, state=fields["--state"], by=by, now=now)
+                ]
+            elif action == "withdraw":
+                entries = [withdraw(ledgers, body, id=ident, by=by, now=now)]
+            else:
+                entries = list(split(ledgers, body, id=ident, into=lists["--into"], by=by, now=now))
+            result = Result(
+                command=name,
+                fields=tuple(Field("item", _entry_value(entry)) for entry in entries),
+                keys=(("items", entries),),
+            )
     except (ItemFault, LedgerFault, RewrittenWords, LedgerBusy, OSError) as fault:
-        print(f"symphron item: {fault}", file=sys.stderr)
-        return 1
-    write("\n".join(lines) + "\n")
-    return 0
+        impact = {
+            "list": "no listing was produced",
+            "read": "no reading was recorded",
+        }.get(action, "no item was changed")
+        return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)
+    return screen.emit(result, as_json=as_json, out=out)
