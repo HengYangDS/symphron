@@ -15,5 +15,5 @@
 
 - [x] 2.1 Run the suite, ruff check and format, strict OpenSpec validation and the format
       check; done when all pass.
-- [ ] 2.2 Independent read-only review of the change; done when each finding is answered in
+- [x] 2.2 Independent read-only review of the change; done when each finding is answered in
       code or in the design before the archive.

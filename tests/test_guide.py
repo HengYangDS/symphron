@@ -215,7 +215,10 @@ class GuideFiles(unittest.TestCase):
         for language in LANGUAGES:
             with self.subTest(language=language):
                 text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
-                self.assertEqual(re.findall(r"\b\d+\.\d+(?:\.\d+)?\b", text), ["2.0", "2.0"])
+                self.assertEqual(
+                    re.findall(r"(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.])", text),
+                    ["2.0", "2.0"],
+                )
                 self.assertIn("CHANGELOG.md", text)
 
     def test_the_readmes_and_guides_name_the_destinations_section(self):
