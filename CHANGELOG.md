@@ -4,6 +4,59 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+### Added
+
+- Destinations: each record keeps `destinations.jsonl`; `symphron destination set` records where
+  one of the person's own typed messages went (an item, or no destination with a reason code),
+  and `symphron destination list` lists the own typed messages still without one, oldest first;
+  at the end of a turn each client's hook marks obvious acknowledgements by the rule in
+  `conventions.toml`; the projection lists own typed messages with no destination, and
+  `record status` counts them.
+- Items ledger: each record keeps its items in `items.jsonl`, one versioned entry per change;
+  `symphron item add|change|read|state|withdraw|split` validate the whole change before
+  appending; the Markdown body is generated from the ledger after every write, and a hand edit
+  stops the next command; `record init` imports an existing body once and
+  `symphron record import --record NAME` imports a record declared earlier.
+- Applicability: an item may state where it applies (`item add` and `item change` take
+  `--applies PATTERN` and `--everywhere`); the projection keeps the items that apply
+  everywhere, cover the session's directory or meet a path named in the prompt, and names the
+  count left out; `symphron item list --record NAME` lists each item with where it applies.
+- Convention: `symphron convention` prints the agent convention generated from the conventions
+  data; `install --reply-form PATH` writes the person's reply form followed by that convention
+  in one marked block, and `install --check` compares blocks and a named output style with that
+  text.
+- Screen surface: every command writes one result value as a human frame or, with `--json`, as
+  a JSON document (two-space indent, header `schema_version`, `ok`, `state`, `command`, then
+  the command's own keys, or a `problem` object on a refusal); `--version` and `convention`
+  keep their text and add a document carrying `version` or `text`; diagnostics go to standard
+  error through `logging` (`LOG_FORMAT=human|json`).
+
+### Changed
+
+- A restatement without a marker binds by its text to the one entry whose latest reading has
+  that text; a text that fits two entries binds none and is listed as unresolved in
+  `record status`; the projection shows the computed state of every item.
+- A Claude Code record holding a host-injected message with origin kind `unclassified` is
+  read, with that message counted as not the person's own words, instead of refusing the whole
+  record.
+- The generated body writes an item's fields in one fixed order (`Words`, `Reading`,
+  `Relations`, `Applies to`, then the other labels in label order), so the body a command
+  writes equals the text generated from the ledger.
+- **BREAKING** for scripts and people reading the old text: command output has a new human
+  frame (`<command>: <state>` first, aligned labelled fields, wrapped values on a terminal);
+  a refusal is written to standard output with a non-zero exit status instead of standard
+  error; the `install --check --json` report names the installed executable under `symphron`
+  instead of `command`, and every JSON document carries `state` after `ok`. Scripts read
+  `--json`.
+
+### Removed
+
+- The judge sidecar, the proposals ledger and commands, the review cards, and `[judge]`
+  configuration; existing `proposals.jsonl` and `reviews.jsonl` files stay on disk and are no
+  longer read.
+
 ## [0.6.2] - 2026-12-19
 
 ### Changed
