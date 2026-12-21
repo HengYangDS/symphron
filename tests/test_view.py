@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_state import Ledgers, at, said, shown
+from test_state import Ledgers, at, projected, said, shown
 
 from symphron.record import (
     BodyFault,
@@ -242,12 +242,25 @@ class Quotes(unittest.TestCase):
                 said("先不换", 1, "rec-2", source="relayed"),
             ]
         )
-        self.assertIsNone(result[("G-1", "keep my words in front of the agent")])
-        self.assertIsNone(result[("D-1", "先不换")])
+        self.assertEqual(
+            result,
+            {
+                ("G-1", "keep my words in front of the agent"): None,
+                ("D-1", "先不换"): None,
+                ("T-1", "finish the thing"): None,
+            },
+        )
 
     def test_a_quote_found_nowhere(self):
         result = self.verified([said("something else", 0, "rec-1")])
-        self.assertIsNone(result[("D-1", "先不换")])
+        self.assertEqual(
+            result,
+            {
+                ("G-1", "keep my words in front of the agent"): None,
+                ("D-1", "先不换"): None,
+                ("T-1", "finish the thing"): None,
+            },
+        )
 
 
 class Projection(unittest.TestCase):
@@ -273,10 +286,6 @@ class Projection(unittest.TestCase):
             now=at(1),
         )
 
-    def columns(self, text):
-        basis, to_confirm = text.split("## To confirm")
-        return basis, to_confirm
-
     def test_the_header_names_its_source(self):
         import hashlib
 
@@ -296,9 +305,19 @@ class Projection(unittest.TestCase):
         self.assertEqual(self.ledgers.readings.read_bytes(), readings)
 
     def test_a_reading_not_yet_confirmed(self):
-        basis, to_confirm = self.columns(self.run_projection().text)
-        self.assertNotIn("every instruction stays", basis)
-        self.assertIn("G-1 reading (not restated): every instruction stays", to_confirm)
+        self.assertEqual(
+            self.run_projection().text,
+            projected(
+                self.body,
+                "2 items, 0 shortened, 0 cut",
+                "## Basis",
+                "- G-1 goal: 「keep my words in front of the agent」",
+                "## To confirm",
+                "- G-1 reading (not restated): every instruction stays in front of the agent"
+                " through long work.",
+                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+            ),
+        )
 
     def test_a_confirmed_reading(self):
         self.run_projection()
@@ -325,15 +344,34 @@ class Projection(unittest.TestCase):
                 )
             ],
         )
-        basis, to_confirm = self.columns(self.run_projection().text)
-        self.assertIn("every instruction stays", basis)
-        self.assertNotIn("every instruction stays", to_confirm)
+        self.assertEqual(
+            self.run_projection().text,
+            projected(
+                self.body,
+                "2 items, 0 shortened, 0 cut",
+                "## Basis",
+                "- G-1 goal: 「keep my words in front of the agent」",
+                "- G-1 reading (confirmed): every instruction stays in front of the agent through"
+                " long work.",
+                "## To confirm",
+                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+            ),
+        )
 
     def test_an_unverified_quote(self):
-        basis, to_confirm = self.columns(self.run_projection().text)
-        self.assertIn("「keep my words in front of the agent」", basis)
-        self.assertNotIn("先不换", basis)
-        self.assertIn("D-1 decision, words unverified: 「先不换」", to_confirm)
+        self.assertEqual(
+            self.run_projection().text,
+            projected(
+                self.body,
+                "2 items, 0 shortened, 0 cut",
+                "## Basis",
+                "- G-1 goal: 「keep my words in front of the agent」",
+                "## To confirm",
+                "- G-1 reading (not restated): every instruction stays in front of the agent"
+                " through long work.",
+                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+            ),
+        )
 
     def test_a_corrected_reading(self):
         self.run_projection()
@@ -360,9 +398,17 @@ class Projection(unittest.TestCase):
                 )
             ],
         )
-        text = self.run_projection().text
-        self.assertNotIn("every instruction stays", text)
-        self.assertIn("「keep my words in front of the agent」", text)
+        self.assertEqual(
+            self.run_projection().text,
+            projected(
+                self.body,
+                "2 items, 0 shortened, 0 cut",
+                "## Basis",
+                "- G-1 goal: 「keep my words in front of the agent」",
+                "## To confirm",
+                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+            ),
+        )
 
     def test_an_item_that_is_done_is_not_projected(self):
         text = self.run_projection().text
@@ -385,10 +431,17 @@ class Projection(unittest.TestCase):
         self.assertLessEqual(len(result.text), len(full.text) - 20)
         tight = self.run_projection(budget=len(result.text) - 40)
         self.assertEqual(tight.cut, 1)
-        self.assertNotIn("G-1", tight.text.split("\n", 1)[1])
-        self.assertIn("D-1", tight.text)
         # the item shortened first is the one cut, and the header counts it once, as cut
-        self.assertIn("0 shortened, 1 cut", tight.text.splitlines()[0])
+        self.assertEqual(
+            tight.text,
+            projected(
+                self.body,
+                "1 items, 0 shortened, 1 cut",
+                "## Basis",
+                "## To confirm",
+                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+            ),
+        )
 
     def test_never_cut_levels_over_budget(self):
         result = self.run_projection(budget=50)
@@ -418,8 +471,16 @@ class Projection(unittest.TestCase):
         result = self.run_projection(body=body, budget=shortened - 1)
         self.assertEqual((result.shortened, result.cut, result.exceeded), (1, 1, False))
         self.assertLessEqual(len(result.text), shortened - 1)
-        self.assertIn("D-1", result.text)
-        self.assertNotIn("G-1", result.text.split("\n", 1)[1])
+        self.assertEqual(
+            result.text,
+            projected(
+                self.body,
+                "1 items, 1 shortened, 1 cut",
+                "## Basis",
+                "## To confirm",
+                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+            ),
+        )
 
 
 if __name__ == "__main__":
