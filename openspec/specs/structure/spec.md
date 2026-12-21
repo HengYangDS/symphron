@@ -12,7 +12,8 @@ the product without tracing imports, and a new module has one place it belongs.
 
 Every module under `src/symphron/` SHALL sit directly beside the command or inside exactly one
 package named for the capability it serves: `reading`, `record`, `extraction`, `delivery`,
-`install`. Each such package's `__init__.py` SHALL declare, in `__all__`, at least one name.
+`install`, `screen`. Each such package's `__init__.py` SHALL declare, in `__all__`, at least one
+name.
 
 #### Scenario: A module is added outside every capability
 
