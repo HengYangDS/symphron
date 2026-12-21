@@ -1,6 +1,7 @@
 """The package ships every file it reads at run time, so that an installed copy has them."""
 
 import io
+import json
 import re
 import tomllib
 import unittest
@@ -94,16 +95,30 @@ class Version(unittest.TestCase):
         missing = metadata.PackageNotFoundError("symphron")
         with mock.patch("importlib.metadata.version", side_effect=missing):
             code, out, err = self.run_version()
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("version unknown", err)
-        self.assertIn("not installed as a package", err)
+        self.assertEqual((code, err), (1, ""))
+        self.assertTrue(out.startswith("symphron --version: refused\n"), out)
+        self.assertIn("version unknown", out)
+        self.assertIn("not installed as a package", out)
+
+    def test_the_json_document_carries_the_version(self):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch("importlib.metadata.version", return_value="9.8.7"),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = main(["--version", "--json"])
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        document = json.loads(out.getvalue())
+        self.assertEqual(list(document), ["schema_version", "ok", "command", "version"])
+        self.assertEqual(document["version"], "9.8.7")
 
     def test_the_usage_names_the_flag(self):
-        err = io.StringIO()
-        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
             code = main(["-V"])
         self.assertEqual(code, 2)
-        self.assertIn("symphron --version", err.getvalue())
+        self.assertIn("symphron --version", out.getvalue())
 
 
 if __name__ == "__main__":

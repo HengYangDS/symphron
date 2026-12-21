@@ -91,8 +91,10 @@ its key.
 ### Human frame
 
 The first line is `<command>: <state>`, where the command is the name the usage prints
-(`symphron install`, `symphron record status`, `symphron destination list`, `symphron item add`,
-`symphron version`, `symphron convention`). Then one line per reason, then labelled fields in one
+(`symphron install`, `symphron record status`, `symphron destination list`, `symphron item add`).
+`symphron --version` and `symphron convention` are text results and keep their text on standard
+output; with `--json` they write a document carrying the same fact (`version`, `text`). Then one
+line per reason, then labelled fields in one
 label column, then the `next` command or, for a refusal, the problem: its title as the reason
 line followed by `evidence`, `impact` and `fix` fields. A `waiting` result names the action in
 `next`.

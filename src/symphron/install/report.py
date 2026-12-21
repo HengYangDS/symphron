@@ -1,0 +1,143 @@
+"""The install reports as screen results: a plan, an apply, an uninstall and a check."""
+
+from symphron.screen import Field, Result
+
+
+def plan_result(report: dict) -> Result:
+    fields = []
+    for agent in report.get("agents", []):
+        entries = ", ".join(f"{event} {state}" for event, state in agent.get("entries", {}).items())
+        detail = f"; {entries}" if entries else ""
+        fields.append(
+            Field(
+                agent["name"],
+                f"{agent['file']} — {agent.get('status', 'plan')}{detail}"
+                f"; reply form {agent.get('reply_form')}",
+            )
+        )
+    return Result(
+        command="symphron install",
+        state="waiting",
+        fields=tuple(fields),
+        next="symphron install --apply",
+        keys=tuple(report.items()),
+    )
+
+
+def apply_result(report: dict) -> Result:
+    fields = []
+    refused = False
+    for agent in report.get("agents", []):
+        status = agent.get("status", "apply")
+        refused = refused or str(status).startswith("refused")
+        fields.append(Field(agent["name"], f"{agent['file']} — {status}"))
+    next_command = None
+    if report.get("run"):
+        fields.append(Field("run", f"{report['run']} recorded"))
+        next_command = "symphron install --uninstall"
+    return Result(
+        command="symphron install",
+        state="waiting" if refused else "ok",
+        fields=tuple(fields),
+        next=next_command,
+        keys=tuple(report.items()),
+    )
+
+
+def uninstall_result(report: dict) -> Result:
+    fields = []
+    waiting = False
+    for item in report.get("files", []):
+        status = item["status"]
+        waiting = waiting or status != "restored"
+        hashes = (
+            f" (before {item['before_sha256'] or 'absent'}; now {item['now_sha256']})"
+            if "now_sha256" in item
+            else ""
+        )
+        fields.append(Field(item["file"], f"{status}{hashes}"))
+    fields.append(Field("runs", ", ".join(report.get("runs", [])) or "none"))
+    return Result(
+        command="symphron install",
+        state="waiting" if waiting else "ok",
+        fields=tuple(fields),
+        keys=tuple(report.items()),
+    )
+
+
+def check_result(report: dict) -> Result:
+    fields = []
+    waiting = False
+    for agent in report.get("agents", []):
+        trust = agent.get("trust", {})
+        entries = ", ".join(
+            f"{event} {state}" + (f" ({trust[event]})" if event in trust else "")
+            for event, state in agent.get("entries", {}).items()
+        )
+        fields.append(
+            Field(
+                agent["name"],
+                f"{'present' if agent['present'] else 'absent'}"
+                f"{'; ' + entries if entries else ''}; reply form {agent.get('reply_form')}",
+            )
+        )
+        if agent.get("trust_fix"):
+            waiting = True
+            fields.append(Field("fix", agent["trust_fix"]))
+        verdict = agent.get("reply_form_check")
+        label = f"{agent['name']} reply form"
+        if verdict and verdict["state"] != "not verified":
+            detail = "".join(
+                f"; {key} {verdict[key]}" for key in ("source", "block") if key in verdict
+            )
+            fields.append(Field(label, f"{verdict['state']} ({verdict.get('file')}{detail})"))
+            waiting = waiting or verdict["state"] == "different"
+        elif verdict:
+            waiting = True
+            fields.append(Field(label, f"not verified; {verdict['fix']}"))
+        if agent.get("hook_host") == "gateway":
+            fields.append(
+                Field(
+                    "Hermes gateway",
+                    "the hooks run in the Hermes gateway process, "
+                    "whose environment selects the records folder",
+                )
+            )
+    fields.append(Field("records", report.get("records_home")))
+    for record in report.get("records", []):
+        label = f"record {record['name']}"
+        if record.get("fault"):
+            waiting = True
+            fields.append(Field(label, record["fault"]))
+            continue
+        fields.append(
+            Field(
+                label,
+                f"{record['total']} items; {record['expiry']}; body {record.get('current', '—')}",
+            )
+        )
+    if report.get("record_fix"):
+        waiting = True
+        fields.append(Field("fix", report["record_fix"]))
+    for agent in report.get("agents", []):
+        for event, names in agent.get("other_entries", {}).items():
+            fields.append(Field(f"{agent['name']} {event} also runs", names))
+    found = report.get("command")
+    if found:
+        fields.append(Field("symphron", found))
+    else:
+        waiting = True
+        fields.append(Field("fix", report.get("fix")))
+    for run in report.get("runs", []):
+        fields.append(
+            Field(
+                f"unreleased run {run['name']}",
+                "manifest present" if run.get("manifest") else "no manifest",
+            )
+        )
+    return Result(
+        command="symphron install",
+        state="waiting" if waiting else "ok",
+        fields=tuple(fields),
+        keys=tuple(report.items()),
+    )

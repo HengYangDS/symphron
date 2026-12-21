@@ -1,0 +1,134 @@
+"""The screen surface: one result value, presented as a human frame or a JSON document."""
+
+import json
+import sys
+from dataclasses import dataclass
+
+from .layout import Field, frame
+from .logs import configure_logging, logger
+
+SCHEMA_VERSION = 1
+STATES = ("ok", "waiting", "refused")
+DEFAULT_FIX = "fix the fault named above, then run the command again"
+
+__all__ = [
+    "Field",
+    "Problem",
+    "Result",
+    "SCHEMA_VERSION",
+    "configure_logging",
+    "emit",
+    "emit_hook",
+    "emit_text",
+    "logger",
+    "refuse",
+    "refuse_fault",
+    "refuse_usage",
+]
+
+
+@dataclass(frozen=True)
+class Problem:
+    title: str
+    evidence: str = ""
+    impact: str = ""
+    fix: str = ""
+
+
+@dataclass(frozen=True)
+class Result:
+    command: str
+    state: str = "ok"
+    reasons: tuple = ()
+    fields: tuple = ()
+    next: str | None = None
+    problem: Problem | None = None
+    keys: tuple = ()
+    exit_code: int = 0
+
+    def __post_init__(self):
+        if self.state not in STATES:
+            raise ValueError(f"unknown state {self.state!r}; expected one of {', '.join(STATES)}")
+        if self.state == "refused":
+            if self.problem is None:
+                raise ValueError("a refused result needs a problem")
+            if self.exit_code == 0:
+                raise ValueError("a refused result needs a non-zero exit code")
+        else:
+            if self.problem is not None:
+                raise ValueError("only a refused result carries a problem")
+            if self.exit_code != 0:
+                raise ValueError("a result that is not refused exits zero")
+
+
+def document(result):
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "ok": result.state != "refused",
+        "command": result.command,
+    }
+    if result.state == "refused":
+        problem = result.problem
+        payload["problem"] = {
+            "title": problem.title,
+            "evidence": problem.evidence,
+            "impact": problem.impact,
+            "fix": problem.fix,
+        }
+    else:
+        for key, value in result.keys:
+            payload[key] = value
+    return payload
+
+
+def emit(result, *, as_json=False, out=None):
+    out = sys.stdout if out is None else out
+    if as_json:
+        text = json.dumps(document(result), indent=2, ensure_ascii=False) + "\n"
+    else:
+        text = frame(result, out)
+    _write_text(out, text)
+    return result.exit_code
+
+
+def emit_text(text, out=None):
+    out = sys.stdout if out is None else out
+    _write_text(out, text)
+
+
+def refuse(command, problem, *, exit_code=1, as_json=False, out=None):
+    result = Result(command=command, state="refused", problem=problem, exit_code=exit_code)
+    return emit(result, as_json=as_json, out=out)
+
+
+def refuse_usage(command, argv, usage, *, as_json=False, out=None):
+    problem = Problem(
+        title="invalid arguments",
+        evidence=" ".join(argv) or "(no arguments)",
+        impact="nothing changed",
+        fix=usage,
+    )
+    return refuse(command, problem, exit_code=2, as_json=as_json, out=out)
+
+
+def refuse_fault(command, fault, impact, *, as_json=False, out=None):
+    problem = Problem(title=str(fault), impact=impact, fix=DEFAULT_FIX)
+    return refuse(command, problem, exit_code=1, as_json=as_json, out=out)
+
+
+def emit_hook(output, out=None):
+    if not output:
+        return
+    out = sys.stdout if out is None else out
+    _write_text(out, json.dumps(output, indent=2, ensure_ascii=False) + "\n")
+
+
+def _write_text(out, text):
+    binary = getattr(out, "buffer", None)
+    if binary is None:
+        out.write(text)
+        out.flush()
+        return
+    out.flush()
+    binary.write(text.encode("utf-8"))
+    binary.flush()

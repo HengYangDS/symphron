@@ -44,12 +44,15 @@ class CheckOutput(unittest.TestCase):
             redirect_stdout(out),
         ):
             self.assertEqual(main(["install", "--check"]), 0)
-        return next(line for line in out.getvalue().splitlines() if "record invented:" in line)
+        return next(
+            line for line in out.getvalue().splitlines() if line.startswith("record invented")
+        )
 
     def test_a_record_in_force_prints_its_items_its_expiry_and_its_hash(self):
         digest = hashlib.sha256(self.body.read_bytes()).hexdigest()
         self.assertEqual(
-            self.record_line(), f"  record invented: 1 items; in force; body sha256:{digest}"
+            self.record_line().split("record invented", 1)[1].strip(),
+            f"1 items; in force; body sha256:{digest}",
         )
 
     def test_a_record_whose_body_is_gone_prints_its_fault(self):

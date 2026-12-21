@@ -76,13 +76,13 @@ A record is an items ledger, a body Symphron generates from it, and a few lines 
 Change items with the item commands:
 
 ```text
-symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
-symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
-symphron item read --record NAME --id ID --text TEXT [--agent AGENT --session ID]
-symphron item state --record NAME --id ID --state STATE [--agent AGENT --session ID]
-symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]
-symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID]
-symphron item list --record NAME
+symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID] [--json]
+symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID] [--json]
+symphron item read --record NAME --id ID --text TEXT [--agent AGENT --session ID] [--json]
+symphron item state --record NAME --id ID --state STATE [--agent AGENT --session ID] [--json]
+symphron item withdraw --record NAME --id ID [--agent AGENT --session ID] [--json]
+symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID] [--json]
+symphron item list --record NAME [--json]
 ```
 
 Each command holds the ledger folder's lock, validates the whole change before writing, appends one version of the item (or, for `item read`, the next version of the reading in `readings.jsonl`), and rewrites the body from the ledger. Earlier versions stay. With both `--agent` and `--session` the writer is the agent and session; with neither it is the person; with only one the command refuses. `item add` and `item change` refuse a result that lacks a field its level requires. Do not edit the body by hand: before appending, each item command compares the body with the text the ledger generates and, when they differ, stops naming the first differing lines and writes nothing. `symphron record render --record NAME` writes the generated body again from the ledger, replacing a hand edit.
@@ -108,6 +108,42 @@ Session ids narrow a record rather than scope it. `record status` and `install -
 Hermes runs its hooks in its gateway process, so if you set `SYMPHRON_HOME`, set it where the gateway starts; `--check` prints the folder it read, which is not necessarily the gateway's.
 
 The ledgers (the items and their versions, your stored words, the questions Claude Code agents showed you, the versions of each reading and a log of deliveries) are kept under `records/<name>/` in the folder that holds the configuration: `~/.config/symphron/` unless `SYMPHRON_HOME` names another folder. The projection is built from the items ledger and the readings ledger; a missing or deleted body does not stop it.
+
+## What commands print
+
+A command that reports a result prints a frame for a person at a terminal, and with `--json` one JSON document for a script. Both come from the same result and carry the same facts and exit status. The first line of a frame names the command and its state: `ok` (it did what was asked), `waiting` (the result waits on you) or `refused` (it did not). Labelled fields follow, aligned in one column, and a `next` field names the command to run next. A refusal states its problem as a title line, then `evidence`, `impact` and `fix`:
+
+```text
+symphron item change: ok
+item  C-1 v2 change (active)
+```
+
+```text
+symphron item change: refused
+nothing to change; give --level, --field, --applies or --everywhere
+impact  no item was changed
+fix     fix the fault named above, then run the command again
+```
+
+With `--json`, standard output holds that one JSON object and nothing else: `schema_version`, `ok`, `command`, then the command's own keys, or a `problem` object with `title`, `evidence`, `impact` and `fix`. A script reads this document; the frame's layout is for people and changes with the terminal width.
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "symphron item list",
+  "items": [
+    {
+      "id": "C-1",
+      "level": "constraint",
+      "state": "active",
+      "applies": null
+    }
+  ]
+}
+```
+
+On a terminal, a frame's values wrap to the terminal width and its state is coloured; in a pipe it is plain text, unwrapped and uncut. `--version` and `convention` keep their text output, and with `--json` add a document carrying `version` or `text`. Diagnostics that are not a result go to standard error: readable on a terminal, one JSON object per line in a pipe, with `LOG_FORMAT=human` or `LOG_FORMAT=json` choosing the form.
 
 ## Daily use
 
@@ -145,7 +181,7 @@ ones; when the projection is at its budget the section is shortened or left out.
 The agent gives the remaining messages a destination with:
 
 ```text
-symphron destination set --record NAME --message ID (--item ITEM | --none REASON) --agent AGENT --session ID
+symphron destination set --record NAME --message ID (--item ITEM | --none REASON) --agent AGENT --session ID [--json]
 ```
 
 `symphron destination list [--record NAME] [--limit N]` applies the acknowledgement rule and prints

@@ -534,8 +534,8 @@ class Trust(unittest.TestCase):
         text = self.run_check()
         self.assertIn("UserPromptSubmit present (modified)", text)
         self.assertIn("pre_llm_call present (not approved)", text)
-        self.assertIn("fix: start `codex`", text)
-        self.assertIn("fix: start `hermes chat`", text)
+        self.assertIn("start `codex`", text)
+        self.assertIn("start `hermes chat`", text)
 
     def test_the_json_output_carries_the_trust_states(self):
         report = json.loads(self.run_check("--json"))

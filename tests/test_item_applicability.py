@@ -288,19 +288,21 @@ class ItemListCli(unittest.TestCase):
 
     def test_applies_and_everywhere_through_the_cli(self):
         code, out = self.run_cli(*self.add_args("T-1", "--applies", "src", "--applies", "docs"))
-        self.assertEqual((code, out), (0, "T-1 v1 create (active)\n"))
+        self.assertEqual((code, out), (0, "symphron item add: ok\nitem  T-1 v1 create (active)\n"))
         self.assertEqual(load(self.ledgers)["T-1"]["applies"], ["src", "docs"])
         code, out = self.run_cli(
             "item", "change", "--record", "invented", "--id", "T-1", "--everywhere"
         )
-        self.assertEqual((code, out), (0, "T-1 v2 change (active)\n"))
+        self.assertEqual(
+            (code, out), (0, "symphron item change: ok\nitem  T-1 v2 change (active)\n")
+        )
         self.assertNotIn("applies", load(self.ledgers)["T-1"])
         code, out = self.run_cli(*self.add_args("T-2"))
         self.assertEqual(code, 0)
 
     def test_add_everywhere_through_the_cli(self):
         code, out = self.run_cli(*self.add_args("T-1", "--everywhere"))
-        self.assertEqual((code, out), (0, "T-1 v1 create (active)\n"))
+        self.assertEqual((code, out), (0, "symphron item add: ok\nitem  T-1 v1 create (active)\n"))
         self.assertNotIn("applies", load(self.ledgers)["T-1"])
 
     def test_item_list_prints_each_item_and_where_it_applies(self):
@@ -309,7 +311,12 @@ class ItemListCli(unittest.TestCase):
         code, out = self.run_cli("item", "list", "--record", "invented")
         self.assertEqual(
             (code, out),
-            (0, "T-1 task active: src, docs\nT-2 task active: everywhere\n"),
+            (
+                0,
+                "symphron item list: ok\n"
+                "T-1  task active: src, docs\n"
+                "T-2  task active: everywhere\n",
+            ),
         )
 
     def test_usage_lists_the_flags(self):

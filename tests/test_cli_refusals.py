@@ -2,6 +2,7 @@
 their configuration as it was; on invented records only."""
 
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -68,7 +69,7 @@ class RefusedFlags(unittest.TestCase):
         for argv in (
             ["record"],
             ["record", "remove"],
-            ["record", "status", "--json"],
+            ["record", "status", "extra"],
             ["record", "init", "--body"],
             ["record", "init", "--body", "--scope", scope],
             ["record", "init", "--colour", "red"],
@@ -94,50 +95,59 @@ class RefusedFlags(unittest.TestCase):
             with self.subTest(argv=argv):
                 code, out = self.run_cli(*argv)
                 self.assertEqual(code, 1)
-                self.assertIn("symphron record: ", out)
+                self.assertTrue(out.startswith("symphron record extend: refused\n"), out)
                 self.assertIn(fault, out)
         (self.home / "config.toml").write_text("not: [valid toml\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 1)
-        self.assertIn("symphron record: ", out)
+        self.assertTrue(out.startswith("symphron record status: refused\n"), out)
         self.assertIn("is not valid TOML", out)
 
     def test_top_level_usage_lists_every_command_and_its_flags(self):
         (self.home / "config.toml").unlink()
         code, out = self.run_cli()
         self.assertEqual(code, 2)
+        usage = [
+            "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard"
+            " input)",
+            "       symphron install [--apply|--uninstall|--check] [--reply-form PATH]"
+            " [--output-style PATH] [--json]",
+            "       symphron convention [--json]  (prints the convention for agents)",
+            "       symphron record init --body PATH (--scope DIR | --session ID |"
+            " --conversation ID)... [--new] --until YYYY-MM-DD [--json]",
+            "       symphron record extend --name NAME --until YYYY-MM-DD [--json]",
+            "       symphron record import --record NAME [--json]",
+            "       symphron record render --record NAME [--json]",
+            "       symphron record status [--json]",
+            "       symphron destination set --record NAME --message ID (--item ITEM |"
+            " --none REASON) --agent AGENT --session ID [--json]",
+            "       symphron destination list [--record NAME] [--limit N] [--json]",
+            "       symphron item add --record NAME --id ID --level LEVEL [--state STATE]"
+            " [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]..."
+            " [--everywhere] [--agent AGENT --session ID] [--json]",
+            "       symphron item change --record NAME --id ID [--level LEVEL]"
+            " [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere]"
+            " [--agent AGENT --session ID] [--json]",
+            "       symphron item read --record NAME --id ID --text TEXT"
+            " [--agent AGENT --session ID] [--json]",
+            "       symphron item state --record NAME --id ID --state STATE"
+            " [--agent AGENT --session ID] [--json]",
+            "       symphron item withdraw --record NAME --id ID [--agent AGENT"
+            " --session ID] [--json]",
+            "       symphron item split --record NAME --id ID --into ID [--into ID]..."
+            " [--agent AGENT --session ID] [--json]",
+            "       symphron item list --record NAME [--json]",
+            "       symphron --version [--json]",
+        ]
         self.assertEqual(
             out.splitlines(),
             [
-                "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard"
-                " input)",
-                "       symphron install [--apply|--uninstall|--check] [--reply-form PATH]"
-                " [--output-style PATH] [--json]",
-                "       symphron convention  (prints the convention for agents)",
-                "       symphron record init --body PATH (--scope DIR | --session ID |"
-                " --conversation ID)... [--new] --until YYYY-MM-DD",
-                "       symphron record extend --name NAME --until YYYY-MM-DD",
-                "       symphron record import --record NAME",
-                "       symphron record render --record NAME",
-                "       symphron record status",
-                "       symphron destination set --record NAME --message ID (--item ITEM |"
-                " --none REASON) --agent AGENT --session ID",
-                "       symphron destination list [--record NAME] [--limit N]",
-                "       symphron item add --record NAME --id ID --level LEVEL [--state STATE]"
-                " [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]..."
-                " [--everywhere] [--agent AGENT --session ID]",
-                "       symphron item change --record NAME --id ID [--level LEVEL]"
-                " [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere]"
-                " [--agent AGENT --session ID]",
-                "       symphron item read --record NAME --id ID --text TEXT"
-                " [--agent AGENT --session ID]",
-                "       symphron item state --record NAME --id ID --state STATE"
-                " [--agent AGENT --session ID]",
-                "       symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]",
-                "       symphron item split --record NAME --id ID --into ID [--into ID]..."
-                " [--agent AGENT --session ID]",
-                "       symphron item list --record NAME",
-                "       symphron --version",
+                "symphron: refused",
+                "no command is named",
+                "evidence  (no arguments)",
+                "impact    nothing changed",
+                "fix       " + usage[0],
+                *["          " + line for line in usage[1:]],
             ],
         )
 
@@ -212,6 +222,111 @@ class RefusedFlags(unittest.TestCase):
                 code, out = self.run_cli(*arguments)
                 self.assertEqual(code, 2)
                 self.assertIn("usage:", out)
+
+
+class JsonRefusals(RefusedFlags):
+    """Every command's refusal as a JSON document on standard output, standard error empty."""
+
+    def run_json(self, *arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(self.home)}),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = main(list(arguments))
+        return code, out.getvalue(), err.getvalue()
+
+    def assert_refusal(self, arguments, code, command):
+        exit_code, out, err = self.run_json(*arguments)
+        self.assertEqual(exit_code, code, out)
+        self.assertEqual(err, "")
+        document = json.loads(out)
+        self.assertEqual(list(document), ["schema_version", "ok", "command", "problem"])
+        self.assertEqual(
+            (document["schema_version"], document["ok"], document["command"]),
+            (1, False, command),
+        )
+        self.assertEqual(list(document["problem"]), ["title", "evidence", "impact", "fix"])
+        self.assertTrue(document["problem"]["title"])
+        self.assertTrue(document["problem"]["fix"])
+        return document["problem"]
+
+    def test_each_command_refuses_usage_in_json_and_exits_two(self):
+        for arguments, command, title in (
+            (["--json"], "symphron", "no command is named"),
+            (["install", "--bogus", "--json"], "symphron install", "invalid arguments"),
+            (["record", "--json"], "symphron record", "invalid arguments"),
+            (["destination", "--json"], "symphron destination", "invalid arguments"),
+            (["item", "--json"], "symphron item", "invalid arguments"),
+        ):
+            with self.subTest(arguments=arguments):
+                problem = self.assert_refusal(arguments, 2, command)
+                self.assertEqual(problem["title"], title)
+                self.assertIn("usage:", problem["fix"])
+
+    def test_each_command_refuses_a_fault_in_json_and_exits_one(self):
+        missing = self.home.parent / "missing.md"
+        problem = self.assert_refusal(
+            ["install", "--reply-form", str(missing), "--json"], 1, "symphron install"
+        )
+        self.assertIn("cannot be read", problem["title"])
+        (self.home / "config.toml").write_text("not: [valid toml\n", encoding="utf-8")
+        for arguments, command in (
+            (["record", "status", "--json"], "symphron record status"),
+            (["destination", "list", "--json"], "symphron destination list"),
+            (
+                [
+                    "item",
+                    "add",
+                    "--record",
+                    "invented",
+                    "--id",
+                    "D-2",
+                    "--level",
+                    "decision",
+                    "--json",
+                ],
+                "symphron item add",
+            ),
+        ):
+            with self.subTest(arguments=arguments):
+                problem = self.assert_refusal(arguments, 1, command)
+                self.assertIn("TOML", problem["title"])
+
+    def test_a_refusal_document_keeps_the_command_name_of_the_subcommand(self):
+        code, out, err = self.run_json(
+            "record", "extend", "--name", "absent", "--until", "2099-12-31", "--json"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        document = json.loads(out)
+        self.assertEqual(document["command"], "symphron record extend")
+        self.assertEqual(document["problem"]["impact"], "the record was not changed")
+
+    def test_listing_commands_emit_their_document_in_json(self):
+        ledgers = self.home / "records" / "invented"
+        ledgers.mkdir(parents=True)
+        (ledgers / "items.jsonl").write_text("", encoding="utf-8")
+        for arguments, command, key in (
+            (["record", "status", "--json"], "symphron record status", "records"),
+            (["destination", "list", "--json"], "symphron destination list", "messages"),
+            (["item", "list", "--record", "invented", "--json"], "symphron item list", "items"),
+        ):
+            with self.subTest(arguments=arguments):
+                code, out, err = self.run_json(*arguments)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(err, "")
+                document = json.loads(out)
+                self.assertEqual(list(document), ["schema_version", "ok", "command", key])
+                self.assertEqual((document["ok"], document["command"]), (True, command))
+                self.assertIsInstance(document[key], list)
+        code, out, err = self.run_json("record", "status", "--json")
+        self.assertEqual([record["name"] for record in json.loads(out)["records"]], ["invented"])
+        code, out, err = self.run_json("destination", "list", "--json")
+        self.assertEqual(json.loads(out)["messages"], [])
+        code, out, err = self.run_json("item", "list", "--record", "invented", "--json")
+        self.assertEqual(json.loads(out)["items"], [])
 
 
 if __name__ == "__main__":

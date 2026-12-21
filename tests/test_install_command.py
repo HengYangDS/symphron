@@ -32,9 +32,11 @@ class Command(InstallCase):
 
     def assert_refused(self, *argv):
         before = self.digest(CLAUDE)
-        code, _, err = self.call(*argv)
+        code, out, err = self.call(*argv)
         self.assertEqual(code, 2)
-        self.assertIn("usage: symphron install", err)
+        self.assertEqual(err, "")
+        self.assertTrue(out.startswith("symphron install: refused\n"), out)
+        self.assertIn("usage: symphron install", out)
         self.assertEqual(self.digest(CLAUDE), before)
         self.assertEqual(self.runs(), [])
 
@@ -70,12 +72,9 @@ class Command(InstallCase):
         apply(self.home, self.state)
         (self.state / "config.toml").write_text("not: [valid toml\n", encoding="utf-8")
         text = self.run_command("install", "--check")
-        faults = [line for line in text.splitlines() if line.startswith("  record ")]
+        faults = [line for line in text.splitlines() if line.startswith("record —")]
         self.assertEqual(len(faults), 1)
-        self.assertTrue(
-            faults[0].startswith(f"  record —: {self.state / 'config.toml'} is not valid TOML ("),
-            faults[0],
-        )
+        self.assertIn(f"{self.state / 'config.toml'} is not valid TOML (", faults[0])
 
     def run_command(self, *argv):
         code, out, err = self.call(*argv)
@@ -87,7 +86,7 @@ class Command(InstallCase):
         text = self.run_command("install", "--check")
         self.assertEqual(
             [line for line in text.splitlines() if line.startswith("unreleased run")],
-            ["unreleased run 20260101T000000Z-1 (no manifest)"],
+            ["unreleased run 20260101T000000Z-1       no manifest"],
         )
 
     def test_the_check_prints_an_unreleased_run_with_a_manifest(self):
@@ -96,7 +95,7 @@ class Command(InstallCase):
         text = self.run_command("install", "--check")
         self.assertEqual(
             [line for line in text.splitlines() if line.startswith("unreleased run")],
-            [f"unreleased run {run}"],
+            [f"unreleased run {run}  manifest present"],
         )
 
     def test_the_apply_text_lists_each_agent_and_records_the_run(self):
@@ -105,10 +104,12 @@ class Command(InstallCase):
         self.assertEqual(
             text.splitlines(),
             [
-                f"claude-code: {self.home / CLAUDE} — written",
-                f"codex: {self.home / CODEX_HOOKS} — written",
-                f"hermes: {self.home / '.hermes/config.yaml'} — absent",
-                f"run {run} recorded; `symphron install --uninstall` removes it",
+                "symphron install: ok",
+                f"claude-code  {self.home / CLAUDE} — written",
+                f"codex        {self.home / CODEX_HOOKS} — written",
+                f"hermes       {self.home / '.hermes/config.yaml'} — absent",
+                f"run          {run} recorded",
+                "next         symphron install --uninstall",
             ],
         )
 
@@ -123,23 +124,33 @@ class Command(InstallCase):
 
     def test_the_command_prints_an_install_fault_and_returns_one(self):
         missing = Path(self.folder.name) / "missing.md"
-        code, _, err = self.call("install", "--reply-form", str(missing))
+        code, out, err = self.call("install", "--reply-form", str(missing))
         self.assertEqual(code, 1)
-        self.assertIn("symphron install:", err)
+        self.assertEqual(err, "")
+        self.assertTrue(out.startswith("symphron install: refused\n"), out)
+        self.assertIn(f"{missing} cannot be read as UTF-8 text", out)
+
+    def uninstall_line(self, text, label):
+        """The frame line for one label."""
+        return next(line for line in text.splitlines() if line.startswith(label))
 
     def test_the_uninstall_text_names_each_restored_file_and_no_run_left(self):
         before = {relative: self.digest(relative) for relative in (CLAUDE, CODEX_HOOKS)}
         apply(self.home, self.state, reply_form=self.reply())
         text = self.run_command("install", "--uninstall")
+        self.assertEqual(text.splitlines()[0], "symphron install: ok")
         for relative, digest in before.items():
             with self.subTest(file=relative):
-                self.assertIn(
-                    f"{self.home / relative}: restored (before {digest}; now {digest})\n", text
+                line = self.uninstall_line(text, str(self.home / relative))
+                self.assertEqual(
+                    line.split(),
+                    [str(self.home / relative), "restored"]
+                    + f"(before {digest}; now {digest})".split(),
                 )
         # a file the install created is removed, and its line carries no hashes
-        self.assertIn(f"{self.home / CODEX_AGENTS}: restored\n", text)
+        self.assertIn(f"{self.home / CODEX_AGENTS}", text)
         self.assertFalse((self.home / CODEX_AGENTS).exists())
-        self.assertTrue(text.endswith("runs: \n"), text)
+        self.assertEqual(text.splitlines()[-1].split(), ["runs", "none"])
         self.assertEqual(self.runs(), [])
 
     def test_the_uninstall_text_names_the_before_and_now_hashes_of_a_changed_file(self):
@@ -156,7 +167,9 @@ class Command(InstallCase):
             if ".claude/settings.json" in line and "mismatch" in line
         )
         self.assertEqual(
-            line, f"{self.home / CLAUDE}: mismatch (before {before_hash}; now {after_hash})"
+            line.split(),
+            [str(self.home / CLAUDE), "mismatch"]
+            + f"(before {before_hash}; now {after_hash})".split(),
         )
 
     def test_the_uninstall_text_marks_an_absent_before_hash_as_absent(self):
@@ -167,13 +180,18 @@ class Command(InstallCase):
         line = next(
             line for line in text.splitlines() if "AGENTS.md" in line and "mismatch" in line
         )
-        self.assertEqual(line, f"{path}: mismatch (before absent; now {self.digest(CODEX_AGENTS)})")
+        self.assertEqual(
+            line.split(),
+            [str(path), "mismatch"] + f"(before absent; now {self.digest(CODEX_AGENTS)})".split(),
+        )
 
     def test_the_check_text_names_the_hashes_of_a_reply_form_that_differs(self):
         apply(self.home, self.state, reply_form=self.reply())
         changed = self.reply("Speak differently.\n")
         text = self.run_command("install", "--check", "--reply-form", str(changed))
-        lines = [line for line in text.splitlines() if "reply form: different" in line]
+        lines = [
+            line for line in text.splitlines() if "reply form" in line and " different (" in line
+        ]
         self.assertEqual(len(lines), 2)
         for line in lines:
             self.assertIn("source sha256:", line)
@@ -183,7 +201,11 @@ class Command(InstallCase):
         self.write(CODEX_AGENTS, "Existing.\n")
         self.write(HERMES_SOUL, "Existing.\n")
         text = self.run_command("install", "--check", "--reply-form", str(self.reply()))
-        line = next(line for line in text.splitlines() if "codex reply form: absent" in line)
+        line = next(
+            line
+            for line in text.splitlines()
+            if line.startswith("codex reply form") and " absent (" in line
+        )
         self.assertIn("source sha256:", line)
 
 

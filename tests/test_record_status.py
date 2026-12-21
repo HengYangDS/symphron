@@ -9,6 +9,26 @@ from symphron.extraction import question_key
 from symphron.record import append, word_key
 
 
+def field(out, label):
+    """The value of one field of a `record status` frame, with its detail lines below it."""
+    lines = out.splitlines()[1:]
+    for index, line in enumerate(lines):
+        if not line.startswith(label):
+            continue
+        rest = line[len(label) :]
+        if not rest.startswith(" "):
+            continue
+        indent = len(rest) - len(rest.lstrip(" "))
+        details = []
+        for follow in lines[index + 1 :]:
+            if follow.startswith(" " * indent) and follow.strip():
+                details.append(follow.strip())
+            else:
+                break
+        return "\n".join([rest.strip(), *details])
+    return None
+
+
 class ReportingTheRecord(Case):
     def test_the_hint_for_no_declared_record_names_the_end_date_flag(self):
         code, out = self.run_cli("record", "status")
@@ -61,7 +81,7 @@ class ReportingTheRecord(Case):
         )
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("  destinations: 1 with one, 1 without, 0 by rule\n", out)
+        self.assertEqual(field(out, "destinations"), "1 with one, 1 without, 0 by rule")
 
     def test_status_reports_unresolved_restatements(self):
         self.body.write_text(
@@ -92,14 +112,16 @@ class ReportingTheRecord(Case):
         )
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("  unresolved restatements: 1\n", out)
-        self.assertIn(f"    rec-a1 fits D-1, D-2: {text}\n", out)
+        self.assertEqual(
+            field(out, "unresolved restatements").splitlines(),
+            ["1", f"rec-a1 fits D-1, D-2: {text}"],
+        )
 
     def test_status_says_when_there_are_no_unresolved_restatements(self):
         self.write_config(scope=[self.inside])
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("  unresolved restatements: none\n", out)
+        self.assertEqual(field(out, "unresolved restatements"), "none")
 
     def test_status_reports_a_damaged_question_log_not_crashes(self):
         self.write_config(scope=[self.inside])
@@ -107,7 +129,7 @@ class ReportingTheRecord(Case):
         (ledgers / "questions.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("  unresolved restatements: cannot be read", out)
+        self.assertTrue(field(out, "unresolved restatements").startswith("cannot be read"))
 
     def test_status_reports_a_damaged_destinations_ledger_not_crashes(self):
         self.write_config(scope=[self.inside])
@@ -116,7 +138,7 @@ class ReportingTheRecord(Case):
         (ledgers / "destinations.jsonl").write_text('{"kind": "destination"}\n', encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("  destinations: cannot be read", out)
+        self.assertTrue(field(out, "destinations").startswith("cannot be read"))
 
     def test_status_reports_a_damaged_words_ledger_not_crashes(self):
         self.write_config(scope=[self.inside])
@@ -125,7 +147,7 @@ class ReportingTheRecord(Case):
         (ledgers / "words.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("  destinations: cannot be read", out)
+        self.assertTrue(field(out, "destinations").startswith("cannot be read"))
 
     def test_status_names_an_expired_record(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
@@ -160,8 +182,8 @@ class ReportingTheRecord(Case):
         self.body.write_text("\n".join(lines) + "\n", encoding="utf-8")
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("items: 1 (1 active)", out)
-        self.assertIn("body changed outside the product: line 5:", out)
+        self.assertEqual(field(out, "items"), "1 (1 active)")
+        self.assertTrue(field(out, "body changed outside the product").startswith("line 5:"))
         self.assertIn("changed outside the product", out)
 
     def test_status_reports_a_record_without_an_items_ledger(self):
@@ -172,8 +194,8 @@ class ReportingTheRecord(Case):
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
         self.assertIn("symphron record import --record NAME", out)
-        self.assertNotIn("items:", out)
-        self.assertNotIn("body defects", out)
+        self.assertIsNone(field(out, "items"))
+        self.assertIsNone(field(out, "body defects"))
 
     def test_status_reports_a_damaged_items_ledger_not_crashes(self):
         self.write_config(scope=[self.inside])
@@ -201,21 +223,27 @@ class ReportingTheRecord(Case):
             {"state": "done", "updated_at": "2031-01-01T18:15:00Z"},
             "2031-01-01T18:20:00Z",
         )
-        self.assertIn(f"ledger update: 2031-01-02 00:00:00{OFFSET} done", out)
-        self.assertIn(f"last delivery: 2031-01-02 00:05:00{OFFSET}, 120 characters", out)
+        self.assertEqual(
+            field(out, "ledger update"),
+            f"2031-01-02 00:00:00{OFFSET} done; "
+            f"last delivery: 2031-01-02 00:05:00{OFFSET}, 120 characters",
+        )
 
     def test_a_failed_update_with_bytes_behind_states_its_time_in_local_time(self):
         failed = {"state": "failed", "failed_at": "2031-01-01T18:30:00Z", "behind": 10}
         out = self.status_in_zone(failed, "2031-01-01T18:20:00Z")
-        self.assertIn(
-            f"update: 2031-01-02 00:15:00{OFFSET} failed, 10 bytes still to be read",
-            out,
+        self.assertTrue(
+            field(out, "ledger update").startswith(
+                f"2031-01-02 00:15:00{OFFSET} failed, 10 bytes still to be read"
+            )
         )
 
     def test_a_stored_time_the_hook_did_not_stamp_is_shown_as_stored(self):
         out = self.status_in_zone({"state": "done", "updated_at": "yesterday"}, "2031-01-01 18:20")
-        self.assertIn("ledger update: yesterday done", out)
-        self.assertIn("last delivery: 2031-01-01 18:20, 120 characters", out)
+        self.assertEqual(
+            field(out, "ledger update"),
+            "yesterday done; last delivery: 2031-01-01 18:20, 120 characters",
+        )
 
 
 class BodyDefects(Case):
@@ -234,7 +262,7 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 3", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "3")
         self.assertIn("T-1 (task) lacks Carrier", out)
         self.assertIn("T-1 (task) lacks Plan", out)
         self.assertIn("C-1 (constraint) lacks Held by", out)
@@ -249,7 +277,7 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 1", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "1")
         self.assertIn("T-1 (task) Plan notes/plan.md does not name it", out)
 
     def test_a_plan_that_names_the_item_is_not_a_defect(self):
@@ -261,7 +289,7 @@ class BodyDefects(Case):
             encoding="utf-8",
         )
         self.write_config(scope=[self.inside])
-        self.assertIn("body defects: none", self.status())
+        self.assertEqual(field(self.status(), "body defects").splitlines()[0], "none")
 
     def test_none_with_a_reason_counts_as_present(self):
         self.body.write_text(
@@ -270,12 +298,12 @@ class BodyDefects(Case):
             encoding="utf-8",
         )
         self.write_config(scope=[self.inside])
-        self.assertIn("body defects: none", self.status())
+        self.assertEqual(field(self.status(), "body defects").splitlines()[0], "none")
 
     def test_an_item_not_in_force_is_not_checked(self):
         self.body.write_text("### T-1 · task · done\n\n- Words: 「Shipped.」\n", encoding="utf-8")
         self.write_config(scope=[self.inside])
-        self.assertIn("body defects: none", self.status())
+        self.assertEqual(field(self.status(), "body defects").splitlines()[0], "none")
 
     def test_a_plan_in_the_repository_root_is_found_from_a_body_below_it(self):
         (self.root / ".git").mkdir()
@@ -288,7 +316,7 @@ class BodyDefects(Case):
             encoding="utf-8",
         )
         self.write_config(scope=[self.inside])
-        self.assertIn("body defects: none", self.status())
+        self.assertEqual(field(self.status(), "body defects").splitlines()[0], "none")
 
     def test_a_plan_file_that_is_missing_is_listed(self):
         self.body.write_text(
@@ -298,7 +326,7 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 1", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "1")
         self.assertIn("T-1 (task) Plan notes/gone.md does not name it", out)
 
     def test_a_plan_file_that_cannot_be_decoded_is_listed_not_crashed(self):
@@ -311,7 +339,7 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 1", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "1")
         self.assertIn("T-1 (task) Plan notes/plan.md does not name it", out)
 
     def test_an_empty_field_is_missing(self):
@@ -322,7 +350,7 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 1", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "1")
         self.assertIn("T-1 (task) lacks Carrier", out)
 
     def test_a_plan_that_names_no_file_is_listed(self):
@@ -333,7 +361,7 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 1", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "1")
         self.assertIn("T-1 (task) Plan the suite is the plan names no .md file", out)
 
     def test_a_plan_naming_an_identifier_that_only_starts_alike_is_listed(self):
@@ -348,5 +376,5 @@ class BodyDefects(Case):
         )
         self.write_config(scope=[self.inside])
         out = self.status()
-        self.assertIn("body defects: 1", out)
+        self.assertEqual(field(out, "body defects").splitlines()[0], "1")
         self.assertIn("T-1 (task) Plan notes/plan.md does not name it", out)

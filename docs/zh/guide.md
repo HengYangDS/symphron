@@ -76,13 +76,13 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
 改动条目用 `symphron item` 命令：
 
 ```text
-symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
-symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID]
-symphron item read --record NAME --id ID --text TEXT [--agent AGENT --session ID]
-symphron item state --record NAME --id ID --state STATE [--agent AGENT --session ID]
-symphron item withdraw --record NAME --id ID [--agent AGENT --session ID]
-symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID]
-symphron item list --record NAME
+symphron item add --record NAME --id ID --level LEVEL [--state STATE] [--reading TEXT] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID] [--json]
+symphron item change --record NAME --id ID [--level LEVEL] [--field LABEL=VALUE]... [--applies PATTERN]... [--everywhere] [--agent AGENT --session ID] [--json]
+symphron item read --record NAME --id ID --text TEXT [--agent AGENT --session ID] [--json]
+symphron item state --record NAME --id ID --state STATE [--agent AGENT --session ID] [--json]
+symphron item withdraw --record NAME --id ID [--agent AGENT --session ID] [--json]
+symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID] [--json]
+symphron item list --record NAME [--json]
 ```
 
 每条命令先持有账本目录的锁，把整个改动校验完再写，追加这个条目的一版（`item read` 则是往 `readings.jsonl` 追加理解的下一版），再从账本重写正文。早先的版本都留着。`--agent` 和 `--session` 都给了，记录人就是该 Agent 和会话；都没给，记录人是本人；只给一个，命令拒绝。`item add` 和 `item change` 碰到结果缺少所在层级要求的字段时拒绝。不要手工改正文：每次追加前，条目命令都把正文和账本生成的文字逐行比对，不一样就停下，点名最先不同的几行，什么也不写。`symphron record render --record NAME` 从账本重新写出正文，覆盖手工的改动。
@@ -108,6 +108,42 @@ symphron record init --body /absolute/path/to/record.md --scope /absolute/path/t
 Hermes 的钩子在它的网关进程里运行，所以要设 `SYMPHRON_HOME`，就得在网关启动的环境里设；`--check` 会打印它自己读的是哪个目录，那不一定是网关读的目录。
 
 账本（条目及其各版本、存下的原话、Claude Code 里 Agent 问过你的问题、每条理解的各个版本、送达日志）放在配置文件所在目录的 `records/<name>/` 下；这个目录默认是 `~/.config/symphron/`，设了 `SYMPHRON_HOME` 时以它指的目录为准。投影由条目账本和理解账本生成；正文缺失或被删掉，投影照样能出。
+
+## 命令打印什么
+
+报告结果的命令，在终端上给人看的是一份 frame，加 `--json` 时给脚本的是一个 JSON 文档。两者出自同一个结果，事实和退出码都一样。frame 的第一行写明命令和状态：`ok`（做完了）、`waiting`（在等你）、`refused`（没有做）。后面是带标签的字段，值对齐在一列，`next` 写明接下来要运行的命令。拒绝时先写一行问题，再列 `evidence`、`impact` 和 `fix`：
+
+```text
+symphron item change: ok
+item  C-1 v2 change (active)
+```
+
+```text
+symphron item change: refused
+nothing to change; give --level, --field, --applies or --everywhere
+impact  no item was changed
+fix     fix the fault named above, then run the command again
+```
+
+加 `--json` 时，标准输出只有这一个 JSON 对象：先是 `schema_version`、`ok`、`command`，然后是这条命令自己的键，或者一个 `problem` 对象，里面有 `title`、`evidence`、`impact` 和 `fix`。脚本读的是这个文档；frame 的版式是给人看的，会随终端宽度变化。
+
+```json
+{
+  "schema_version": 1,
+  "ok": true,
+  "command": "symphron item list",
+  "items": [
+    {
+      "id": "C-1",
+      "level": "constraint",
+      "state": "active",
+      "applies": null
+    }
+  ]
+}
+```
+
+在终端上，frame 的值按终端宽度换行，状态带颜色；输出接到管道时不带颜色，也不换行、不截断。`--version` 和 `convention` 的文本输出不变，加 `--json` 时多给一个文档，分别带 `version` 或 `text`。不属于结果的诊断写到标准错误：终端上是可读的一行，管道上每行一个 JSON 对象，可以用 `LOG_FORMAT=human` 或 `LOG_FORMAT=json` 指定。
 
 ## 平时怎么用
 
@@ -140,7 +176,7 @@ Symphron 按文字把复述绑到条目上：文字恰好是一个条目的最�
 剩下的消息由 Agent 用下面的命令记下目的地：
 
 ```text
-symphron destination set --record NAME --message ID (--item ITEM | --none REASON) --agent AGENT --session ID
+symphron destination set --record NAME --message ID (--item ITEM | --none REASON) --agent AGENT --session ID [--json]
 ```
 
 `symphron destination list [--record NAME] [--limit N]` 先套用确认规则，再按从早到晚打印仍没有目的地
