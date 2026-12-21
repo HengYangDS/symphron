@@ -215,7 +215,7 @@ class GuideFiles(unittest.TestCase):
         for language in LANGUAGES:
             with self.subTest(language=language):
                 text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
-                self.assertIsNone(re.search(r"\b\d+\.\d+(\.\d+)?\b(?<!2\.0)", text))
+                self.assertEqual(re.findall(r"\b\d+\.\d+(?:\.\d+)?\b", text), ["2.0", "2.0"])
                 self.assertIn("CHANGELOG.md", text)
 
     def test_the_readmes_and_guides_name_the_destinations_section(self):
@@ -335,9 +335,17 @@ class CaseProjections(unittest.TestCase):
         found = problems(text.replace(block, ""), steps)
         self.assertEqual(found, ["corrected: no projection block"])
 
-    def test_the_corrected_step_shows_no_reading(self):
+    def test_the_corrected_step_block_is_its_whole_projection(self):
         text = (DOCS / "en" / "case.md").read_text(encoding="utf-8")
-        self.assertNotIn("C-1 reading", "\n".join(blocks(text)[1]))
+        self.assertEqual(
+            blocks(text)[1],
+            [
+                "## Basis",
+                "- T-1 task: 「Add paging to the order list.」 ⊘C-1",
+                "- C-1 constraint: 「Until 2.0, don't break the public API.」",
+                "## To confirm",
+            ],
+        )
 
 
 if __name__ == "__main__":

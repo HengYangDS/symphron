@@ -31,25 +31,39 @@ class Packaging(unittest.TestCase):
             {"targets": {"wheel": {"packages": ["src/symphron"]}}},
         )
 
-    def test_no_data_file_is_ignored(self):
-        # hatchling leaves out what the repository ignores, so no data file may match an ignore line
+    def test_the_wheel_takes_every_data_file(self):
+        # hatchling leaves out what the repository ignores; the data files the package holds are
+        # the whole list below, and they are the same files the ignore lines leave.
         patterns = [
             line.strip().rstrip("/")
             for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.startswith("#")
         ]
-        data = [
+        data = sorted(
             p.relative_to(PACKAGE)
             for p in PACKAGE.rglob("*")
             if p.is_file() and p.suffix not in (".py", ".pyc") and "__pycache__" not in p.parts
+        )
+        self.assertEqual(
+            data,
+            [
+                Path("conventions.toml"),
+                Path("criteria/claude-code.toml"),
+                Path("criteria/codex.toml"),
+                Path("criteria/hermes.toml"),
+                Path("gitleaks-rules.toml"),
+            ],
+        )
+        taken = [
+            name
+            for name in data
+            if not any(
+                fnmatch(part, pattern)
+                for part in (*name.parts, name.as_posix())
+                for pattern in patterns
+            )
         ]
-        self.assertTrue(any(p.name == "conventions.toml" for p in data))
-        self.assertTrue(any(p.name == "gitleaks-rules.toml" for p in data))
-        self.assertTrue(any(p.parts[0] == "criteria" for p in data))
-        for name in data:
-            for part in (*name.parts, name.as_posix()):
-                with self.subTest(name=name.as_posix(), part=part):
-                    self.assertFalse(any(fnmatch(part, pattern) for pattern in patterns))
+        self.assertEqual(taken, data)
 
     def test_the_command_is_declared(self):
         self.assertEqual(_project()["project"]["scripts"], {"symphron": "symphron.cli:main"})

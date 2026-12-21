@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_state import Ledgers, at, said, shown
+from test_state import Ledgers, at, projected, said, shown
 
 from symphron.record import (
     BodyFault,
@@ -173,9 +173,17 @@ class Carry(unittest.TestCase):
         task = [line for line in full.text.splitlines() if "a task" in line][0]
         result = self.run_projection(budget=len(full.text) - len(task) - 1)
         self.assertEqual(result.cut, 1)
-        self.assertIn("a goal", result.text)
-        self.assertIn("a constraint", result.text)
-        self.assertNotIn("a task", result.text.split("\n", 1)[1])
+        self.assertEqual(
+            result.text,
+            projected(
+                self.body,
+                "2 items, 0 shortened, 1 cut",
+                "## Basis",
+                "- G-1 goal: 「a goal」",
+                "- C-1 constraint: 「a constraint」",
+                "## To confirm",
+            ),
+        )
 
     def test_a_never_cut_item_with_a_reading_is_shortened_not_cut(self):
         result = self.run_projection(budget=200)
@@ -264,8 +272,17 @@ class SecondReview(unittest.TestCase):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Words: 「alpha」 (「beta」).\n"
         ).text
-        basis = text.split("## To confirm")[0]
-        self.assertNotIn("beta", basis)
+        self.assertEqual(
+            text,
+            projected(
+                self.body,
+                "1 items, 0 shortened, 0 cut",
+                "## Basis",
+                "- D-1 decision: 「alpha」",
+                "## To confirm",
+                "- D-1 decision, words unverified: 「beta」",
+            ),
+        )
 
     def test_a_field_given_twice(self):
         with self.assertRaises(BodyFault):
