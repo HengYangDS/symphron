@@ -42,8 +42,9 @@ selection-equality change answered the one other non-boundary entry the same way
 - **Whole mapping for quotes.** `verify_quotes` returns one entry per quote; the two tests assert
   the whole mapping, every entry `None`, instead of asserting each key is `None`.
 - **The guide's numbers, listed.** The no-version test asserts the complete list of dotted
-  numbers in each guide (`["2.0", "2.0"]`, the example's words); a release version would change
-  the list.
+  numbers in each guide (`["2.0", "2.0"]`, the example's words). The pattern uses digit-and-dot
+  boundaries, not `\b`, so a number beside Chinese text or after a `v` is still found; a release
+  version would change the list.
 - **The packaging list, closed.** The test lists the five data files (`conventions.toml`, the
   three `criteria/*.toml` files and `gitleaks-rules.toml`) and asserts the files no ignore line
   matches equal that list. A new data file, or an ignore line that hides one, fails the equality.

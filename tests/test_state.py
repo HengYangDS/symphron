@@ -529,7 +529,10 @@ def at_seconds(minute, second):
 
 
 def projected(body, counts, *lines):
-    """The whole projection text of a body: its two header lines, then the given section lines."""
+    """The whole projection text of a body: its two header lines, then the given section lines.
+
+    The body must be the adopted, rendered body file, whose bytes are the digest the projection
+    prints."""
     digest = hashlib.sha256(Path(body).read_bytes()).hexdigest()[:8]
     return (
         f"Record {body} (sha {digest}); {counts}."
