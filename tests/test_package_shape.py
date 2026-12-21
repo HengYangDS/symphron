@@ -10,7 +10,12 @@ SRC = ROOT / "src" / "symphron"
 
 CAPABILITIES = {"reading", "record", "extraction", "delivery", "install", "screen"}
 BESIDE_THE_COMMAND = {"cli.py"}
-SCREEN_WRITES = re.compile(r"(?<![\w.])print\s*\(|sys\.(?:stdout|stderr)(?:\.buffer)?\.write\s*\(")
+SCREEN_WRITES = re.compile(
+    r"(?<![\w.])(?:builtins\.)?print\s*\("
+    r"|sys\.(?:stdout|stderr)(?:\.buffer)?\.write\s*\("
+    r"|sys\.__(?:stdout|stderr)__(?:\.buffer)?\.write\s*\("
+    r"|logging\.basicConfig\s*\(|StreamHandler\s*\("
+)
 
 
 def modules(directory):
@@ -85,9 +90,13 @@ class Layout(unittest.TestCase):
         for line in (
             'print("x")',
             'print("x", file=sys.stderr)',
+            'builtins.print("x")',
             'sys.stdout.write("x")',
             'sys.stderr.write("x")',
             'sys.stdout.buffer.write(b"x")',
+            'sys.__stdout__.write("x")',
+            "logging.basicConfig()",
+            "logging.StreamHandler(sys.stderr)",
         ):
             with self.subTest(line=line):
                 self.assertIsNotNone(SCREEN_WRITES.search(line))

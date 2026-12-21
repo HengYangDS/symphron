@@ -42,22 +42,35 @@ carry the same facts and the same exit status.
 ### Requirement: The JSON document opens with its version and outcome
 
 The JSON document SHALL be one JSON object indented by two spaces, keys in declared order, ending
-with one trailing newline. Its first two keys SHALL be `schema_version` (integer) and `ok`
-(boolean). A refusal SHALL carry a `problem` object with `title`, `evidence`, `impact` and `fix`.
+with one trailing newline. Its first four keys SHALL be `schema_version` (integer), `ok` (boolean),
+`state` (`ok`, `waiting` or `refused`) and `command` (string), in that order; `ok` is true unless
+`state` is `refused`. A command's keys SHALL NOT repeat a header key or `problem`. A refusal SHALL
+carry a `problem` object with `title`, `evidence`, `impact` and `fix`.
 
 #### Scenario: A successful document opens with the header
 
 - **WHEN** any command runs with `--json` and succeeds
-- **THEN** the object's first two keys are `schema_version` and `ok` true, in that order, followed
-  by the command's own keys in declared order, with non-ASCII text as UTF-8 characters and one
-  trailing newline
+- **THEN** the object's first four keys are `schema_version`, `ok` true, `state` `ok` and
+  `command`, in that order, followed by the command's own keys in declared order, with non-ASCII
+  text as UTF-8 characters and one trailing newline
+
+#### Scenario: A waiting document carries its state and still succeeds
+
+- **WHEN** a command runs with `--json` and waits on a person, such as an install plan
+- **THEN** the object has `ok` true and `state` `waiting`, and the exit status is 0
+
+#### Scenario: The document header keys are reserved
+
+- **WHEN** a command's own keys include `schema_version`, `ok`, `state`, `command` or `problem`
+- **THEN** building the document raises `ValueError` instead of letting the command key replace
+  the header
 
 #### Scenario: A refusal is a document with a problem
 
 - **WHEN** a command is refused with `--json`
-- **THEN** standard output holds one object with `ok` false and a `problem` whose keys `title`,
-  `evidence`, `impact` and `fix` are strings in that order, `title`, `impact` and `fix` non-empty,
-  standard error is empty, and the exit status is non-zero
+- **THEN** standard output holds one object with `ok` false, `state` `refused` and a `problem`
+  whose keys `title`, `evidence`, `impact` and `fix` are strings in that order, `title`, `impact`
+  and `fix` non-empty, standard error is empty, and the exit status is non-zero
 
 ### Requirement: The human frame names the command and state first
 

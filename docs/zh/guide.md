@@ -125,12 +125,13 @@ impact  no item was changed
 fix     fix the fault named above, then run the command again
 ```
 
-加 `--json` 时，标准输出只有这一个 JSON 对象：先是 `schema_version`、`ok`、`command`，然后是这条命令自己的键，或者一个 `problem` 对象，里面有 `title`、`evidence`、`impact` 和 `fix`。脚本读的是这个文档；frame 的版式是给人看的，会随终端宽度变化。
+加 `--json` 时，标准输出只有这一个 JSON 对象：先是 `schema_version`、`ok`、`state`、`command`，然后是这条命令自己的键，或者一个 `problem` 对象，里面有 `title`、`evidence`、`impact` 和 `fix`。`state` 是 `ok`、`waiting` 或 `refused`，除 `refused` 外 `ok` 都是 true。脚本读的是这个文档；frame 的版式是给人看的，会随终端宽度变化。
 
 ```json
 {
   "schema_version": 1,
   "ok": true,
+  "state": "ok",
   "command": "symphron item list",
   "items": [
     {

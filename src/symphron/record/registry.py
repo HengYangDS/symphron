@@ -392,5 +392,7 @@ def declare(
         else:
             adopt(ledgers, path, dt.datetime.now(dt.UTC).strftime(STAMP))
     except (ItemFault, LedgerBusy, LedgerFault, RewrittenWords) as error:
-        raise RecordFault(f"the record is declared, but {error}") from None
+        raise RecordFault(
+            f"the record is declared, but {error}", impact="the record is declared"
+        ) from None
     return _report(added, today)

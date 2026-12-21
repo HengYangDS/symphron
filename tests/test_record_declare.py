@@ -57,6 +57,22 @@ class Note(unittest.TestCase):
             )
         return code, out.getvalue()
 
+    def test_an_init_that_fails_after_declaring_says_the_record_is_declared(self):
+        replace = os.replace
+
+        def failing(source, target):
+            if Path(target) == self.body:
+                raise OSError("no room for the body")
+            return replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=failing):
+            code, out = self.init()
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("symphron record init: refused\n"), out)
+        self.assertIn("impact  the record is declared", out)
+        self.assertNotIn("the record was not changed", out)
+        self.assertIn("record", (self.home / "config.toml").read_text(encoding="utf-8"))
+
     def test_a_note_that_cannot_be_replaced_keeps_the_previous_one(self):
         self.ledgers.mkdir(parents=True)
         self.note.write_text('{"body": "previous"}\n', encoding="utf-8")

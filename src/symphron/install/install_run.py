@@ -107,6 +107,9 @@ class Run:
             except OSError as error:
                 errors.append(f"{item['file']} ({error})")
         if errors:
-            raise InstallFault(f"the run could not be restored at: {', '.join(errors)}")
+            raise InstallFault(
+                f"the run could not be restored at: {', '.join(errors)}",
+                impact="the files named above may still hold this run's changes",
+            )
         if self.started and self.root.exists():
             shutil.rmtree(self.root)

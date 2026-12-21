@@ -44,9 +44,27 @@ class Command(InstallCase):
         code, out, _ = self.call("install", "--json")
         self.assertEqual(code, 0)
         report = json.loads(out)
+        self.assertEqual(list(report)[:4], ["schema_version", "ok", "state", "command"])
+        self.assertEqual(
+            (report["ok"], report["state"], report["command"]),
+            (True, "waiting", "symphron install"),
+        )
         self.assertEqual(
             [agent["name"] for agent in report["agents"]], ["claude-code", "codex", "hermes"]
         )
+
+    def test_the_check_document_keeps_the_command_header_and_names_the_program(self):
+        apply(self.home, self.state)
+        with mock.patch(
+            "symphron.install.check.shutil.which", return_value="/invented/bin/symphron"
+        ):
+            code, out, err = self.call("install", "--check", "--json")
+        self.assertEqual((code, err), (0, ""))
+        document = json.loads(out)
+        self.assertEqual(list(document)[:4], ["schema_version", "ok", "state", "command"])
+        self.assertEqual(document["command"], "symphron install")
+        self.assertIn(document["state"], ("ok", "waiting"))
+        self.assertEqual(document["symphron"], "/invented/bin/symphron")
 
     def test_the_command_refuses_two_operations(self):
         self.assert_refused("install", "--apply", "--uninstall")

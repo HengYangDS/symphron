@@ -166,6 +166,8 @@ class Layout(unittest.TestCase):
         for line in lines:
             self.assertLessEqual(width(line), 80, line)
         self.assertTrue(all(line.startswith("      ") for line in lines[2:]))
+        wrapped = "".join(line[6:] for line in lines[1:])
+        self.assertEqual("".join(wrapped.split()), "".join(value.split()))
 
     def test_the_terminal_width_is_read_before_columns(self):
         out = Terminal(columns=50)
@@ -182,6 +184,18 @@ class Layout(unittest.TestCase):
         text = self.emit_text(result, out, terminal_environment(COLUMNS="48"))
         self.assertTrue(all(width(line) <= 48 for line in text.splitlines()))
         self.assertGreater(len(text.splitlines()), 2)
+        wrapped = "".join(line[6:] for line in text.splitlines()[1:])
+        self.assertEqual("".join(wrapped.split()), "".join(value.split()))
+
+    def test_a_space_right_after_the_width_breaks_the_line_there(self):
+        out = Terminal()
+        value = "x" * 10 + " " + "y" * 10 + " zzz"
+        result = Result(command="symphron x", state="ok", fields=(Field("note", value),))
+        text = self.emit_text(result, out, terminal_environment(COLUMNS="27"))
+        self.assertEqual(
+            text.splitlines()[1:],
+            ["note  " + "x" * 10 + " " + "y" * 10, "      zzz"],
+        )
 
     def test_a_narrow_terminal_stacks_each_label_above_its_value(self):
         out = Terminal()

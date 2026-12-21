@@ -76,11 +76,17 @@ did not do what was asked). Exit status is 0 for `ok` and `waiting`, 2 for a usa
 for a fault refusal. Both renderings carry the same facts; the document adds structure.
 
 The JSON document is one object on standard output: `schema_version` (integer 1), `ok` (boolean),
-`command`, then the command's own keys in declared order, or `problem` for a refusal. It is
-written with `indent=2`, `ensure_ascii=False` and one trailing newline. `install --json` keeps its
-current report keys after the header, so a reader that already read `agents` or `records` keeps
-reading them. Alternative considered: a closed string verdict instead of `ok`; symphron declares
-none today, and the standard's default is the boolean.
+`state` (`ok`, `waiting` or `refused`; `ok` is true exactly when `state` is not `refused`),
+`command`, then the command's own keys in declared order, or `problem` for a refusal. Those four
+header keys and `problem` are reserved: a command result that supplies one of them raises
+`ValueError` when the document is built, instead of replacing the header. It is written with
+`indent=2`, `ensure_ascii=False` and one trailing newline. `install --json` keeps its current
+report keys after the header, so a reader that already read `agents` or `records` keeps reading
+them; the check report's executable path was renamed from `command` to `symphron` because
+`command` is now a header key. Alternative considered: a closed string verdict instead of `ok`;
+symphron declares none today, and the standard's default is the boolean. Alternative considered:
+leaving `state` out and letting a program read `ok` alone; rejected, `ok` is true for both `ok`
+and `waiting`, so the program could not tell a finished command from one waiting on a person.
 
 The hook commands write the client's protocol object (`context` for Hermes, `hookSpecificOutput`
 for Claude Code and Codex) through the same module, two-space indented with one trailing newline.
@@ -121,7 +127,12 @@ a program sees the document. This moves today's `print(..., file=sys.stderr)` re
 standard output, which is the breaking part for a script that captured standard error. Each
 refusal site supplies its own problem: usage refusals state the offending argument and the correct
 usage with impact "nothing changed"; fault refusals state what the fault left unchanged or what
-state remains, never claiming nothing changed when the fault came after a write.
+state remains, never claiming nothing changed when the fault came after a write. A fault raised
+after a write carries its own `impact` attribute (`ItemFault`, `ConfigFault`, `InstallFault`), and
+`refuse_fault` uses it in place of the caller's default: `item add` and its siblings say the
+ledger holds the new version when the body could not be replaced, `record init` says the record is
+declared when adopting the body fails after the declaration was written, and an install rollback
+that cannot restore the files says they may still hold the run's changes.
 
 ### Logger configured once
 
@@ -139,6 +150,32 @@ The package is the only screen writer, so the follow-up change adds one line to
 `.ethos/profile.toml` (`[screen]` with `modules = ["src/symphron/screen/"]`) once a released ETHOS
 accepts the section and the mise pin is raised. Until then the shape test is the local guard that
 keeps raw writes out of other modules.
+
+## Independent review of this Change (12-21)
+
+A reviewer that had not seen the Change read `f5a0a2e..cbb475d` against this design, ran the
+suite and the spec check, and reproduced the two blocking findings below. Its findings and their
+answers:
+
+- **1. The check report's `command` key replaced the document header's `command`** (it is the
+  installed executable path, possibly null). Fixed: the report key is `symphron`, the header keys
+  are reserved in `document()`, and tests cover the header and the reserved keys.
+- **2. Faults raised after a write still said nothing had changed.** Fixed: faults carry `impact`,
+  `refuse_fault` prefers it, and tests cover `item add` and `record init` failing after the write.
+- **3. The document had no `state`, so a program could not tell `ok` from `waiting`.** Fixed: the
+  header carries `state`, with the spec, design and guides updated.
+- **4. A space right after the wrap width broke the line one word early.** Fixed in `_break_at`,
+  with a test.
+- **5. The apply frame was said to drop per-event detail.** Not a defect: `install.apply`'s report
+  has no `entries` key (only `name`, `file` and `status`), so the old frame's detail was empty too
+  and the JSON never carried it.
+- **6. The write-pattern guard could be bypassed** by `builtins.print`, `sys.__stdout__.write`,
+  `logging.basicConfig` and `StreamHandler`. Fixed: the pattern names them, with positive cases.
+- **7. Test gaps:** layout tests now check the wrapped text is complete, and tests cover
+  `convention --json`, the `install --check --json` header, a buffered output stream, and the
+  refusal tests run once per class rather than through inheritance.
+- **8. Wrapping was quadratic** in the length of a paragraph. Fixed: the remaining width is
+  tracked incrementally.
 
 ## Risks / Trade-offs
 

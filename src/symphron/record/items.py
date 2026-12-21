@@ -13,6 +13,10 @@ from .record import conventions, entries
 class ItemFault(Exception):
     """An item entry or command the record cannot accept."""
 
+    def __init__(self, message="", *, impact=None):
+        super().__init__(message)
+        self.impact = impact
+
 
 ACTIONS = ("create", "change", "state", "withdraw", "split")
 HEADER = (

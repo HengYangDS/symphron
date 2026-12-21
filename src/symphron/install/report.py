@@ -122,7 +122,7 @@ def check_result(report: dict) -> Result:
     for agent in report.get("agents", []):
         for event, names in agent.get("other_entries", {}).items():
             fields.append(Field(f"{agent['name']} {event} also runs", names))
-    found = report.get("command")
+    found = report.get("symphron")
     if found:
         fields.append(Field("symphron", found))
     else:

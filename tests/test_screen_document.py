@@ -8,6 +8,7 @@ from symphron.screen import (
     Field,
     Problem,
     Result,
+    document,
     emit,
     emit_hook,
     emit_text,
@@ -34,12 +35,29 @@ class Document(unittest.TestCase):
         document = json.loads(text)
         self.assertEqual(
             list(document),
-            ["schema_version", "ok", "command", "operation", "agents", "note"],
+            ["schema_version", "ok", "state", "command", "operation", "agents", "note"],
         )
         self.assertEqual(document["schema_version"], 1)
         self.assertIs(document["ok"], True)
+        self.assertEqual(document["state"], "ok")
         self.assertEqual(document["command"], "symphron install")
         self.assertEqual(document["agents"], [{"name": "codex"}])
+
+    def test_a_waiting_document_carries_its_state_and_still_succeeds(self):
+        result = Result(
+            command="symphron install", state="waiting", next="symphron install --apply"
+        )
+        payload = document(result)
+        self.assertEqual(list(payload), ["schema_version", "ok", "state", "command"])
+        self.assertIs(payload["ok"], True)
+        self.assertEqual(payload["state"], "waiting")
+
+    def test_a_command_key_that_repeats_a_header_key_is_refused(self):
+        for key in ("schema_version", "ok", "state", "command", "problem"):
+            with self.subTest(key=key):
+                result = Result(command="symphron install", keys=((key, "mine"),))
+                with self.assertRaises(ValueError):
+                    document(result)
 
     def test_a_refusal_is_a_document_with_a_problem(self):
         out = io.StringIO()
@@ -60,8 +78,9 @@ class Document(unittest.TestCase):
         self.assertIs(document["ok"], False)
         self.assertEqual(
             list(document),
-            ["schema_version", "ok", "command", "problem"],
+            ["schema_version", "ok", "state", "command", "problem"],
         )
+        self.assertEqual(document["state"], "refused")
         self.assertEqual(list(document["problem"]), ["title", "evidence", "impact", "fix"])
         self.assertEqual(document["problem"]["title"], "invalid arguments")
         self.assertEqual(document["problem"]["fix"], "usage: symphron install [--json]")
@@ -153,10 +172,37 @@ class Refusals(unittest.TestCase):
             ],
         )
 
+    def test_a_fault_that_states_its_own_impact_keeps_it(self):
+        class Partial(Exception):
+            impact = "the ledger holds the new version"
+
+        out = io.StringIO()
+        refuse_fault(
+            "symphron item add", Partial("the body cannot be replaced"), "nothing", out=out
+        )
+        self.assertIn("impact  the ledger holds the new version", out.getvalue())
+
     def test_emit_text_writes_the_text_as_given(self):
         out = io.StringIO()
         emit_text("symphron 1.2.3\n", out=out)
         self.assertEqual(out.getvalue(), "symphron 1.2.3\n")
+
+    def test_a_stream_with_a_buffer_receives_utf8_bytes(self):
+        class Buffered:
+            def __init__(self):
+                self.text = io.StringIO()
+                self.buffer = io.BytesIO()
+
+            def flush(self):
+                self.text.flush()
+
+            def write(self, value):
+                return self.text.write(value)
+
+        out = Buffered()
+        emit_text("中文\n", out=out)
+        self.assertEqual(out.buffer.getvalue(), "中文\n".encode())
+        self.assertEqual(out.text.getvalue(), "")
 
 
 if __name__ == "__main__":

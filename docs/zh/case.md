@@ -98,6 +98,7 @@ C-1 reading v2
 {
   "schema_version": 1,
   "ok": true,
+  "state": "ok",
   "command": "symphron item read",
   "id": "C-1",
   "version": 2,
