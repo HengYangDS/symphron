@@ -21,6 +21,10 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 class ConfigFault(Exception):
     """The person's configuration cannot be used as it is."""
 
+    def __init__(self, message="", *, impact=None):
+        super().__init__(message)
+        self.impact = impact
+
 
 def path_of(home: Path) -> Path:
     return home / "config.toml"

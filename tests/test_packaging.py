@@ -110,7 +110,8 @@ class Version(unittest.TestCase):
             code = main(["--version", "--json"])
         self.assertEqual((code, err.getvalue()), (0, ""))
         document = json.loads(out.getvalue())
-        self.assertEqual(list(document), ["schema_version", "ok", "command", "version"])
+        self.assertEqual(list(document), ["schema_version", "ok", "state", "command", "version"])
+        self.assertEqual(document["state"], "ok")
         self.assertEqual(document["version"], "9.8.7")
 
     def test_the_usage_names_the_flag(self):

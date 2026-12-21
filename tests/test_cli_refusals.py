@@ -18,7 +18,9 @@ BODY = """### D-1 · decision · active
 """
 
 
-class RefusedFlags(unittest.TestCase):
+class CliCase:
+    """An invented configuration and a runner that folds standard error into the output."""
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         root = Path(self.folder.name)
@@ -47,6 +49,8 @@ class RefusedFlags(unittest.TestCase):
             code = main(list(arguments))
         return code, out.getvalue()
 
+
+class RefusedFlags(CliCase, unittest.TestCase):
     def test_record_extend_refuses_a_body_it_does_not_take(self):
         before = (self.home / "config.toml").read_bytes()
         code, out = self.run_cli(
@@ -224,7 +228,7 @@ class RefusedFlags(unittest.TestCase):
                 self.assertIn("usage:", out)
 
 
-class JsonRefusals(RefusedFlags):
+class JsonRefusals(CliCase, unittest.TestCase):
     """Every command's refusal as a JSON document on standard output, standard error empty."""
 
     def run_json(self, *arguments):
@@ -242,10 +246,10 @@ class JsonRefusals(RefusedFlags):
         self.assertEqual(exit_code, code, out)
         self.assertEqual(err, "")
         document = json.loads(out)
-        self.assertEqual(list(document), ["schema_version", "ok", "command", "problem"])
+        self.assertEqual(list(document), ["schema_version", "ok", "state", "command", "problem"])
         self.assertEqual(
-            (document["schema_version"], document["ok"], document["command"]),
-            (1, False, command),
+            (document["schema_version"], document["ok"], document["state"], document["command"]),
+            (1, False, "refused", command),
         )
         self.assertEqual(list(document["problem"]), ["title", "evidence", "impact", "fix"])
         self.assertTrue(document["problem"]["title"])
@@ -318,8 +322,10 @@ class JsonRefusals(RefusedFlags):
                 self.assertEqual(code, 0, out)
                 self.assertEqual(err, "")
                 document = json.loads(out)
-                self.assertEqual(list(document), ["schema_version", "ok", "command", key])
-                self.assertEqual((document["ok"], document["command"]), (True, command))
+                self.assertEqual(list(document), ["schema_version", "ok", "state", "command", key])
+                self.assertEqual(
+                    (document["ok"], document["state"], document["command"]), (True, "ok", command)
+                )
                 self.assertIsInstance(document[key], list)
         code, out, err = self.run_json("record", "status", "--json")
         self.assertEqual([record["name"] for record in json.loads(out)["records"]], ["invented"])
@@ -327,6 +333,14 @@ class JsonRefusals(RefusedFlags):
         self.assertEqual(json.loads(out)["messages"], [])
         code, out, err = self.run_json("item", "list", "--record", "invented", "--json")
         self.assertEqual(json.loads(out)["items"], [])
+
+    def test_the_convention_document_carries_the_convention_text(self):
+        code, out, err = self.run_json("convention", "--json")
+        self.assertEqual((code, err), (0, ""))
+        document = json.loads(out)
+        self.assertEqual(list(document), ["schema_version", "ok", "state", "command", "text"])
+        self.assertEqual((document["state"], document["command"]), ("ok", "symphron convention"))
+        self.assertTrue(document["text"])
 
 
 if __name__ == "__main__":

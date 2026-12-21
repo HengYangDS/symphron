@@ -61,10 +61,14 @@ class Result:
                 raise ValueError("a result that is not refused exits zero")
 
 
+HEADER_KEYS = ("schema_version", "ok", "state", "command")
+
+
 def document(result):
     payload = {
         "schema_version": SCHEMA_VERSION,
         "ok": result.state != "refused",
+        "state": result.state,
         "command": result.command,
     }
     if result.state == "refused":
@@ -77,6 +81,8 @@ def document(result):
         }
     else:
         for key, value in result.keys:
+            if key in (*HEADER_KEYS, "problem"):
+                raise ValueError(f"the document key {key!r} is reserved by the header")
             payload[key] = value
     return payload
 
@@ -112,7 +118,8 @@ def refuse_usage(command, argv, usage, *, as_json=False, out=None):
 
 
 def refuse_fault(command, fault, impact, *, as_json=False, out=None):
-    problem = Problem(title=str(fault), impact=impact, fix=DEFAULT_FIX)
+    stated = getattr(fault, "impact", None) or impact
+    problem = Problem(title=str(fault), impact=stated, fix=DEFAULT_FIX)
     return refuse(command, problem, exit_code=1, as_json=as_json, out=out)
 
 

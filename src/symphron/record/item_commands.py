@@ -139,14 +139,16 @@ def _finish_body(ledgers: Path, target: Path, scratch: Path, data: bytes, body_p
         scratch.unlink(missing_ok=True)
         raise ItemFault(
             f"the body {body_path} cannot be replaced ({error}); the ledger holds the new "
-            "version; run `symphron record render --record NAME`"
+            "version; run `symphron record render --record NAME`",
+            impact="the ledger holds the new version",
         ) from None
     try:
         update_declared(ledgers, data)
     except ItemFault as error:
         raise ItemFault(
             f"{error}; the ledger and the body hold the new version; once the note can be "
-            "written, run `symphron record render --record NAME`"
+            "written, run `symphron record render --record NAME`",
+            impact="the ledger and the body hold the new version",
         ) from None
 
 

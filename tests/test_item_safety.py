@@ -353,5 +353,53 @@ class AdoptRefusals(Base):
         self.assertFalse(original_path(self.ledgers).exists())
 
 
+class PostWriteFault(Base):
+    def test_an_item_add_that_fails_after_the_ledger_append_states_what_holds(self):
+        home = self.ledgers.parent.parent
+        (home / "config.toml").write_text(
+            f'[[record]]\nname = "record"\nbody = "{self.body}"\n'
+            f'scope = ["{home}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        replace = os.replace
+
+        def failing(source, target):
+            if Path(target).resolve() == self.body.resolve():
+                raise OSError("no room for the body")
+            return replace(source, target)
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"SYMPHRON_HOME": str(home)}),
+            mock.patch.object(os, "replace", side_effect=failing),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = main(
+                [
+                    "item",
+                    "add",
+                    "--record",
+                    "record",
+                    "--id",
+                    "C-1",
+                    "--level",
+                    "task",
+                    "--field",
+                    "Words=「do it」",
+                    "--field",
+                    "Carrier=notes/plan.md",
+                    "--field",
+                    "Plan=none (no plan file)",
+                ]
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(err.getvalue(), "")
+        self.assertTrue(out.getvalue().startswith("symphron item add: refused\n"), out.getvalue())
+        self.assertIn("impact  the ledger holds the new version", out.getvalue())
+        self.assertNotIn("no item was changed", out.getvalue())
+        self.assertIn("C-1", load(self.ledgers))
+
+
 if __name__ == "__main__":
     unittest.main()

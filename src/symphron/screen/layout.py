@@ -66,10 +66,13 @@ def _wrap_paragraph(paragraph, width):
         return [""]
     lines = []
     remaining = paragraph
-    while display_width(remaining) > width:
+    total = display_width(remaining)
+    while total > width:
         cut = _break_at(remaining, width)
         lines.append(remaining[:cut].rstrip())
-        remaining = remaining[cut:].lstrip()
+        rest = remaining[cut:].lstrip()
+        total -= display_width(remaining[: len(remaining) - len(rest)])
+        remaining = rest
     lines.append(remaining)
     return lines
 
@@ -85,6 +88,8 @@ def _break_at(text, width):
         cut = index + 1
     if cut == 0:
         return 1
+    if cut < len(text) and text[cut] == " ":
+        return cut
     space = text.rfind(" ", 0, cut)
     return space if space > 0 else cut
 

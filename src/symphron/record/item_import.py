@@ -87,13 +87,28 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
         items = {entry["id"]: entry for entry in batch}
         texts = {**latest_texts(ledgers), **dict(readings_pairs)}
         staged = _stage_body(body_path, items, texts)
-        descriptor = os.open(original_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+        original = original_path(ledgers)
+        try:
+            descriptor = os.open(original, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+        except FileExistsError:
+            raise ItemFault(
+                f"{original} already exists; move it away before importing the body"
+            ) from None
+        except OSError as error:
+            raise ItemFault(f"the original body {original} cannot be written ({error})") from None
         try:
             remaining = data
             while remaining:
                 remaining = remaining[os.write(descriptor, remaining) :]
-        finally:
+        except OSError as error:
             os.close(descriptor)
+            original.unlink(missing_ok=True)
+            raise ItemFault(f"the original body {original} cannot be written ({error})") from None
+        except BaseException:
+            os.close(descriptor)
+            original.unlink(missing_ok=True)
+            raise
+        os.close(descriptor)
         data_out, target, scratch = staged
         try:
             if batch:

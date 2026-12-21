@@ -125,12 +125,13 @@ impact  no item was changed
 fix     fix the fault named above, then run the command again
 ```
 
-With `--json`, standard output holds that one JSON object and nothing else: `schema_version`, `ok`, `command`, then the command's own keys, or a `problem` object with `title`, `evidence`, `impact` and `fix`. A script reads this document; the frame's layout is for people and changes with the terminal width.
+With `--json`, standard output holds that one JSON object and nothing else: `schema_version`, `ok`, `state`, `command`, then the command's own keys, or a `problem` object with `title`, `evidence`, `impact` and `fix`. `state` is `ok`, `waiting` or `refused`, and `ok` is true unless `state` is `refused`. A script reads this document; the frame's layout is for people and changes with the terminal width.
 
 ```json
 {
   "schema_version": 1,
   "ok": true,
+  "state": "ok",
   "command": "symphron item list",
   "items": [
     {

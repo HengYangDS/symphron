@@ -201,7 +201,7 @@ def check(
         "agents": agents,
         "records": records,
         "records_home": str(state),
-        "command": shutil.which("symphron"),
+        "symphron": shutil.which("symphron"),
         "fix": "put `symphron` on PATH before the hooks can run",
         "runs": [{"name": run.name, "manifest": (run / "manifest.json").exists()} for run in runs],
     }

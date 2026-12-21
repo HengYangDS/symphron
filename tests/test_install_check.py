@@ -31,7 +31,7 @@ class Check(InstallCase):
         apply(self.home, self.state)
         with mock.patch("symphron.install.install.shutil.which", return_value=None):
             report = check(self.home, self.state)
-        self.assertIsNone(report["command"])
+        self.assertIsNone(report["symphron"])
         self.assertIn("PATH", report["fix"])
 
     def test_the_check_lists_an_unreleased_run_and_an_interrupted_one(self):
@@ -108,7 +108,7 @@ class Check(InstallCase):
     def test_a_machine_with_no_entries_and_no_record_is_no_fault(self):
         report = check(self.home / "nothing-here", self.state)
         self.assertEqual(
-            set(report), {"agents", "command", "fix", "records", "records_home", "runs"}
+            set(report), {"agents", "fix", "records", "records_home", "runs", "symphron"}
         )
 
     def test_a_record_with_no_scope_is_reported_by_the_check(self):
