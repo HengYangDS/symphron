@@ -250,7 +250,7 @@ class CodexHook(unittest.TestCase):
                 (
                     "m-own",
                     {"none": "acknowledgement"},
-                    {"rule": "acknowledgement", "version": 1},
+                    {"rule": "acknowledgement", "version": 2},
                 )
             ],
         )

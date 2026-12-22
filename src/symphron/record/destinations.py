@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import unicodedata
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
@@ -91,11 +92,14 @@ def undestined(ledgers: Path, *, words: Iterable[dict] | None = None) -> list[tu
 
 
 def decided(text: object) -> str | None:
-    """The reason code the acknowledgement rule gives `text`, or None."""
+    """The reason code the acknowledgement rule gives `text`, or None. Whitespace and
+    punctuation are dropped before the comparison, so 「继续推进。」 is the listed 「继续推进」."""
     if not isinstance(text, str):
         return None
     rules = conventions()["destinations"]
-    folded = "".join(text.split()).casefold()
+    folded = "".join(
+        ch for ch in text if not ch.isspace() and not unicodedata.category(ch).startswith("P")
+    ).casefold()
     if not folded or len(folded) > rules["acknowledgement_max_length"]:
         return None
     return (

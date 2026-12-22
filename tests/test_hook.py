@@ -516,7 +516,7 @@ class Destinations(HookCase):
                 (
                     "u-2",
                     {"none": "acknowledgement"},
-                    {"rule": "acknowledgement", "version": 1},
+                    {"rule": "acknowledgement", "version": 2},
                 )
             ],
         )
