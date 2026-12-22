@@ -10,9 +10,9 @@
       `ethos status` pass.)
 - [x] 1.3 Rebind the repository runtime to beta.18 through the product's own activation route;
       done when `ethos status` reports beta.18 and records a rollback digest. (2026-12-22:
-      `adopt --select-runtime` kept beta.15 because the accepted pin is still beta.15; `ethos hook
-  install --runtime <beta.18 runtime> --reason …` installed `dcb52b87…` with a successor
-      receipt at `.git/ethos/receipts/runtime-selection/0.2.0-beta.15.json`; `CURRENT` names
+      `adopt --select-runtime` kept beta.15 because the accepted pin is still beta.15; a
+      `hook install` naming the beta.18 runtime installed `dcb52b87…` with a successor receipt
+      at `.git/ethos/receipts/runtime-selection/0.2.0-beta.15.json`; `CURRENT` names
       `dcb52b87…`, `ROLLBACK` keeps `fda39382…` (beta.15); the lane lease was rebound;
       `ethos --version` reads 0.2.0-beta.18. The first install refused
       `hook_runtime_payload_mismatch`: a `python -I` run had left 336 stdlib `.pyc` files in the
