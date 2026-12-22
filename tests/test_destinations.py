@@ -105,6 +105,8 @@ class DestinationLedger(unittest.TestCase):
         self.assertEqual(destinations.decided("好。"), "acknowledgement")
         self.assertEqual(destinations.decided("继续推进。"), "acknowledgement")
         self.assertEqual(destinations.decided("OK!"), "acknowledgement")
+        self.assertEqual(destinations.decided("继。续"), "acknowledgement")
+        self.assertEqual(destinations.decided("。"), None)
         self.assertEqual(destinations.decided("继续做下一件"), "acknowledgement")
         self.assertEqual(destinations.decided("继续推进吧"), None)
         self.assertEqual(destinations.decided(7), None)
