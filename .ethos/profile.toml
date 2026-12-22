@@ -36,3 +36,8 @@ dimensions = ["behavior", "coverage"]
 evidence_class = "proof"
 trust_bearing = true
 timeout_seconds = 600
+
+# The one package that writes standard output and standard error; the paradigm reports any other
+# file that writes the screen.
+[screen]
+modules = ["src/symphron/screen/"]
