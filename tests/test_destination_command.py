@@ -209,7 +209,7 @@ class DestinationCommand(unittest.TestCase):
                     "message_id": mid,
                     "sha256": f"hash-{mid}",
                     "to": {"none": "acknowledgement"},
-                    "by": {"rule": "acknowledgement", "version": 1},
+                    "by": {"rule": "acknowledgement", "version": 2},
                 }
                 for mid in ("m-1", "m-3")
             ],

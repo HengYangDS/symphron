@@ -169,9 +169,9 @@ message is in force and earlier ones stay. Control answers, relayed words and pe
 need none.
 
 At the end of each turn, after storing your words, the hook applies the acknowledgement rule to
-every own typed message without a destination: when the text with all whitespace removed and case
-folded is in the list under `[destinations]` within the length limit, the rule records a
-destination of none with reason `acknowledgement`. The hook also writes `destinations.json` beside
+every own typed message without a destination: when the text with all whitespace and punctuation
+removed and case folded is in the list under `[destinations]` within the length limit, the rule
+records a destination of none with reason `acknowledgement`. The hook also writes `destinations.json` beside
 the ledgers the first time, holding the number of words already stored, so messages stored before
 that are older backlog.
 

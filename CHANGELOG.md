@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- Destinations: the acknowledgement rule drops whitespace and punctuation before it compares a
+  message with the word list in `conventions.toml`, so `继续推进。` is decided as `继续推进` is;
+  the rule version is 2.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

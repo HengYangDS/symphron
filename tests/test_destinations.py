@@ -19,7 +19,7 @@ class Conventions(unittest.TestCase):
             rules["destinations"],
             {
                 "reasons": ["acknowledgement", "question", "answer"],
-                "rule_version": 1,
+                "rule_version": 2,
                 "acknowledgement_words": [
                     "好",
                     "好的",
@@ -102,7 +102,9 @@ class DestinationLedger(unittest.TestCase):
 
         self.assertEqual(destinations.decided(" 继续 "), "acknowledgement")
         self.assertEqual(destinations.decided("OK"), "acknowledgement")
-        self.assertEqual(destinations.decided("好。"), None)
+        self.assertEqual(destinations.decided("好。"), "acknowledgement")
+        self.assertEqual(destinations.decided("继续推进。"), "acknowledgement")
+        self.assertEqual(destinations.decided("OK!"), "acknowledgement")
         self.assertEqual(destinations.decided("继续做下一件"), "acknowledgement")
         self.assertEqual(destinations.decided("继续推进吧"), None)
         self.assertEqual(destinations.decided(7), None)
@@ -116,7 +118,7 @@ class DestinationLedger(unittest.TestCase):
                     "message_id": "m-1",
                     "sha256": "hash-m-1",
                     "to": {"none": "acknowledgement"},
-                    "by": {"rule": "acknowledgement", "version": 1},
+                    "by": {"rule": "acknowledgement", "version": 2},
                     "at": NOW,
                 }
             ],
