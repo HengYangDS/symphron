@@ -19,8 +19,8 @@ The measured ledgers show listed words typed with a trailing full stop are not d
 ## Decisions
 
 - Drop every punctuation character (Unicode general category starting with `P`) together with
-  whitespace, before the length check and the membership test, then case-fold. The same form is
-  stated in the specification and the guides.
+  whitespace, before the length check and the membership test, then case-fold. The specification
+  names the category, and the guides say punctuation.
 - Use the whole punctuation category rather than a trailing set, so the rule has one short
   definition (`punctuation dropped`) that a person can check against any input; on the two real
   ledgers both forms decide the same two distinct texts.

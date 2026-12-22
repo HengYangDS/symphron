@@ -12,13 +12,14 @@
 
 - [x] 2.1 Drop punctuation in `destinations.decided` and set `rule_version = 2` in
       `src/symphron/conventions.toml`; done when the suite passes.
-- [x] 2.2 Update the acknowledgement requirement and its "outside the list" scenario in
-      `openspec/specs/record/spec.md`, and the paragraph in `docs/en/guide.md` and
-      `docs/zh/guide.md`; done when strict OpenSpec validation and the guide tests pass.
+- [x] 2.2 Update the acknowledgement requirement and its "outside the list" scenario in the
+      change's delta `specs/record/spec.md` (the accepted spec takes it at archive), and the
+      paragraph in `docs/en/guide.md` and `docs/zh/guide.md`; done when strict OpenSpec
+      validation and the guide tests pass.
 
 ## 3. Verification
 
 - [x] 3.1 Run the suite, ruff check and format, Prettier check, strict OpenSpec validation and
       `ethos prove --readiness`; done when all pass.
-- [ ] 3.2 Independent read-only review of the change; done when each finding is answered in code
+- [x] 3.2 Independent read-only review of the change; done when each finding is answered in code
       or in the design before the archive.

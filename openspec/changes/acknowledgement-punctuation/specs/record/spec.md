@@ -3,9 +3,10 @@
 ### Requirement: The acknowledgement rule writes destinations at the end of a turn
 
 After a turn's words are stored, the hook SHALL apply the acknowledgement rule to each own typed
-message without a destination: when the text with whitespace and punctuation removed and letter
-case folded is in the conventions' word list within its length limit, the hook SHALL append a
-destination of none with reason `acknowledgement`, naming the rule and its version. Other texts
+message without a destination: when the text with whitespace removed, every character of Unicode
+general category `P` dropped and letter case folded is in the conventions' word list within its
+length limit, the hook SHALL append a destination of none with reason `acknowledgement`, naming
+the rule and its version. Other texts
 SHALL stay undestined, and a destined message SHALL not get another entry.
 
 #### Scenario: A listed acknowledgement
