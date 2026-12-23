@@ -348,6 +348,7 @@ def handle_hermes(
     day = date.fromisoformat(today) if today else date.today()
     store = store or _hermes_store()
     declared, record, fault = _served(home, session, None, day)
+    extra = payload.get("extra")
     in_force = [each for each in declared if each["until"] >= day]
     scoped, cwd = any(each["scope"] or each["chats"] for each in in_force), None
     if record is not None or scoped:
@@ -360,19 +361,20 @@ def handle_hermes(
         declared, record, fault = _served(home, session, cwd, day)
         if record is None and cwd is None and (chat := hermes_chat(store, session)):
             record = next((each for each in in_force if chat in each["chats"]), None)
-            cwd = "/" if record else None  # no project holds it, so only what applies everywhere
+            if record is not None:
+                cwd, extra = "/", None  # no project holds it, and no path named in it selects one
     if fault is not None:
         return (
             {
+                # the fault may name a chat or the setting, and someone else may write in this one
                 "context": (
-                    f"symphron: {home / 'config.toml'} cannot be used: {fault}. "
-                    "No record is projected until it is fixed."
+                    "symphron: its configuration cannot be used, so no record is projected; "
+                    "`symphron install --check` names the fault."
                 )
             }
             if projects
             else None
         )
-    extra = payload.get("extra")
     if record is None:
         # Hermes has no session-start event: its first `pre_llm_call` is the session's start, and
         # `extra.is_first_turn` is how the client states that this is it.
@@ -386,8 +388,6 @@ def handle_hermes(
         return {"context": line} if line else None
     now = now or _now()
     if event in HERMES_UPDATES:
-        if event == "on_session_end" and session_state.stored(home, record, "hermes", session):
-            return None
         _update(record, session, now, _hermes_work(record, session, store))
         return None
     context, _ = context_of(

@@ -61,7 +61,7 @@ def _rows(db, columns, first, messages):
         )
 
 
-SESSION_COLUMNS = ("id", "source", "model_config", "cwd", "chat_type", "chat_id")
+SESSION_COLUMNS = ("id", "source", "model_config", "cwd", "chat_type", "chat_id", "user_id")
 
 
 def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY KEY"):
@@ -72,7 +72,8 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
     try:
         db.execute(
             f"CREATE TABLE sessions (id TEXT {session_key}, source TEXT NOT NULL, "
-            "model_config TEXT, cwd TEXT, chat_type TEXT, chat_id TEXT)"
+            "model_config TEXT, cwd TEXT, chat_type TEXT, chat_id TEXT, "
+            "user_id TEXT)"
         )
         db.execute(
             f"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(columns)})"

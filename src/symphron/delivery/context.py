@@ -109,7 +109,7 @@ def context_of(
         limit = context_limit(agent)
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
         ended = turn_ended(agent, transcript, told["prompt"]) if told.get("prompt") else None
-        trouble, unread = session_state.trouble(record, session, told, ended)
+        trouble, unread = session_state.trouble(record, session, told, now, ended)
         unfiled = partial(
             destinations.section, ledgers, name, agent=agent, session=session, words=read.rows
         )

@@ -98,6 +98,15 @@ class LocalTime(HookCase):
                 path.write_text(json.dumps(status), encoding="utf-8")
                 self.assertIn(said, self.context("UserPromptSubmit", "2031-01-01T18:15:00Z"))
 
+    def test_an_update_that_may_still_run_is_no_trouble(self):
+        (self.ledgers / "status").mkdir(parents=True)
+        path = self.ledgers / "status" / f"{SESSION}.json"
+        running = {"state": "running", "started_at": "2031-01-01T18:14:50Z"}
+        path.write_text(json.dumps(running), encoding="utf-8")
+        for now, told in (("2031-01-01T18:15:00Z", False), ("2031-01-01T18:15:05Z", True)):
+            context = self.context("UserPromptSubmit", now) or ""
+            self.assertEqual("has not finished" in context, told, now)
+
     def test_a_status_time_the_hook_did_not_stamp(self):
         self.failed_at("yesterday evening")
         self.assertIn(

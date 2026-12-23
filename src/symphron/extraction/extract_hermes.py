@@ -50,54 +50,53 @@ def _config(session: sqlite3.Row) -> dict:
     return config
 
 
-def hermes_directory(store: Path, session: str, stated: object) -> object:
-    """The working directory of a session as its store states it, None when it has none. Without a
-    store, a column or a row it is `stated`, what the hook's payload says. A store that is there and
-    cannot be read raises: the payload's directory may be another conversation's."""
+def _ask(store: Path, query: str, given: tuple = ()) -> list[tuple]:
+    """The rows a store answers, none when there is no store or it lacks a column. A store that is
+    there and cannot be read raises."""
     try:
         with contextlib.closing(
             sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
         ) as db:
-            row = db.execute("SELECT cwd FROM sessions WHERE id = ?", (session,)).fetchone()
+            return db.execute(query, given).fetchall()
     except sqlite3.OperationalError as error:
         name = getattr(error, "sqlite_errorname", None)
         if name == "SQLITE_ERROR" or name == "SQLITE_CANTOPEN" and not store.exists():
-            return stated
+            return []
         raise
-    return (row[0] or None) if row else stated
 
 
-def _chat_rows(store: Path, query: str, given: tuple = ()) -> list[tuple]:
-    with contextlib.closing(
-        sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
-    ) as db:
-        return db.execute(query, given).fetchall()
+def hermes_directory(store: Path, session: str, stated: object) -> object:
+    """The working directory of a session as its store states it, None when it has none. Without a
+    store, a column or a row it is `stated`, what the hook's payload says: where the store states
+    one, the payload's may be another conversation's."""
+    rows = _ask(store, "SELECT cwd FROM sessions WHERE id = ?", (session,))
+    return (rows[0][0] or None) if rows else stated
+
+
+# A private chat on a channel the criteria list: one person, in a chat of that person's id.
+_CHAT = (
+    "s.chat_type = 'dm' AND s.chat_id != '' AND s.chat_id = s.user_id "
+    "AND COALESCE(s.cwd, '') = '' AND s.source IN ({})"
+)
+
+
+def _chat() -> str:
+    return _CHAT.format(", ".join(f"'{name}'" for name in _criteria("hermes")["chat_sources"]))
 
 
 def hermes_chat(store: Path, session: str) -> str | None:
-    """The private chat a session without a directory belongs to, as `<source>:<chat id>`; None for
-    a group, which others read, and for a store that states no chats."""
-    try:
-        rows = _chat_rows(
-            store,
-            "SELECT source || ':' || chat_id FROM sessions WHERE id = ? AND chat_type = 'dm' "
-            "AND COALESCE(cwd, '') = '' AND chat_id != ''",
-            (session,),
-        )
-    except sqlite3.OperationalError as error:
-        if getattr(error, "sqlite_errorname", None) != "SQLITE_ERROR":
-            raise
-        return None
+    """The private chat a session belongs to, as `<source>:<chat id>`; None when it is in none."""
+    query = f"SELECT s.source || ':' || s.chat_id FROM sessions s WHERE s.id = ? AND {_chat()}"
+    rows = _ask(store, query, (session,))
     return rows[0][0] if rows else None
 
 
 def hermes_chats(store: Path) -> list[tuple[str, int]]:
-    """Every private chat without a directory in which a message was typed, and how many were."""
-    return _chat_rows(
+    """Every private chat in which a message was typed, and how many were."""
+    return _ask(
         store,
         "SELECT s.source || ':' || s.chat_id, COUNT(DISTINCT m.message_uid) FROM sessions s "
-        "JOIN messages m ON m.session_id = s.id WHERE s.chat_type = 'dm' "
-        "AND COALESCE(s.cwd, '') = '' AND s.chat_id != '' AND m.role = 'user' "
+        f"JOIN messages m ON m.session_id = s.id WHERE {_chat()} AND m.role = 'user' "
         "AND m.display_kind IS NULL AND m.observed = 0 AND m._compressed_summary = 0 "
         "GROUP BY 1 ORDER BY 1",
     )

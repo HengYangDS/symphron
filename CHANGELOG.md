@@ -6,8 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Added
 
-- A record can serve private Hermes chats, which have no directory, such as those on a messaging channel:
-  `chats = ["<source>:<chat id>"]` in `config.toml`. The agent there is shown the items that apply
+- A record can serve your private Hermes chats on WeChat and WeCom, which have no directory:
+  `chats = ["<source>:<chat id>"]` in `config.toml`. The agent there is shown only the items that apply
   everywhere, and what is typed there is stored. `symphron install --check` lists the chats that no record
   serves.
 
@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   only when the conversation goes on: Claude Code's `StopFailure` and `Interrupt`, Codex's `Interrupt` and
   Hermes's `on_session_end` run the update too. Run `symphron install --apply` after upgrading; Codex and
   Hermes ask you once to trust the new entry.
+- The mark that a client writes when you interrupt a turn is no message: Codex's could keep a whole
+  conversation out, Claude Code's was stored as a pending word.
+- A message sent right after an interruption no longer brings the line that an update has not finished.
+- Hermes: a configuration that cannot be used is told without its path and its content.
 
 ## [0.9.0] - 2026-12-23
 

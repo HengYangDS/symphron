@@ -482,10 +482,12 @@ class ExtractClaudeCode(unittest.TestCase):
             user(f"{tag}output{tag.replace('<', '</')}", f"g-{number}", origin={"kind": "human"})
             for number, tag in enumerate(prefixes)
         ]
+        for number, why in enumerate(("]", " for tool use]")):
+            records.append(user(f"[Request interrupted by user{why}", f"i-{number}"))
         result = self.run_on(records)
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.left_out, {"starts with a prefix the client writes": 4})
+        self.assertEqual(result.left_out, {"starts with a prefix the client writes": 6})
 
 
 if __name__ == "__main__":

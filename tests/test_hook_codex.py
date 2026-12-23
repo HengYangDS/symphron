@@ -229,6 +229,9 @@ class CodexHook(unittest.TestCase):
     def test_a_turn_that_is_interrupted_is_stored(self):
         from symphron.record import entries
 
+        marker = codex_records.stated("<turn_aborted>", "m-9", kinds=("generic.turn_aborted",))
+        with self.transcript.open("a", encoding="utf-8") as log:
+            log.write(json.dumps(marker) + "\n")
         self.assertIsNone(handle_codex(self.payload("Interrupt"), self.home))
         self.assertEqual(
             [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],

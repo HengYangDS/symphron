@@ -4,8 +4,7 @@
 
 The hooks SHALL update the ledgers at the end of a turn whichever way it ended, on every event by which the
 client states one: for Claude Code `Stop`, `StopFailure` and `Interrupt`, for Codex `Stop` and `Interrupt`,
-for Hermes `post_llm_call` and `on_session_end`. An event that follows an update of the same turn SHALL
-start no other.
+for Hermes `post_llm_call` and `on_session_end`. A second event of one turn SHALL store nothing twice.
 
 #### Scenario: A turn that ends in an API error
 
@@ -25,4 +24,15 @@ start no other.
 #### Scenario: A Hermes turn that was stored already
 
 - **WHEN** Hermes runs `on_session_end` after `post_llm_call` of the same turn stored its words
-- **THEN** no second update runs
+- **THEN** each message of the turn is stored once
+
+#### Scenario: The mark of an interruption
+
+- **WHEN** the client writes into the session's record that a turn was interrupted, as a message of the user's
+  role
+- **THEN** the mark is left out and the messages around it are stored
+
+#### Scenario: A message right after an interruption
+
+- **WHEN** a prompt arrives while the update of the interrupted turn is within its time limit
+- **THEN** the prompt says nothing of it, and a later prompt says that it did not finish if it did not
