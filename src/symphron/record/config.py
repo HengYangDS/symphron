@@ -249,10 +249,13 @@ def serving(
     """The record that serves this session: one whose scope holds the working directory, or one
     that names the session while declaring no scope; narrowed, when a record names sessions or
     conversations, to a session whose id or whose conversation id it lists; and only before the
-    record's end date. Two records qualifying is a fault, never a choice: only one of them may put
-    its words in front of the session, and nothing in the file says which, so the order of its
-    tables would decide it invisibly."""
+    record's end date. Of two that qualify, the one that names the session serves it: its id says
+    more than its directory. Two that both name it are a fault, never a choice: only one of them
+    may put its words in front of the session, and the order of the tables would decide it
+    invisibly."""
     found = [record for record in records if _serves(record, session, cwd, today, conversation)]
+    naming = [record for record in found if record["sessions"] or record["conversations"]]
+    found = naming or found
     if len(found) > 1:
         names = " and ".join(repr(record["name"]) for record in found)
         raise ConfigFault(

@@ -191,6 +191,7 @@ class Trust(unittest.TestCase):
             },
         )
         self.assertIn("`/hooks`", codex["trust_fix"])
+        self.assertIn("in a folder that Codex already trusts", codex["trust_fix"])
         self.assertEqual(self.digests(), before)
 
     def test_codex_is_asked_through_its_app_server_for_the_installed_home(self):
