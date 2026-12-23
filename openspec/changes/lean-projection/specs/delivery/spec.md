@@ -48,7 +48,7 @@ other clients every prompt counts as following an ended turn.
 #### Scenario: A turn whose end stored nothing
 
 - **WHEN** no update ran after the session's previous prompt
-- **THEN** the prompt says that what was said since is not stored yet
+- **THEN** the prompt says that no update ran in this session since, and that what was said may not be stored
 
 #### Scenario: A message that arrives during a turn
 
@@ -87,7 +87,7 @@ projection, saying that it replaces the earlier ones and naming what left or cha
 
 #### Scenario: A message of another session
 
-- **WHEN** only messages typed in other sessions have no destination
+- **WHEN** only messages typed in other sessions have no destination, and the session was told their count
 - **THEN** a later prompt does not mention them
 
 #### Scenario: More changes than fit
@@ -109,7 +109,8 @@ projection, saying that it replaces the earlier ones and naming what left or cha
 #### Scenario: A projection without room for the waiting messages
 
 - **WHEN** a projection leaves out the section on messages without a destination
-- **THEN** the session's next prompt lists them all, those listed before that projection too
+- **THEN** the session's next prompt lists them all, those listed before that projection too, with the
+  count of other sessions' messages
 
 ### Requirement: The Claude Code hook projects the record at the moments the agent offers
 

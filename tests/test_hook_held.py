@@ -143,6 +143,24 @@ class Held(LaterPromptCase):
         self.assertIn("- T-1 (task, deferred) ", self.ask())
         self.assertIsNone(self.ask())
 
+    def test_a_link_to_an_item_that_is_not_shown_is_not_news(self):
+        self.edit(change, "T-1", fields=["Relations=serves G-9"])
+        self.assertIsNone(self.ask())
+
+    def test_changes_fill_the_room_of_the_client_and_no_more(self):
+        config = self.home / "config.toml"
+        config.write_text(config.read_text(encoding="utf-8") + "budget = 50000\n", encoding="utf-8")
+        for length, kind in ((9000, "changes"), (10000, "projection")):
+            told = (["x" * length], [], [], {})
+            with mock.patch("symphron.delivery.context.changes", return_value=told):
+                self.ask()
+            self.assertEqual(self.log()[-1]["kind"], kind)
+            if kind == "changes":  # what stands around the changes, to fill the room exactly
+                around = self.log()[-1]["chars"] - length
+        told = (["x" * (9900 - around)], [], [], {})
+        with mock.patch("symphron.delivery.context.changes", return_value=told):
+            self.assertEqual(len(self.ask()), 9900)
+
     def test_a_projection_in_place_of_news_names_what_left_and_replaces_the_earlier(self):
         config = self.home / "config.toml"
         config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
@@ -229,11 +247,14 @@ class Held(LaterPromptCase):
         kept = status.read_text(encoding="utf-8")
         status.unlink()
         self.assertIn(
-            "Nothing said in this session is stored yet: no ledger update ran.", self.ask()
+            "No ledger update ran in this session: what was said may not be stored yet.", self.ask()
         )
         stale = json.loads(kept) | {"updated_at": "2031-01-01T00:00:00Z"}
         status.write_text(json.dumps(stale), encoding="utf-8")
-        self.assertRegex(self.ask(), r"What was said since 2031-01-0\S+ \S+ is not stored yet: ")
+        self.assertRegex(
+            self.ask(),
+            r"No ledger update ran in this session since 2031-01-0\S+ \S+: what was said ",
+        )
         fresh = stale | {"updated_at": "2031-01-02T09:00:00Z"}
         status.write_text(json.dumps(fresh), encoding="utf-8")
         self.assertIsNone(self.ask())
@@ -260,7 +281,7 @@ class Held(LaterPromptCase):
         record(f"2031-01-02T03:{self.clock:02d}:00.900Z")  # in the second of the last prompt
         self.assertIsNone(self.ask(**where))
         record("2031-01-01T00:00:03.000Z", "2031-01-02T03:59:00.000Z")
-        self.assertIn("What was said since ", self.ask(**where))
+        self.assertIn("No ledger update ran in this session since ", self.ask(**where))
 
     def test_an_update_that_did_not_finish_or_cannot_be_read_is_told(self):
         status = self.ledgers / "status" / f"{SESSION}.json"
@@ -289,6 +310,10 @@ class Held(LaterPromptCase):
         for text in turns:
             self.assertIn("- T-1 ", text)
         self.assertNotIn("stored yet", turns[0])
+        self.type_message("A request typed here.", "u-3")
+        for _ in "ab":
+            again = handle_hermes(payload, self.home, today="2031-01-02")["context"]
+            self.assertIn("A request typed here.", again)
 
     def test_hermes_is_told_at_every_turn_that_nothing_was_stored(self):
         (self.ledgers / "status" / f"{SESSION}.json").unlink()

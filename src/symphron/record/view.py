@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
+from .destinations import local_minute
 from .items import latest_texts, load, repository_root, require_ledger
 from .items import render as render_items
 from .record import conventions, entries
@@ -287,7 +288,7 @@ class RecordRead:
     latest: dict[str, State]
 
     @cached_property
-    def _ids(self) -> set[str]:
+    def ids(self) -> set[str]:
         return {item.id for item in self.shown}
 
     def _quotes(self, item: Item, *, found: bool) -> list[str]:
@@ -313,7 +314,7 @@ class RecordRead:
         stored text can reach but between `「` and `」`; the reading runs to the end of the line.
         `beside` holds the items shown with it: a goal or limit that is not shown is not named."""
         rules = conventions()["projection"]
-        beside = self._ids if beside is None else beside
+        beside = self.ids if beside is None else beside
         marks = [item.level] if level else []
         if item.state != "active":
             marks.append(item.state)
@@ -341,14 +342,24 @@ class RecordRead:
         return " ".join(parts)
 
     def standing(self, item: Item) -> str:
-        """What the body does not say of an item: how its reading stands, and which of its words
-        were not found among the stored messages; empty when there is nothing to say."""
+        """What the body does not say of an item, a line for each: how its reading stands, when its
+        words were said, and which were not found among the stored messages."""
         said = []
         if item.reading:
             said.append(f"The reading: {self._agreed(item) or 'not in the readings ledger'}.")
+        for quote in self._quotes(item, found=True):
+            wanted = collapse(quote)
+            times = sorted(
+                word["timestamp"]
+                for word in self.rows
+                if word.get("source") in ("own", "control") and wanted in collapse(word["text"])
+            )
+            first, last = local_minute(times[0]), local_minute(times[-1])
+            when = f"in {len(times)} messages between {first} and {last}"
+            said.append(f"Said {first if len(times) == 1 else when}: 「{quote}」")
         if others := self._quotes(item, found=False):
-            said.append(f"Not found among the stored messages: 「{'」「'.join(others)}」.")
-        return " ".join(said)
+            said.append(f"Not found among the stored messages: 「{'」「'.join(others)}」")
+        return "\n".join(said)
 
 
 def read_record(
@@ -475,12 +486,14 @@ def project(
             held[item.level] -= 1
             bare.discard(item.id)
             cut.add(item.id)
-    exceeded = size() > budget
     # an item that was left out is no longer named on the others' lines, which only shortens them
     left = {item.id for item in keep} - cut
     for item in keep:
-        if cut and (item.serves or item.limited_by):
+        if cut and item.id in left and (item.serves or item.limited_by):
+            total -= len(lines[item.id])
             lines[item.id] = record.line(item, item.id not in bare, beside=left)
+            total += len(lines[item.id])
+    exceeded = size() > budget
     text = [header(exceeded)]
     for level in order:
         here = sorted((i for i in keep if i.level == level and i.id not in cut), key=_line)

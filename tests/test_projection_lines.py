@@ -124,13 +124,42 @@ class ProjectionLines(unittest.TestCase):
         self.write(BODY.replace("T-1 · task · active", "T-1 · task · deferred"))
         self.assertTrue(any(x.startswith("- T-1 (deferred) 「Go on.」") for x in self.lines()))
 
+    def test_a_reading_given_up_stays_away_when_a_link_goes(self):
+        self.write(BODY.replace("「Go on.」", "「Write the test of the last page now.」"))
+        full = len(self.project().text)
+        seen = set()
+        for budget in range(full, 500, -1):
+            result = self.project(budget)
+            line = re.search(r"(?m)^- T-1 .*", result.text)
+            telling = len(re.findall(r"(?m)^- (?:C|T|G)-1 ", result.text))
+            if line and result.cut and result.shortened == telling:  # all that can be were given up
+                self.assertNotIn("→", line[0])
+                seen.add("serves" in line[0])
+        self.assertIn(False, seen)
+
     def test_an_item_that_was_left_out_is_named_on_no_line(self):
         full = len(self.project().text)
-        for budget in range(full, 700, -4):
-            text = self.project(budget).text
+        for budget in range(full, 500, -1):
+            result = self.project(budget)
+            text = result.text
+            bare = re.findall(r"(?m)^- (?!D-2 )(?!.*→)", text)
+            self.assertEqual(len(bare), result.shortened, budget)
+            self.assertEqual(result.exceeded, len(text) > budget, budget)
             shown = set(re.findall(r"(?m)^- (\w-\d)", text))
             for named in re.findall(r"\((?:serves|limited by) [^)]*\)", text):
                 self.assertLessEqual(set(re.findall(r"\w-\d", named)), shown, budget)
+
+    def test_over_budget_is_said_of_the_text_as_it_is_sent(self):
+        question = (
+            "### Q-1 · question · active\n\n- Words: 「Which size?」\n- Answered by: nobody\n"
+        )
+        links = "- Relations: serves G-1; limited by C-1\n\n"
+        self.write(question + links + BODY)
+        least = len(self.project(1).text) - len(", over budget")
+        for budget in range(least - 3, least + 40):
+            result = self.project(budget)
+            self.assertIn("- Q-1 「Which size?」", result.text.replace(" unverified", ""))
+            self.assertEqual(result.exceeded, len(result.text) > budget, budget)
 
     def test_words_of_ten_characters_do_not_tell(self):
         self.write(BODY.replace("Go on.", "As agreed."))
