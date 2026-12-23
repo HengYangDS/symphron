@@ -7,7 +7,8 @@ conversation out of the ledgers from that point on.
 ## What Changes
 
 - A form answer that is a list of texts is returned as one control reply: the texts in the order the
-  record states them, joined by `"; "`, as a Hermes multi-select answer already is.
+  record states them, without the blank ones, joined by `"; "`, the separator of a Hermes
+  multi-select answer.
 - A list that holds anything but text still stops the run.
 
 ## Capabilities

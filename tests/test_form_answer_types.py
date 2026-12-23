@@ -36,7 +36,7 @@ class FormAnswerTypes(unittest.TestCase):
 
     def test_a_multi_select_answer_is_returned_as_one_text_in_order(self):
         for answer, text in (
-            (["Landscape", "Portrait"], "Landscape; Portrait"),
+            (["Portrait ", "Landscape"], "Portrait ; Landscape"),
             (["One", " "], "One"),
         ):
             with self.subTest(answer=answer):
