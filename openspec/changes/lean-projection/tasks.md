@@ -14,6 +14,8 @@
       ended without an update.
 - [x] 2.4 Expect messages that a projection had no room for at the next prompt; done when the test fails
       before and passes after.
+- [x] 2.5 Expect a prompt that names a directory above the session's to select nothing more; done when the
+      test fails before and passes after.
 
 ## 3. Documents and measurement
 

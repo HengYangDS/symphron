@@ -228,9 +228,11 @@ def _sentence(text: str, limit: int) -> str:
 
 def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     """The paths named in the prompt: tokens holding `/` and no `://`, with surrounding punctuation
-    dropped, a relative one resolved against the session's directory (skipped without one)."""
+    dropped, a relative one resolved against the session's directory (skipped without one). One
+    above the session's directory is not named: it holds every place beside it and tells none."""
     from .config import real
 
+    above = real(str(cwd)).parents if cwd is not None else ()
     opening = "\"'`“‘([{<「『（【《*—–"
     closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
     paths: list[Path] = []
@@ -245,7 +247,7 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
             path = Path(cwd) / path
         resolved = real(str(path))
         # the filesystem root covers every absolute path, so it is never a named path
-        if resolved == resolved.parent:
+        if resolved == resolved.parent or resolved in above:
             continue
         paths.append(resolved)
     return paths

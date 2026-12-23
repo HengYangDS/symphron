@@ -153,6 +153,38 @@ The projection's header SHALL state that items are changed only with `symphron i
 - **WHEN** a record is projected
 - **THEN** its header names `symphron item` as the only way to change an item
 
+### Requirement: A prompt path is read from the prompt's tokens
+
+Paths named in the prompt SHALL be the whitespace- or punctuation-delimited tokens that hold `/`
+and no `://`, with surrounding punctuation dropped. A relative path SHALL resolve against the
+session's directory; a token without `/` SHALL NOT be taken as a path, and neither SHALL a token
+resolving to the filesystem root or to a directory above the session's own.
+
+#### Scenario: A token that is not a path
+
+- **WHEN** the prompt holds a bare file name with no `/`
+- **THEN** it is not taken as a path named in the prompt
+
+#### Scenario: A lone slash
+
+- **WHEN** the prompt holds `/` as a token
+- **THEN** it is not taken as a path named in the prompt
+
+#### Scenario: A directory above the session's own
+
+- **WHEN** a session works in one project and the prompt names the directory that holds all projects
+- **THEN** the items of the other projects are not selected
+
+#### Scenario: A relative path in the prompt
+
+- **WHEN** the prompt names `../docs/a.md` and the session's directory is the repository root joined with `src`
+- **THEN** it is resolved to the repository root joined with `docs/a.md` before it is matched
+
+#### Scenario: Punctuation around a path
+
+- **WHEN** the prompt names a path inside backticks or bold, or followed by a comma or a full stop
+- **THEN** the punctuation is dropped and the path itself is matched
+
 ## ADDED Requirements
 
 ### Requirement: The projection says only what an agent can use
