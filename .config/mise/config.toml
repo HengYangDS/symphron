@@ -9,7 +9,7 @@ uv = "0.13.15"
 # The scanner words pass through before they are stored; the suite and the proof run with only the
 # tools declared here on PATH, so the product's scanner has to be one of them.
 gitleaks = "8.30.1"
-"github:HengYangDS/ethos" = "0.2.0-beta.18"
+"github:HengYangDS/ethos" = "0.2.0"
 # The specification validator `mise run check` calls; a standalone binary, so the lock needs no Node.
 "github:Fission-AI/OpenSpec" = "2.4.1"
 
