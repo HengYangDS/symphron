@@ -100,8 +100,7 @@ def restatement_body(text: str, phrases: Iterable[str]) -> str:
 
 def answer_text(text: str) -> str:
     """An answer as it is matched against the lists: collapsed, without trailing sentence
-    punctuation, with letter case folded. The delivery hook's judge matches agreement through this
-    too, so one rule decides what counts as an answer in both places."""
+    punctuation, with letter case folded."""
     return _SENTENCE_END.sub("", collapse(text)).casefold()
 
 
