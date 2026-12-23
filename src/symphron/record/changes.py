@@ -53,7 +53,9 @@ def changes(
         and record.loaded[ident]["state"] not in projected
         and record.applies_here(ident)
     ]
-    lines = destinations.section(ledgers, name, compact=False, words=words, session=session)
+    lines = destinations.section(
+        ledgers, name, compact=False, words=words, session=session, others=False
+    )
     if changed or left:
         lines.append(
             f"## Changed since {local_time(since)}\n"

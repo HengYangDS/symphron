@@ -22,7 +22,9 @@ made meanwhile reaches the session at its next prompt.
 - **What does not fit becomes a projection.** A bulk change would otherwise need its own rules for
   shortening and cutting.
 - **Only the session's own messages are listed as without a destination on a later prompt.** The agent
-  that received a message knows where it belongs. The full projection keeps its list.
+  that received a message knows where it belongs. The projection counts the messages of other
+  sessions without quoting them: a record can span projects, and what was typed in one is not shown in
+  another.
 - **`clear` is registered rather than inferred.** Whether a cleared session keeps its id is not
   documented, and with the same id the log would say that it holds a projection.
 - **Decisions lose their exemption from cutting.** A decision binds when the matter comes up again and

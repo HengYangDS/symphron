@@ -391,6 +391,7 @@ def project(
     ledgers: Path | None = None,
     cwd: str | Path | None = None,
     prompt: str | None = None,
+    session: str | None = None,
 ) -> Projection:
     rules = conventions()["projection"]
     budget = budget if budget is not None else rules["budget"]
@@ -467,7 +468,9 @@ def project(
 
         room = budget - len(output)
         for compact in (False, True):
-            lines = destinations.section(ledgers, name, compact=compact, words=rows)
+            lines = destinations.section(
+                ledgers, name, compact=compact, words=rows, session=session
+            )
             if lines and sum(len(line) + 1 for line in lines) <= room:
                 parts = output.split("\n")
                 at = parts.index("## Basis")

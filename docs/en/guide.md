@@ -175,9 +175,10 @@ records a destination of none with reason `acknowledgement`. The hook also write
 `destinations.json` beside the ledgers the first time, holding the number of words already stored,
 so messages stored before that are older backlog.
 
-The projection carries a `## No destination yet` section listing the messages stored since the
-mark that still have no destination, newest last up to the list limit, and the count of older
-ones; when the projection is at its budget the section is shortened or left out.
+The projection carries a `## No destination yet` section listing the messages typed in the same
+session since the mark that still have no destination, newest last up to the list limit. Older
+messages and those of other sessions are only counted, so nothing typed in one project is quoted in
+another; when the projection is at its budget the section is shortened or left out.
 
 The agent gives the remaining messages a destination with:
 
