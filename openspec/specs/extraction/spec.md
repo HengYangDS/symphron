@@ -326,7 +326,12 @@ The extraction SHALL identify a returned message by its session, its record id, 
 
 #### Scenario: The same record twice
 
-- **WHEN** a session file holds the same Claude Code record twice
+- **WHEN** a session file holds the same Claude Code record twice, with one id, one time and one content
+- **THEN** its message is returned once, and the second record is counted as left out
+
+#### Scenario: One record id and time with two contents
+
+- **WHEN** two user-role Claude Code records share an id and a time and differ in content
 - **THEN** extraction stops with an error naming the record
 
 #### Scenario: One record id at two times
@@ -612,7 +617,7 @@ The extraction SHALL return each message with its text unchanged, a SHA-256 hash
 
 ### Requirement: A control reply is recorded with its question
 
-The extraction SHALL return a reply given through a question control together with the question it answers. Buttons whose call was refused before it ran were never shown, so they answer nothing.
+The extraction SHALL return a reply given through a question control together with the question it answers. Buttons whose call was refused before it ran were never shown, so they answer nothing. A message that is not shown to have been sent after the buttons were offered answers nothing.
 
 #### Scenario: An answered question form
 
@@ -628,6 +633,11 @@ The extraction SHALL return a reply given through a question control together wi
 
 - **WHEN** a person's message equals a label of offered buttons, and a form the agent asked later, a form's answer, a relayed message, a generated record or a message of unstated origin lies between the offer and the message
 - **THEN** it is returned as the person's own words, with no question attached
+
+#### Scenario: A message sent before the buttons were offered
+
+- **WHEN** a message sent while the agent worked stands in the record after buttons that the agent offered meanwhile, and equals one of their labels
+- **THEN** it is returned as the person's own words, with no question attached, and what follows it does not answer those buttons either
 
 #### Scenario: Buttons refused before they were shown
 
@@ -806,3 +816,34 @@ that is neither a text nor a list of texts SHALL stop the run.
 
 - **WHEN** a Claude Code record answers a known form with an empty list or a list of blank texts
 - **THEN** no message is returned for it and it is counted as left out
+
+### Requirement: What a client writes again is judged once
+
+A client may write a part of a session's history into its record again. The extraction SHALL judge each
+question and each user-role record of a Claude Code session the first time alone, in one read and across
+reads. The words it returns and the questions it logs SHALL be those of the same history written once.
+
+#### Scenario: A refused approval
+
+- **WHEN** the person answered "No", the record then holds the history again up to the question, and the person types "Yes"
+- **THEN** "Yes" is returned as the person's own words, with no question attached
+
+#### Scenario: A question refused before it was shown
+
+- **WHEN** the record holds such a question again without its refusal
+- **THEN** the question is not logged as shown
+
+#### Scenario: A question that still waits
+
+- **WHEN** the record holds a part of the history again while a question with buttons waits for its answer
+- **THEN** the person's next message can still answer it
+
+#### Scenario: A question that was withdrawn or never shown
+
+- **WHEN** the record holds such a question again
+- **THEN** no message answers it
+
+#### Scenario: A session read before by an earlier version
+
+- **WHEN** an update continues a session whose cursor does not say what was judged
+- **THEN** what lies before the cursor is read once more, over several updates where one is too short, nothing of it is returned again, and the reading goes on from there; a record cut or replaced meanwhile is read from its start as a new one
