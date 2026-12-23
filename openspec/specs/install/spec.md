@@ -336,3 +336,13 @@ SHALL read the store only.
 
 - **WHEN** the store is there and is locked or damaged
 - **THEN** the check names the failure; without a store or its columns it says nothing of chats
+
+### Requirement: The check says where an entry is trusted in Codex
+
+When a Codex entry is not trusted, the step the check names SHALL say to start Codex in a folder that it
+already trusts.
+
+#### Scenario: An untrusted entry
+
+- **WHEN** Codex lists one of Symphron's entries as not trusted
+- **THEN** the step names a folder that Codex already trusts, and `/hooks`

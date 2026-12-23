@@ -153,6 +153,11 @@ At the end of each turn the Claude Code hook SHALL store what is new in the sess
 - **WHEN** a turn ends and the record's `sessions` name, or the record has read before, other session records that hold lines not yet read
 - **THEN** after the turn's own session those records are read from where they stopped, or from their start, and their words and questions are stored under their own sessions
 
+#### Scenario: A session that another record names
+
+- **WHEN** a record that names no session has read a session before, and another record in force names that session's id
+- **THEN** the first record's updates at the end of other sessions' turns read it no further
+
 #### Scenario: A named session whose record is not found
 
 - **WHEN** a session the record names has no record beside the current one and none the update read before
