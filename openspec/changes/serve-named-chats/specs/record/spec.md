@@ -18,5 +18,6 @@ them. Two records in force SHALL not name one chat.
 
 #### Scenario: A value of another shape
 
-- **WHEN** `chats` is not a list, or an entry has no source or no chat id
+- **WHEN** `chats` is not a list, or an entry has no source, a source that the criteria do not list or no
+  chat id
 - **THEN** the configuration is refused, naming the record

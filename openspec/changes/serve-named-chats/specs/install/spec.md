@@ -11,6 +11,12 @@ SHALL read the store only.
 - **WHEN** the store holds such a chat
 - **THEN** the check names it, its count and the setting that serves it
 
+#### Scenario: A chat without its person's id
+
+- **WHEN** the store states for such a chat another user id than the chat's, or none, as for a chat that Hermes
+  opened itself
+- **THEN** the check names it and says that no record can serve it, whether one names it or not
+
 #### Scenario: A store that cannot be read
 
 - **WHEN** the store is there and is locked or damaged

@@ -27,6 +27,11 @@ writes to it, each in a chat of their own.
 
 ## Risks / Trade-offs
 
+- A chat that Hermes opened itself, by `/handoff` or for a scheduled message, may state another user than the
+  person. It is not served; the condition stays, because WeCom also states `dm` for a message whose type it
+  does not know, and the check names such a chat.
+- A session that one record lists by its id, in a chat that another names, is served by the first: the id
+  says more than the chat.
 - Only the session that is in use is read from its start. What was typed in the chat before a `/new` stays
   in Hermes's store; the check counts it until the chat is named.
 - What is shown in a chat can be repeated in the answer, on a channel of another provider. The person
