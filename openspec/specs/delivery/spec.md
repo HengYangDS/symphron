@@ -116,8 +116,8 @@ log each delivery.
 
 #### Scenario: A projection that cut items
 
-- **WHEN** the projection shortened or cut items or exceeded its budget
-- **THEN** the hook also returns a short message for the person naming the counts
+- **WHEN** the projection left out items or exceeded its budget
+- **THEN** the hook also returns a short message for the person naming the count
 
 ### Requirement: The Claude Code hook updates the ledgers at the end of each turn
 
@@ -186,7 +186,8 @@ At the end of each turn the Claude Code hook SHALL store what is new in the sess
 #### Scenario: Two sessions share a record
 
 - **WHEN** two sessions listed by one record end turns, one update failing and the other succeeding
-- **THEN** each session's next projection states the outcome of that session's own last update
+- **THEN** the next projection of the session whose update failed says so, and the other session's
+  does not
 
 #### Scenario: A control question waiting for its call result is counted
 
@@ -425,10 +426,10 @@ command, and the hook SHALL write no delivery.
 
 ### Requirement: A projection states its times in the host's local time
 
-Each delivery hook SHALL put in the projection's context the time it was made, in the host's local
-time with its UTC offset, saying on a prompt that the turn's message arrived then, and SHALL state
-the time of the last ledger update in the same form, while the ledgers, the status and the delivery
-log keep their times in UTC.
+Each delivery hook SHALL put in the context the time it was made, in the host's local time with its UTC
+offset, saying on a prompt that the message arrived then, and SHALL state the times of the ledgers in the
+same form and those of listed messages without the offset, while the ledgers, the status and the
+delivery log keep their times in UTC. The time of an update that went well SHALL not be stated.
 
 #### Scenario: A prompt
 
@@ -440,13 +441,13 @@ log keep their times in UTC.
 #### Scenario: A resumed or compacted session
 
 - **WHEN** Claude Code or Codex receives a projection at a session start
-- **THEN** the line saying earlier projections are replaced stays first, and the next line says when
-  the projection was made, in the same form
+- **THEN** the first line says when the projection was made, in the same form, and that it replaces
+  every earlier projection
 
 #### Scenario: The ledger update
 
-- **WHEN** the ledgers of the session were updated, or an update failed or has not finished
-- **THEN** the status line states that time in the host's local time with its offset, and the status
+- **WHEN** an update failed or has not finished, or none ran since the session's previous prompt
+- **THEN** the line on the ledgers states the time of the last one in the host's local time with its offset, and the status
   file keeps it in UTC
 
 #### Scenario: A status time the hook did not stamp
@@ -537,11 +538,11 @@ it is over budget.
 
 ### Requirement: A later prompt brings only what is new
 
-On a prompt of a Claude Code or Codex session that holds the record's projection, the hook SHALL add
-only trouble with the ledgers, the session's own messages without a destination, the items that are
-new to the session or differ from what it was told, and the held items that left force or apply
-elsewhere now. With none of these it SHALL add nothing. When the items do not fit the budget it SHALL
-deliver the projection, saying that it replaces the earlier ones and naming what left or changed.
+On a prompt of a Claude Code or Codex session that holds the projection, the hook SHALL add only
+trouble with the ledgers, the session's messages without a destination that it was not told of, the
+items it does not hold as they are, and the held items that left force or apply elsewhere now. With
+none of these it SHALL add nothing. When the items do not fit the budget it SHALL deliver the
+projection, saying that it replaces the earlier ones and naming what left or changed.
 
 #### Scenario: Nothing new
 
@@ -567,7 +568,7 @@ deliver the projection, saying that it replaces the earlier ones and naming what
 
 #### Scenario: A message of another session
 
-- **WHEN** only messages typed in other sessions have no destination
+- **WHEN** only messages typed in other sessions have no destination, and the session was told their count
 - **THEN** a later prompt does not mention them
 
 #### Scenario: More changes than fit
@@ -580,6 +581,17 @@ deliver the projection, saying that it replaces the earlier ones and naming what
 
 - **WHEN** more items left than one line names
 - **THEN** the line counts the rest, and the next prompt names them
+
+#### Scenario: A message that still waits
+
+- **WHEN** a message was listed as without a destination and still has none at the next prompt
+- **THEN** that prompt does not list it again, and the next projection does
+
+#### Scenario: A projection without room for the waiting messages
+
+- **WHEN** a projection leaves out the section on messages without a destination
+- **THEN** the session's next prompt lists them all, those listed before that projection too, with the
+  count of other sessions' messages
 
 ### Requirement: What a session holds is known or delivered again
 
@@ -601,9 +613,11 @@ cannot be brought up to date SHALL be dropped.
 
 ### Requirement: A later prompt states trouble with the ledgers
 
-A later prompt SHALL say that the session's last update failed, did not finish, cannot be read, or is
-older than the session's previous prompt, each time until an update succeeds; and SHALL say what is
-left to read when that changed since it was last told.
+A later prompt SHALL say that the session's last update failed, did not finish or cannot be read, or that
+a turn ended without one, each time until an update succeeds; and SHALL say what is left to read when
+that changed since it was last told. Where the client's criteria name the entry that ends a turn, a turn
+counts as ended only when the session's record holds that entry after the session's previous prompt; for
+other clients every prompt counts as following an ended turn.
 
 #### Scenario: A failed update
 
@@ -613,4 +627,9 @@ left to read when that changed since it was last told.
 #### Scenario: A turn whose end stored nothing
 
 - **WHEN** no update ran after the session's previous prompt
-- **THEN** the prompt says that what was said since is not stored yet
+- **THEN** the prompt says that no update ran in this session since, and that what was said may not be stored
+
+#### Scenario: A message that arrives during a turn
+
+- **WHEN** a Claude Code prompt arrives while the turn of the previous prompt still runs
+- **THEN** nothing is said of the ledgers
