@@ -203,8 +203,8 @@ def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, nam
         raise ItemFault(
             "the body was changed outside the product:\n  "
             + "\n  ".join(found)
-            + "\nmake the change with `symphron item`; "
-            + f"`{hint}` writes the body from the ledger and keeps the edited one beside the ledgers"
+            + f"\nrun `{hint}`, which writes the body from the ledger and keeps an edited one beside "
+            "the ledgers, then make the change with `symphron item`"
         )
 
 
@@ -488,11 +488,6 @@ def split(
         return batch
 
 
-def _write(ledgers: Path, body_path: Path, items: dict, texts: dict) -> None:
-    data, target, scratch = _stage_body(body_path, items, texts)
-    _finish_body(ledgers, target, scratch, data, body_path)
-
-
 def _keep_replaced(ledgers: Path, body_path: Path, generated: bytes) -> Path | None:
     """Keep a body that differs from the generated one beside the ledgers, named by its content."""
     try:
@@ -515,9 +510,21 @@ def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
     """Write the body again from the ledger; return the item count and where a differing body,
     such as a hand edit, was kept before it was replaced."""
     with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        kept = _keep_replaced(ledgers, body_path, render(items, texts).encode("utf-8"))
-        _write(ledgers, body_path, items, texts)
+        items = load(ledgers)
+        data, target, scratch = _stage_body(body_path, items, latest_texts(ledgers))
+        try:
+            kept = _keep_replaced(ledgers, body_path, data)
+        except BaseException:
+            scratch.unlink(missing_ok=True)
+            raise
+        try:
+            _finish_body(ledgers, target, scratch, data, body_path)
+        except ItemFault as error:
+            if kept is None:
+                raise
+            raise ItemFault(
+                f"{error}; the edited body is kept at {kept}", impact=error.impact
+            ) from None
         return len(items), kept
 
 

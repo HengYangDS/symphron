@@ -3,28 +3,41 @@
 ### Requirement: `record render` rewrites the body from the ledger
 
 `symphron record render --record NAME` SHALL write the generated body again from the items ledger
-and the latest readings, replacing any hand edit, and update the declared hash. When the body it
-replaces differs from the generated text, the command SHALL first keep that body's bytes beside the
-ledgers as `body.replaced-<first 12 digits of their SHA-256>.md` and print the file's path. When the
-copy cannot be written, the command SHALL refuse and leave the body.
+and the latest readings, replacing any hand edit, and update the declared hash.
 
 #### Scenario: A body edited by hand
 
 - **WHEN** `record render` runs on a record whose body differs from the rendered ledger text
-- **THEN** the body equals the rendered text and its hash matches the declared hash, and the printed
-  file beside the ledgers holds the replaced bytes
+- **THEN** the body equals the rendered text and its hash matches the declared hash
+
+## ADDED Requirements
+
+### Requirement: `record render` keeps the body it replaces
+
+When the body differs from the generated text, `symphron record render` SHALL first keep its bytes
+beside the ledgers as `body.replaced-<first 12 digits of their SHA-256>.md` and SHALL print that
+path, also when a later step fails.
+
+#### Scenario: A hand edit is kept
+
+- **WHEN** `record render` runs on a record whose body differs from the rendered ledger text
+- **THEN** the printed file beside the ledgers holds the replaced bytes
 
 #### Scenario: Nothing to keep
 
 - **WHEN** `record render` runs on a record whose body is missing or equals the rendered ledger text
 - **THEN** the body equals the rendered text and no file is kept
 
-#### Scenario: The copy cannot be written
+#### Scenario: The body cannot be kept
 
-- **WHEN** `record render` runs on an edited body and the copy beside the ledgers cannot be written
-- **THEN** the command refuses and the edited body is unchanged
+- **WHEN** `record render` runs on a body that cannot be read, or on an edited one whose copy beside
+  the ledgers cannot be written
+- **THEN** the command refuses and the body is unchanged
 
-## ADDED Requirements
+#### Scenario: A failure after the body is kept
+
+- **WHEN** `record render` has kept an edited body and the declared hash cannot be written
+- **THEN** the refusal prints the kept file's path
 
 ### Requirement: The projection says how an item is changed
 
