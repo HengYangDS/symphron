@@ -17,8 +17,8 @@ interpreter.
 #### Scenario: Deeper than the limit, on any supported interpreter
 
 - **WHEN** a hook payload, session record, ledger head or line, trust file, scanner report,
-  installation manifest, session status, cursor or place, adoption note, delivery log line or
-  judge sidecar answer is nested deeper than the limit
+  installation manifest, session status, cursor or place, adoption note or delivery log line is
+  nested deeper than the limit
 - **THEN** the read refuses it before the parser runs
 
 #### Scenario: Within the limit, read unchanged
