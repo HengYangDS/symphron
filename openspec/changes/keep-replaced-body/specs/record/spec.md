@@ -1,15 +1,3 @@
-## MODIFIED Requirements
-
-### Requirement: `record render` rewrites the body from the ledger
-
-`symphron record render --record NAME` SHALL write the generated body again from the items ledger
-and the latest readings, replacing any hand edit, and update the declared hash.
-
-#### Scenario: A body edited by hand
-
-- **WHEN** `record render` runs on a record whose body differs from the rendered ledger text
-- **THEN** the body equals the rendered text and its hash matches the declared hash
-
 ## ADDED Requirements
 
 ### Requirement: `record render` keeps the body it replaces
