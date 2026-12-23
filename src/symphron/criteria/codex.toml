@@ -21,6 +21,7 @@ injected_kinds = [
   "additional_content.goal_objective",
   "agents_md.instructions",
   "environments.environment_context",
+  "generic.turn_aborted",
   "goal.internal_context",
   "multi_agent.subagent_notification",
   "skills.selected_skill_instructions",

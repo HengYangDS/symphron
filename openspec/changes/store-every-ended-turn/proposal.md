@@ -10,8 +10,10 @@ error, and four or five of the person's messages stood in no ledger.
 
 - Claude Code: `StopFailure` and `Interrupt` run the same update as `Stop`.
 - Codex: `Interrupt` runs the same update as `Stop`.
-- Hermes: `on_session_end`, which it runs at the end of every turn however it ended, runs the update when
-  `post_llm_call` did not.
+- Hermes: `on_session_end`, which it runs at the end of every turn however it ended, runs the update too.
+- The marks that Codex and Claude Code write into a session's record when a turn is interrupted are left
+  out: Codex's stopped the read, Claude Code's was stored as a pending word.
+- A prompt says that an update has not finished only when it is older than the time it is given.
 - `symphron install` writes the four entries and `--check` reports them.
 
 ## Capabilities
@@ -22,11 +24,12 @@ None.
 
 ### Modified Capabilities
 
-- `delivery`: which ends of a turn store its words.
+- `delivery`: which ends of a turn store its words, and when an unfinished update is told.
 - `install`: Hermes's third entry.
 
 ## Impact
 
-- `install.py`, `hook.py`, `session_state.py`, their tests, both guides and `CHANGELOG.md`.
+- `install.py`, `hook.py`, `session_state.py`, two criteria files, their tests, both guides and
+  `CHANGELOG.md`.
 - After upgrading, run `symphron install --apply`. Codex and Hermes ask the person once to trust the new
   entry; until then these turns are stored as before.

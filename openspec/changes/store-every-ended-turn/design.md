@@ -11,19 +11,22 @@ the session and, for Claude Code and Codex, the transcript.
 
 **Goals:** what the person typed is stored whichever way the turn ended.
 
-**Non-Goals:** a turn that ends because the client itself is killed or exits, for which no hook runs; a
-Codex turn that ends in an error, for which Codex runs neither hook. Both are stored when the
-conversation goes on.
+**Non-Goals:** a Codex turn that ends in an error, for which Codex runs neither hook; a turn during which
+the client is killed or closed. `SessionEnd` runs when a client closes, but at the end of every session and
+while the person waits for the client to go. Both are stored when the conversation goes on.
 
 ## Decisions
 
 - **The same update, by another event.** Nothing new is read or written; the events are added where the end
   of a turn is already named.
-- **Hermes runs both hooks after a turn that ended well.** The second finds that an update ran since the
-  person's message and does nothing. `post_llm_call` stays, because an older Hermes may run
-  `on_session_end` only when a session closes.
-- **An unknown event does no harm.** Claude Code skips an event name it does not know, with a warning, and
-  keeps the rest of the file.
+- **Hermes runs both hooks after a turn that ended well, and both update.** The second finds nothing new.
+  A rule that skipped it by the times of the last prompt and the last update lost the words of a turn
+  whose delivery had failed. `post_llm_call` stays, because an older Hermes may run `on_session_end` only
+  when a session closes.
+- **An unknown event does no harm** from Claude Code 2.1.101 on, which skips an event name it does not know,
+  with a warning, and keeps the rest of the file.
+- **An update younger than its time limit is not told as unfinished.** Whoever writes at once after an
+  interruption starts the prompt's hook while the update runs.
 
 ## Risks / Trade-offs
 

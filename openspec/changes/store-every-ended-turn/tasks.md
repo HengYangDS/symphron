@@ -2,8 +2,10 @@
 
 - [x] 1.1 Expect a Claude Code turn that fails or is interrupted, and a Codex turn that is interrupted, to be
       stored; done when the tests fail before and pass after.
-- [x] 1.2 Expect a Hermes turn without an answer to be stored, and one that was stored already to cost no
-      second update; done when the tests fail before and pass after.
+- [x] 1.2 Expect a Hermes turn without an answer to be stored, also after a delivery that failed; done when
+      the tests fail before and pass after.
+- [x] 1.3 Expect the clients' marks of an interruption to be left out, and an update that may still run not to
+      be told as unfinished; done when the tests fail before and pass after.
 
 ## 2. The entries
 

@@ -8,11 +8,12 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 
 from symphron import reading
 
-from ..extraction import Cursor
+from ..extraction import Cursor, conventions
 from ..record.registry import local_time
 
 
@@ -153,22 +154,17 @@ def _status(record: dict, session: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
-def stored(home: Path, record: dict, agent: str, session: str) -> bool:
-    """Whether an update that left nothing to read ran after the session's last prompt."""
-    asked = (held(home, agent, session, record["name"]) or {}).get("prompt")
-    status = _status(record, session) or {}
-    updated = status.get("updated_at")
-    return (
-        status.get("state") == "done"
-        and not status.get("behind_rows")
-        and isinstance(asked, str)
-        and isinstance(updated, str)
-        and updated > asked
-    )
+def _may_still_run(started: object, now: str) -> bool:
+    """Whether an update is younger than the time a client gives the hook that runs it."""
+    try:
+        age = datetime.fromisoformat(now) - datetime.fromisoformat(started)
+    except TypeError, ValueError:
+        return False
+    return 0 <= age.total_seconds() < conventions()["hook"]["timeout_seconds"]
 
 
 def trouble(
-    record: dict, session: str, before: dict, ended: bool | None = None
+    record: dict, session: str, before: dict, now: str, ended: bool | None = None
 ) -> tuple[str | None, str]:
     """What there is to say of the ledgers, None when they are in order, and what is left to read
     as last told: an update that failed, did not finish or cannot be read; a turn that ended
@@ -183,6 +179,8 @@ def trouble(
         when = local_time(status.get("failed_at"))
         said = f"Ledger update failed at {when}: {status.get('error')}.{reach(status)}"
         return said, before.get("unread", "")
+    if state == "running" and _may_still_run(status.get("started_at"), now):
+        return None, before.get("unread", "")
     if state == "running":
         when = local_time(status.get("started_at"))
         said = f"The ledger update started at {when} has not finished."

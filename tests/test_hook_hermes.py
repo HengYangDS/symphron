@@ -18,7 +18,7 @@ from read_budget import read_share
 from symphron.cli import main
 from symphron.delivery import handle_hermes
 from symphron.extraction import Read
-from symphron.record import add, adopt, entries
+from symphron.record import add, adopt, entries, project
 from symphron.record import append as append_words
 
 SESSION = SESSION
@@ -91,21 +91,23 @@ class HermesHook(unittest.TestCase):
         self.assertNotIn("- T-1 ", output["context"])
         self.assertIn(" 1 more applies elsewhere: ", output["context"])
 
-    def test_a_turn_without_an_answer_is_stored_and_a_stored_one_costs_nothing(self):
-        end = self.payload("on_session_end", extra={"interrupted": True})
-        for ended, at in (("post_llm_call", "10"), ("on_session_end", "20")):
-            now = f"2031-01-02T03:{at}:00Z"
-            handle_hermes(self.payload(), self.home, store=self.store, now=now)
-            append(self.store, [{"content": f"Said before {ended}."}])
-            later = now.replace(":00Z", ":30Z")
-            self.assertIsNone(
-                handle_hermes(self.payload(ended), self.home, store=self.store, now=later)
-            )
+    def test_a_turn_is_stored_however_it_ended(self):
+        def turn(number, ended, broken=False):
+            now = f"2031-01-02T03:{number}0:00Z"
+            fault = {"side_effect": OSError("odd")} if broken else {"wraps": project}
+            with mock.patch("symphron.delivery.context.project", **fault):
+                handle_hermes(self.payload(), self.home, store=self.store, now=now)
+            append(self.store, [{"content": f"Said in turn {number}."}])
+            for event in ended:
+                payload = self.payload(event)
+                later = now.replace(":00Z", ":30Z")
+                self.assertIsNone(handle_hermes(payload, self.home, store=self.store, now=later))
             words = [entry["text"] for entry in entries(self.ledgers / "words.jsonl")]
-            self.assertIn(f"Said before {ended}.", words)
-            with mock.patch("symphron.delivery.hook.read_hermes") as again:
-                self.assertIsNone(handle_hermes(end, self.home, store=self.store, now=later))
-            again.assert_not_called()
+            self.assertEqual(words.count(f"Said in turn {number}."), 1)
+
+        turn(1, ("post_llm_call", "on_session_end"))
+        turn(2, ("on_session_end",))
+        turn(3, ("on_session_end",), broken=True)
 
     def by_directory(self, *rows, cwd="/the/clients/own", event="pre_llm_call", **more):
         """The output of one event for a record with a scope and a store with these session rows."""

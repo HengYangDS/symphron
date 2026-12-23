@@ -36,7 +36,7 @@ generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "t
 reminder_tags = ["system-reminder"]
 
 # Text that begins with one of these is a command or its output, whoever started it.
-other_prefixes = ["<bash-input>", "<bash-stdout>", "<bash-stderr>", "<command-name>", "<command-message>", "<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>", "<task-notification>"]
+other_prefixes = ["<bash-input>", "<bash-stdout>", "<bash-stderr>", "<command-name>", "<command-message>", "<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>", "<task-notification>", "[Request interrupted by user"]
 
 # A message that arrives while the agent is working is stored as an attachment of this type,
 # with its text in `prompt` and its origin beside it, and not as a user record.

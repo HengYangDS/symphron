@@ -47,6 +47,11 @@ steer_display_kind = "steer"
 steer_open = "[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool output and not a new delivery when replayed from conversation history]"
 steer_close = "[/OUT-OF-BAND USER MESSAGE]"
 
+# The messaging channels whose private chats a record may name. On these a chat with one person states
+# `chat_type` `dm` and that person's id as the chat's. Elsewhere `dm` proves less: Slack states it for a
+# group of people, and a terminal session states it with its own id.
+chat_sources = ["wecom", "weixin"]
+
 # Key in `sessions.model_config` that marks a session delegated from another one.
 delegate_marker = "_delegate_from"
 # Keys that mark such a session as a chat's own since: the person switched a chat onto it, or it goes on
