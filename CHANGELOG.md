@@ -4,6 +4,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- Claude Code and Codex receive the projection on the first prompt of a session and after a resume, a
+  clear (Claude Code), a compaction or a fork, no longer on every prompt. A later prompt adds only a
+  ledger update that failed, the session's own messages without a destination, and the items changed
+  since the session last received the record; with nothing new it adds nothing. Hermes, which does not
+  keep a hook's text, still receives the projection on every turn.
+- Projection: over its budget it gives up decisions first, then goals, tasks and constraints, and the
+  older item before the newer. Decisions were never cut, so open tasks were left out first.
+- Install: Claude Code's session-start entry answers `clear` too; run `symphron install --apply` after
+  upgrading. Codex's entries do not change.
+- Delivery log: each entry states its `kind`, `projection` or `changes`.
+
 ## [0.7.1] - 2026-12-23
 
 ### Fixed

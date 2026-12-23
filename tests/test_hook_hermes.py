@@ -121,13 +121,14 @@ class HermesHook(unittest.TestCase):
         )
 
     def test_a_listed_session_receives_the_projection_at_each_turn(self):
-        output = handle_hermes(self.payload(), self.home, store=self.store)
-        self.assertIn("Keep the public API unchanged.", output["context"])
+        for _ in range(2):
+            output = handle_hermes(self.payload(), self.home, store=self.store)
+            self.assertIn("Keep the public API unchanged.", output["context"])
         log = [
             json.loads(line)
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
         ]
-        self.assertEqual(len(log), 1)
+        self.assertEqual([entry["kind"] for entry in log], ["projection", "projection"])
         self.assertEqual(
             set(log[0]),
             {
@@ -136,6 +137,7 @@ class HermesHook(unittest.TestCase):
                 "agent",
                 "source",
                 "session",
+                "kind",
                 "chars",
                 "shortened",
                 "cut",

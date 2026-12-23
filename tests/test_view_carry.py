@@ -142,12 +142,12 @@ class Carry(unittest.TestCase):
         self.assertIn("1 shortened", result.text.splitlines()[0])
 
     def test_an_item_shortened_and_then_cut_is_counted_as_cut_only(self):
-        self.run_projection()
-        corrected(self.ledgers, "D-1")
         full = self.run_projection()
-        result = self.run_projection(budget=len(full.text) - len(full.text.splitlines()[-1]) - 30)
-        self.assertEqual(result.shortened, 0)
-        self.assertEqual(result.cut, 1)
+        given_up = ("- D-1 ", "- T-1 reading")
+        lost = sum(len(x) + 1 for x in full.text.splitlines() if x.startswith(given_up))
+        result = self.run_projection(budget=len(full.text) - lost)
+        self.assertNotIn("- D-1 ", result.text)
+        self.assertEqual((result.shortened, result.cut), (1, 1))  # T-1 shortened, D-1 cut
 
     def test_a_malformed_words_entry_stops_with_a_state_fault(self):
         # a whole line the chain accepts, whose entry lacks the record it was said in
@@ -170,8 +170,8 @@ class Carry(unittest.TestCase):
             ]
         )
         full = self.run_projection()
-        task = [line for line in full.text.splitlines() if "a task" in line][0]
-        result = self.run_projection(budget=len(full.text) - len(task) - 1)
+        goal = [line for line in full.text.splitlines() if "a goal" in line][0]
+        result = self.run_projection(budget=len(full.text) - len(goal) - 1)
         self.assertEqual(result.cut, 1)
         self.assertEqual(
             result.text,
@@ -179,15 +179,19 @@ class Carry(unittest.TestCase):
                 self.body,
                 "2 items, 0 shortened, 1 cut",
                 "## Basis",
-                "- G-1 goal: 「a goal」",
+                "- T-1 task: 「a task」",
                 "- C-1 constraint: 「a constraint」",
                 "## To confirm",
             ),
         )
 
     def test_a_never_cut_item_with_a_reading_is_shortened_not_cut(self):
+        body = BODY.replace("### D-1 · decision", "### Q-1 · question").replace(
+            "- Reading: Bitwarden", "- Answered by: nobody yet\n- Reading: Bitwarden"
+        )
+        imported(self.ledgers, self.body, body)
         result = self.run_projection(budget=200)
-        self.assertIn("D-1", result.text)
+        self.assertIn("- Q-1 ", result.text)
         self.assertGreaterEqual(result.shortened, 1)
 
     def test_a_relation_names_an_identifier_of_several_letters(self):
@@ -380,7 +384,8 @@ class SecondReview(unittest.TestCase):
             now=at(1),
         )
         elapsed = time.monotonic() - started
-        self.assertTrue(result.exceeded)
+        self.assertGreater(result.cut, 2000)
+        self.assertLessEqual(len(result.text), 4000)
         self.assertLess(elapsed, 1.0, f"projecting 3000 items took {elapsed:.2f} s")
 
     def test_a_cuttable_body_of_nine_thousand_items_is_projected_within_the_bound(self):

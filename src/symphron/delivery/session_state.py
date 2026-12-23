@@ -96,6 +96,19 @@ def reach(status: dict) -> str:
     return said
 
 
+def trouble(record: dict, session: str) -> str | None:
+    """The status line when the session's last update failed, did not finish or cannot be read."""
+    path = status_path(record, session)
+    try:
+        status = reading.loads(path.read_text(encoding="utf-8"))
+        fine = isinstance(status, dict) and status.get("state") == "done"
+    except FileNotFoundError:
+        fine = True  # no turn has ended yet, so there was no update to fail
+    except OSError, ValueError:
+        fine = False
+    return None if fine else status_line(record, session)
+
+
 def status_line(record: dict, session: str) -> str:
     path = status_path(record, session)
     try:

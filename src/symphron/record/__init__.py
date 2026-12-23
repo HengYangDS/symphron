@@ -1,5 +1,6 @@
 """The record: its append-only ledgers, the agreement state computed from them, the projection."""
 
+from .changes import changes
 from .config import ConfigFault, records
 from .destinations import DestinationFault, listing, set_destination
 from .item_commands import (
@@ -77,6 +78,7 @@ __all__ = [
     "append",
     "body_defects",
     "change",
+    "changes",
     "collapse",
     "committed_entries",
     "compare",

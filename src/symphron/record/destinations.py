@@ -274,10 +274,18 @@ def _excerpt(text: object, limit: int) -> str:
 
 
 def section(
-    ledgers: Path, name: str, *, compact: bool, words: Iterable[dict] | None = None
+    ledgers: Path,
+    name: str,
+    *,
+    compact: bool,
+    words: Iterable[dict] | None = None,
+    session: str | None = None,
 ) -> list[str]:
-    """The projection's lines for the person's own typed messages that still have no destination."""
+    """The projection's lines for the person's own typed messages that still have no destination;
+    with a session, only for the new ones typed in it."""
     fresh, older = awaiting(ledgers, words=words)
+    if session is not None:
+        fresh, older = [word for word in fresh if word.get("session") == session], 0
     total = len(fresh) + older
     if not total:
         return []
