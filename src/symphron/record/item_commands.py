@@ -203,8 +203,8 @@ def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, nam
         raise ItemFault(
             "the body was changed outside the product:\n  "
             + "\n  ".join(found)
-            + f"\nrun `{hint}`, which writes the body from the ledger and keeps an edited one beside "
-            "the ledgers, then make the change with `symphron item`"
+            + f"\nrun `{hint}`, which writes the body from the ledger and keeps an edited one "
+            "beside the ledgers, then make the change with `symphron item`"
         )
 
 
