@@ -241,6 +241,18 @@ class Incremental(Reach):
         self.assertEqual(self.status()["state"], "done")
         self.assertEqual(self.words(), ["Keep the public API unchanged.", "Ship on Friday."])
 
+    def test_a_history_written_again_after_the_place_read_to_is_stored_once(self):
+        history = [said("Keep the public API unchanged.", "u-1"), said("Ship on Friday.", "u-2")]
+        self.write(FIRST, history)
+        self.run_hook("Stop")
+        again = [record | {"slug": "a-field-of-the-client"} for record in history]
+        self.write(FIRST, [*history, *again, said("After it.", "u-3")])
+        self.run_hook("Stop")
+        self.assertEqual(self.status()["state"], "done")
+        self.assertEqual(
+            self.words(), ["Keep the public API unchanged.", "Ship on Friday.", "After it."]
+        )
+
     def cursor(self, session=FIRST):
         kept = [json.loads(p.read_text()) for p in (self.ledgers / "cursors").glob("*.json")]
         return next((c for c in kept if Path(c["path"]).stem == session), None)

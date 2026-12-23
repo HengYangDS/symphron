@@ -362,6 +362,11 @@ def handle_hermes(
         # `extra.is_first_turn` is how the client states that this is it.
         first = isinstance(extra, dict) and extra.get("is_first_turn") is True
         line = outside(declared, cwd) if projects and first else None
+        if projects and first and _text(cwd) is None and any(r["scope"] for r in declared):
+            line = (
+                "symphron: Hermes states no directory for this conversation, so no record that "
+                "serves by directory serves it, and nothing said in it is stored."
+            )
         return {"context": line} if line else None
     now = now or _now()
     if event == HERMES_UPDATES:

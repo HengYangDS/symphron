@@ -35,7 +35,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - Hermes 1.0: a conversation is served by its own directory, which is read from Hermes's session store.
   The hook was given the directory of Hermes's gateway, so conversations of a record with a scope
   received no projection and nothing said in them was stored. What was said in one before is stored at
-  the end of its next turn.
+  the end of its next turn. A conversation for which Hermes states no directory, as on a messaging
+  channel, is served only by a record that names its session and declares no scope, and its first turn
+  says so.
 - Four forms that clients write no longer keep a whole conversation out: a Claude Code file that holds
   its history twice (a record stated again unchanged is taken once), Hermes's injected notices and its
   row of a message that the safety filter refused, which is kept as typed, Hermes's sub-agent sessions,

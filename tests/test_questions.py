@@ -280,7 +280,12 @@ class QuestionLog(unittest.TestCase):
 
     def test_a_record_stated_again_is_logged_once(self):
         record = assistant("a-1", text("我这样理解：x [D-1 v1]"))
-        log = self.read(record, record | {"slug": "a-field-of-the-client"})
+        blocks = [dict(reversed(block.items())) for block in record["message"]["content"]]
+        again = {
+            "slug": "a-field-of-the-client",
+            "message": record["message"] | {"content": blocks},
+        }
+        log = self.read(record, record | again)
         self.assertEqual(len(log.questions), 1)
         self.assertEqual(log.counts["stated again"], 1)
 

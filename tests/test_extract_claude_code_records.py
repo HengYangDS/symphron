@@ -58,6 +58,20 @@ class ExtractClaudeCodeRecords(unittest.TestCase):
         self.assertEqual([m.text for m in result.messages], ["Once.", "After it."])
         self.assertEqual(result.left_out, {"stated again": 1})
 
+    def test_an_answer_stated_again_without_the_offer_before_it_is_taken_once(self):
+        asks = {"ask": "Go?", "actions": [{"label": "Yes"}]}
+        offer = assistant_tool_use("mcp__ccd_turn__wrap_up", "t-1", asks)
+        answer = user("Yes", "n-15", origin={"kind": "human"})
+        real = user("Yes", "n-16", origin={"kind": "human"})
+
+        result = self.run_on([offer, answer, answer, offer | {"uuid": "a-2"}, answer, real])
+
+        self.assertEqual(
+            [(m.message_id, m.source) for m in result.messages],
+            [("n-15", "control"), ("n-16", "control")],
+        )
+        self.assertEqual(result.left_out, {"stated again": 2})
+
     def test_a_record_stated_again_with_another_text_or_source_stops_the_run(self):
         record = user("Once.", "n-12", origin={"kind": "human"})
         for other in (user("Twice.", "n-12", origin={"kind": "human"}), user("Once.", "n-12")):

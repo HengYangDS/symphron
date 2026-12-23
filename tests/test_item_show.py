@@ -63,7 +63,12 @@ class ItemShow(unittest.TestCase):
         )
 
     def test_words_that_stand_in_several_messages_name_the_first_and_the_last(self):
-        rows = [said("No.", 9, "r-2"), said("No. Not now.", 0, "r-1"), said("No.", 4, "r-3")]
+        rows = [
+            said("No.", 20, "r-4", source="pending"),
+            said("No.", 9, "r-2"),
+            said("No. Not now.", 0, "r-1"),
+            said("No.", 4, "r-3"),
+        ]
         append(self.ledgers / "words.jsonl", rows)
         between = f"{destinations.local_minute(at(0))} and {destinations.local_minute(at(9))}"
         said_in = f"Said in 3 messages between {between}: 「No.」"

@@ -2,7 +2,7 @@
 
 ### Requirement: No message is returned twice
 
-The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, SHALL stop when two messages of one identity differ in source or text. The answers of one form SHALL be returned as one reply each, citing the one record that holds them; a blank answer SHALL be left out, and a reply whose every answer is blank SHALL be counted as left out.
+The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them; a blank answer SHALL be left out, and a reply whose every answer is blank SHALL be counted as left out.
 
 #### Scenario: A form with two answers
 
@@ -72,13 +72,19 @@ The extraction SHALL leave out, and count, every user-role row the client produc
 
 ### Requirement: A record stated again is taken once
 
-The extraction SHALL return a message once when a later record of the same file states it again with the
-same identity, source and text, and SHALL count the repeat as left out.
+The Claude Code extraction SHALL return a message once when a record read before it in the same read has
+its identity, its content and the fields its origin is told from, and SHALL count the repeat as left
+out. A repeat SHALL answer nothing that was offered before it.
 
 #### Scenario: A history written again
 
 - **WHEN** the client writes a conversation's history into the session file again
 - **THEN** each message is returned once and each repeat is counted as left out
+
+#### Scenario: A repeat that begins at an answer
+
+- **WHEN** a button's answer is stated again without the offer before it, or after a newer offer
+- **THEN** it is counted as a repeat, and the newer offer stays open
 
 #### Scenario: A repeat after the place a read stopped at
 
