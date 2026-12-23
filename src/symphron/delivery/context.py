@@ -56,9 +56,10 @@ def _frame(event: str, source: str | None, now: str) -> str:
 
 def _news(
     record: dict, read: RecordRead, session: str, trouble: str | None, items: dict
-) -> tuple[str, list[str], dict]:
-    """What a later prompt says, empty when nothing is new; the lines that stand in for the items'
-    own when these do not fit; and what the session holds once told."""
+) -> tuple[str, str, list[str], dict]:
+    """What a later prompt says of the ledgers and the messages that wait; what it says of the
+    items; the lines that stand in for the items' own when these do not fit; and what the session
+    holds once told. The first two are empty when nothing is new."""
     lines, gone, known, held = changes(read, items)
     said = [trouble] if trouble else []
     said += destinations.section(
@@ -69,12 +70,14 @@ def _news(
         session=session,
         others=False,
     )
-    if lines or gone:
-        said += [
+    items_said = [*gone, *lines]
+    if items_said:
+        items_said = [
             f"## Changed in the record {record['body']}",
             "These lines replace what this conversation showed of the same items; others stand.",
+            *items_said,
         ]
-    return "\n".join([*said, *gone, *lines]), [*known, *gone], held
+    return "\n".join(said), "\n".join(items_said), [*known, *gone], held
 
 
 def _fitted(
@@ -142,10 +145,13 @@ def context_of(
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
         held = held_items(read)
         trouble, unread = session_state.trouble(record, session, before or {})
-        news, names = "", []
+        news, names, fits = "", [], False
         if before is not None:
-            news, names, held = _news(record, read, session, trouble, before["items"])
-        if before is None or _units(news) > min(budget, most - _units(frame)):
+            waiting, changed, names, held = _news(record, read, session, trouble, before["items"])
+            news = "\n".join(filter(None, (waiting, changed)))
+            # the budget is the items'; the rest is short and has nothing to fall back on
+            fits = _units(changed) <= budget and _units(news) <= most - _units(frame)
+        if not fits:
             head = [frame, session_state.status_line(record, session), "\n"]
             head += [REPLACES.capitalize()] if asked and not every_turn else []
             head += [f"{line}\n" for line in names]

@@ -7,7 +7,7 @@ import json
 
 from .view import Item, RecordRead
 
-NAMED = 40  # how many items one line names; the next prompt names more
+NAMED = 40  # how many items one line names; of those that left, the next prompt names more
 # The agreement that changes what an agent may rest on. The states between, such as awaiting an
 # answer, follow from its own restatement and are no news to it.
 SETTLED = ("confirmed", "corrected", "void")
