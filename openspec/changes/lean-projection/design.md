@@ -37,7 +37,9 @@ agent's stay distinct in every line; nothing is said twice.
   what a person asks not to lose, and where goals are shown it costs a few characters.
 - **A directory above the session's names no place.** A message that mentioned the folder of all projects
   selected the items of every one: 197 instead of 9, and 9,800 characters of other projects' items in a
-  session that had no use for them.
+  session that had no use for them. The cost: who works in a folder of a project and means the whole
+  project by naming its top does not receive the items of its other folders, and a later prompt does not
+  say so; the header of the projection counts them.
 - **The hash goes.** It let an agent notice that the record had changed; a change is now told.
 - **Waiting messages are told once and again after a new projection.** Repeating them at every prompt
   cost more than the reminder was worth. A projection that had no room for them leaves them to the next
