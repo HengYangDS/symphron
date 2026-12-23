@@ -12,6 +12,6 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Check the repository; done when the three commands of `mise run check` pass.
-- [ ] 3.2 Independent read-only review of the Change; done when each finding is answered in code or
+- [x] 3.1 Check the repository; done when the three commands of `mise run check` pass.
+- [x] 3.2 Independent read-only review of the Change; done when each finding is answered in code or
       in the design.

@@ -14,7 +14,9 @@ unknown structure stops the run stands.
 
 - One reply for one question, joined, not one reply for each label. An answer confirms a reading or
   approves an action only when its whole text is an accepted phrase, so a label such as `Approve`
-  chosen together with another one approves nothing. Separate replies would each be matched alone.
+  chosen together with another one approves nothing. Separate replies would each be matched alone. For the same
+  reason several labels chosen about one reading correct it, even when each of them alone would
+  confirm or reject it.
 - The separator is the one the Hermes extraction uses.
 
 ## Risks / Trade-offs
