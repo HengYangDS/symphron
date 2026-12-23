@@ -26,5 +26,5 @@ None.
 
 ## Impact
 
-`src/symphron/criteria/claude-code.toml`, `src/symphron/delivery/hook.py`, `tests/test_hook.py`, the
-English and Chinese guides and `CHANGELOG.md`.
+`src/symphron/criteria/claude-code.toml`, `src/symphron/delivery/hook.py`, `tests/test_hook_limit.py`,
+the English and Chinese guides and `CHANGELOG.md`.

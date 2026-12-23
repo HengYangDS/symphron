@@ -23,6 +23,8 @@ sees.
 ## Risks / Trade-offs
 
 - Items that are never cut can exceed the limit by themselves. The header and the message to the
-  person then say that the projection is over budget, as they do today.
-- The client counts UTF-16 units and the product counts characters. They differ only for characters
-  outside the Basic Multilingual Plane, such as emoji.
+  person then say that the projection is over budget, as they do today, and the model sees a preview.
+  The saved file then holds the shortened projection, not the whole one.
+- The client's documentation does not say how it counts characters. The product takes the larger
+  count, UTF-16 units, so a text with emoji is fitted once more when it needs it.
+- The status line has no cap, so a very long one leaves less room for the projection.

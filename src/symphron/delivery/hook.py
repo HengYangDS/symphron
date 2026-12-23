@@ -40,6 +40,7 @@ from . import session_state
 # naming the directory.
 PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted", "fork": "forked"}
 CLAUDE_PROJECTS = "UserPromptSubmit"
+LOG_NOTE_ROOM = 100  # what a client's limit keeps free for the note on a delivery not logged
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
 # The events that bring the person's message of a turn: the projection they carry says when it
@@ -232,6 +233,11 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _units(text: str) -> int:
+    """The length of a text as the clients count it, in UTF-16 units."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
 def _context(
     record: dict,
     agent: str,
@@ -262,23 +268,29 @@ def _context(
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
         status = session_state.status_line(record, session)
-        budget, limit = record["budget"], context_limit(agent)
-        if budget and limit:
-            budget = min(budget, limit - len(f"{frame}{status}\n"))
+        budget = record["budget"] or conventions()["projection"]["budget"]
+        limit = context_limit(agent)
+        room = limit - LOG_NOTE_ROOM - _units(f"{frame}{status}\n") if limit else budget
+        budget = min(budget, room)
         words = list(entries(ledgers / "words.jsonl"))
-        projection = project(
-            body,
-            ledgers / "words.jsonl",
-            ledgers / "questions.jsonl",
-            ledgers / "readings.jsonl",
-            budget=budget,
-            now=now,
-            words=words,
-            name=record["name"],
-            ledgers=ledgers,
-            cwd=cwd,
-            prompt=prompt,
-        )
+        while True:
+            projection = project(
+                body,
+                ledgers / "words.jsonl",
+                ledgers / "questions.jsonl",
+                ledgers / "readings.jsonl",
+                budget=budget,
+                now=now,
+                words=words,
+                name=record["name"],
+                ledgers=ledgers,
+                cwd=cwd,
+                prompt=prompt,
+            )
+            over = _units(projection.text) - room if limit else 0
+            if over <= 0 or projection.exceeded:
+                break
+            budget -= over  # characters the client counts twice, such as emoji
         context = f"{status}\n{projection.text}"
     except Exception as error:  # shown to the agent in place of the projection
         projection = None
@@ -306,7 +318,7 @@ def _context(
             with os.fdopen(log, "a", encoding="utf-8") as log:
                 log.write(json.dumps(entry) + "\n")
         except OSError as error:
-            context += f"\n(symphron could not log this delivery: {error})"
+            context += f"\n(symphron could not log this delivery: {error.strerror})"
     return context, projection
 
 
