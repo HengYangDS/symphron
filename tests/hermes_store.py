@@ -61,6 +61,9 @@ def _rows(db, columns, first, messages):
         )
 
 
+SESSION_COLUMNS = ("id", "source", "model_config", "cwd", "chat_type", "chat_id")
+
+
 def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY KEY"):
     """A session store with the columns the extraction reads; rows are dicts with defaults."""
     path = Path(folder) / "state.db"
@@ -69,7 +72,7 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
     try:
         db.execute(
             f"CREATE TABLE sessions (id TEXT {session_key}, source TEXT NOT NULL, "
-            "model_config TEXT, cwd TEXT)"
+            "model_config TEXT, cwd TEXT, chat_type TEXT, chat_id TEXT)"
         )
         db.execute(
             f"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(columns)})"
@@ -77,8 +80,8 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
         db.execute("CREATE INDEX idx_messages_session_id ON messages(session_id, id)")
         for session in sessions:
             db.execute(
-                "INSERT INTO sessions VALUES (?, ?, ?, ?)",
-                [session.get(name) for name in ("id", "source", "model_config", "cwd")],
+                f"INSERT INTO sessions VALUES ({', '.join('?' * len(SESSION_COLUMNS))})",
+                [session.get(name) for name in SESSION_COLUMNS],
             )
         _rows(db, columns, 1, messages)
         db.commit()

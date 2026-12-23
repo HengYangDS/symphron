@@ -316,6 +316,8 @@ def _record_fields(record: dict) -> list[Field]:
         *(f"conversation {c}" for c in record["conversations"]),
     ]
     sessions = ", ".join(named) or "any session inside the scope"
+    if record["chats"]:
+        sessions += f"; chats: {', '.join(record['chats'])}"
     fields = [
         Field("record", f"{record['name']}: {record['body']}"),
         Field(

@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import sqlite3
 from pathlib import Path
 
+from ..extraction import hermes_chats
 from ..record import RecordFault
 from ..record import states as record_states
 from . import hermes_hooks, trust
@@ -196,9 +198,20 @@ def check(
         records = record_states(state)
     except RecordFault as fault:
         records = [{"name": "—", "fault": str(fault)}]
+    served = {
+        chat for record in records if record.get("expiry") == "in force" for chat in record["chats"]
+    }
+    store, chats, chats_fault = home / ".hermes" / "state.db", [], None
+    try:
+        if store.exists():
+            chats = [found for found in hermes_chats(store) if found[0] not in served]
+    except sqlite3.Error as fault:
+        chats_fault = str(fault)
     runs = _runs(state)
     report = {
         "agents": agents,
+        "chats": chats,
+        **({"chats_fault": chats_fault} if chats_fault else {}),
         "records": records,
         "records_home": str(state),
         "symphron": shutil.which("symphron"),

@@ -95,6 +95,7 @@ def _report(record: dict, today: dt.date) -> dict:
         "scope": [str(root) for root in record["scope"]],
         "sessions": record["sessions"],
         "conversations": record["conversations"],
+        "chats": record["chats"],
         "until": record["until"].isoformat(),
         "expiry": "expired" if record["until"] < today else "in force",
         "declared": declared or "unknown",
