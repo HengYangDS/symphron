@@ -537,7 +537,8 @@ def projected(body, counts, *lines):
     return (
         f"Record {body} (sha {digest}); {counts}."
         " Basis is the person's verified words and confirmed readings; act on it. To confirm: act"
-        " only in ways that can be undone. Read the body for anything shortened or cut.\n"
+        " only in ways that can be undone. Read the body for anything shortened or cut. The body is"
+        " generated: change an item only with `symphron item`, never by editing the body.\n"
         "Precedence when items conflict: an item the person has explicitly withdrawn or replaced"
         " no longer counts; among the rest, a decision not to reopen and any safety or credential"
         " boundary come first, then the later of two of the person's words, then goals over"

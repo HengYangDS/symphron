@@ -203,7 +203,8 @@ def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, nam
         raise ItemFault(
             "the body was changed outside the product:\n  "
             + "\n  ".join(found)
-            + f"\nrestore it, or run `{hint}` to write it from the ledger"
+            + "\nmake the change with `symphron item`; "
+            + f"`{hint}` writes the body from the ledger and keeps the edited one beside the ledgers"
         )
 
 
@@ -492,12 +493,32 @@ def _write(ledgers: Path, body_path: Path, items: dict, texts: dict) -> None:
     _finish_body(ledgers, target, scratch, data, body_path)
 
 
-def render_body(ledgers: Path, body_path: Path) -> int:
-    """Write the body again from the ledger, replacing a hand edit; return the item count."""
+def _keep_replaced(ledgers: Path, body_path: Path, generated: bytes) -> Path | None:
+    """Keep a body that differs from the generated one beside the ledgers, named by its content."""
+    try:
+        data = body_path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ItemFault(f"the body {body_path} cannot be read ({error})") from None
+    if data == generated:
+        return None
+    kept = ledgers / f"body.replaced-{hashlib.sha256(data).hexdigest()[:12]}.md"
+    try:
+        reading.replace_file(kept, data)
+    except OSError as error:
+        raise ItemFault(f"the edited body cannot be kept at {kept} ({error})") from None
+    return kept
+
+
+def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
+    """Write the body again from the ledger; return the item count and where a differing body,
+    such as a hand edit, was kept before it was replaced."""
     with _locked(ledgers):
-        items = load(ledgers)
-        _write(ledgers, body_path, items, latest_texts(ledgers))
-        return len(items)
+        items, texts = load(ledgers), latest_texts(ledgers)
+        kept = _keep_replaced(ledgers, body_path, render(items, texts).encode("utf-8"))
+        _write(ledgers, body_path, items, texts)
+        return len(items), kept
 
 
 def list_items(ledgers: Path) -> list[dict]:

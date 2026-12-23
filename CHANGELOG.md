@@ -9,6 +9,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - Destinations: the acknowledgement rule drops whitespace and punctuation before it compares a
   message with the word list in `conventions.toml`, so `继续推进。` is decided as `继续推进` is;
   the rule version is 2.
+- Items: `symphron record render` keeps a body that differs from the ledger's text beside the
+  ledgers as `body.replaced-<hash>.md` before it replaces it, and prints the path (`kept` with
+  `--json`); a hand edit was discarded without a word.
+
+### Changed
+
+- Projection: the header says that the body is generated and that an item is changed only with
+  `symphron item`.
 
 ## [0.7.0] - 2026-12-21
 
