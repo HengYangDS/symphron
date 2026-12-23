@@ -16,9 +16,11 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Check the repository on 0.2.0; done when `mise run check` passes with
-      `ethos --version` reporting 0.2.0, readiness passes, and the full proof is proven on the
-      landed head. (2026-12-23: `mise run check` passed: `uv lock --check`, 1134 tests, and
-      `openspec validate` 10 of 10.)
-- [ ] 2.2 Land, close out, publish and retire the lane; done when dev and main at the landed
-      head and the lane is gone from `git worktree list`.
+- [x] 2.1 Check the repository on 0.2.0; done when `mise run check` passes with
+      `ethos --version` reporting 0.2.0 and `ethos prove --readiness --execute` passes.
+      (2026-12-23: `mise run check` passed: `uv lock --check`, 1134 tests, and
+      `openspec validate` 10 of 10; readiness passed with no gap.)
+
+Workflow follow-up, not tasks: the archive of this source-only Change, one full proof of the
+archive head (`ethos prove --full --execute --change rebind-ethos-0-2-0`), landing on `dev`,
+publication to `main`, and the Lane's retirement.
