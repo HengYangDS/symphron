@@ -51,7 +51,7 @@ class HookLimit(HookCase):
         self.assertEqual(json.loads(last)["cut"], 200 - shown)
 
     def test_characters_the_client_counts_twice(self):
-        self.declare(50000, tasks=120, mark="🚀🚀🚀 ")
+        self.declare(50000, tasks=60, mark="🚀" * 20)
         context = self.context()
         self.assertIn("🚀", context)
         self.assertLessEqual(len(context.encode("utf-16-le")) // 2, 10000)
