@@ -3,8 +3,8 @@ the session's own transcript, and how failures stay visible; on invented records
 
 import io
 import json
-import shutil
 import os
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stdout
