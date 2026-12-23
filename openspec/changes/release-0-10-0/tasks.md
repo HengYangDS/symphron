@@ -6,5 +6,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Check the repository; done when the three commands of `mise run check` and
+- [x] 2.1 Check the repository; done when the three commands of `mise run check` and
       `ethos prove --readiness` pass.
