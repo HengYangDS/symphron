@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .items import latest_texts, load, repository_root, require_ledger
 from .items import render as render_items
 from .record import conventions, entries
-from .state import StateFault, collapse, compute
+from .state import State, StateFault, collapse, compute
 
 
 class BodyFault(Exception):
@@ -278,64 +278,31 @@ def _selects(
     )
 
 
-def project(
-    body_path: Path,
-    words_path: Path,
-    questions_path: Path,
-    readings_path: Path,
-    *,
-    budget: int | None = None,
-    now: str | None = None,
-    words: Iterable[dict] | None = None,
-    name: str | None = None,
-    ledgers: Path | None = None,
-    cwd: str | Path | None = None,
-    prompt: str | None = None,
-) -> Projection:
-    from .config import real
+@dataclass
+class RecordRead:
+    """A record as one delivery reads it: the items that apply where the session works, and what
+    their quotes and readings rest on."""
 
-    rules = conventions()["projection"]
-    budget = budget if budget is not None else rules["budget"]
-    ledgers_dir = readings_path.parent
-    require_ledger(ledgers_dir)
-    loaded = load(ledgers_dir)
-    text = render_items(loaded, latest_texts(ledgers_dir))
-    items = parse_body(text)
-    rows = list(entries(words_path) if words is None else words)
-    verified = verify_quotes(items, words_path, words=rows)
-    states = compute(words_path, questions_path, readings_path, words=rows)
-    latest = {}
-    for key, state in states.items():
-        if key[0] not in latest or key[1] > latest[key[0]].version:
-            latest[key[0]] = state
+    text: str
+    rows: list[dict]
+    loaded: dict[str, dict]
+    in_force: list[Item]
+    shown: list[Item]
+    applies_here: Callable[[str], bool]
+    verified: dict[tuple[str, str], bool]
+    latest: dict[str, State]
 
-    in_force = [i for i in items if i.state in conventions()["body"]["projected_states"]]
-    anchor = real(str(repository_root(body_path)))
-    cwd_path = real(str(cwd)) if cwd is not None else None
-    prompt_paths = _prompt_paths(prompt, cwd) if prompt else []
-    scoped = cwd is not None or bool(prompt and prompt.strip())
-    if scoped:
-        shown = [
-            item
-            for item in in_force
-            if _selects(loaded[item.id].get("applies"), anchor, cwd_path, prompt_paths)
-        ]
-    else:
-        shown = in_force
-    not_selected = len(in_force) - len(shown)
-    keep_rank = {level: rank for rank, level in enumerate(rules["keep_order"])}
-    show_rank = {level: rank for rank, level in enumerate(rules["show_order"])}
-    by_keep = sorted(shown, key=lambda i: (keep_rank.get(i.level, len(keep_rank)), i.line))
-
-    def lines_for(item: Item, with_reading: bool) -> tuple[list[str], list[str]]:
+    def lines(self, item: Item, with_reading: bool = True) -> tuple[list[str], list[str]]:
+        """The item's lines under basis and under what is to be confirmed."""
+        rules = conventions()["projection"]
         basis, to_confirm = [], []
-        good = [q for q in item.quotes if verified[(item.id, q)]]
-        bad = [q for q in item.quotes if not verified[(item.id, q)]]
+        good = [q for q in item.quotes if self.verified[(item.id, q)]]
+        bad = [q for q in item.quotes if not self.verified[(item.id, q)]]
         links = (f" ↑{', '.join(item.serves)}" if item.serves else "") + (
             f" ⊘{', '.join(item.limited_by)}" if item.limited_by else ""
         )
         gloss = f" ({item.gloss})" if item.gloss else ""
-        state = latest.get(item.id)
+        state = self.latest.get(item.id)
         reading_shown = bool(
             with_reading
             and item.reading
@@ -365,6 +332,77 @@ def project(
             # nothing else would show this item, so say that its words are missing
             to_confirm.append(f"- {item.id} {item.level}: no words recorded; read the body{links}")
         return basis, to_confirm
+
+
+def read_record(
+    body_path: Path,
+    words_path: Path,
+    questions_path: Path,
+    readings_path: Path,
+    *,
+    words: Iterable[dict] | None = None,
+    cwd: str | Path | None = None,
+    prompt: str | None = None,
+) -> RecordRead:
+    from .config import real
+
+    ledgers_dir = readings_path.parent
+    require_ledger(ledgers_dir)
+    loaded = load(ledgers_dir)
+    text = render_items(loaded, latest_texts(ledgers_dir))
+    items = parse_body(text)
+    rows = list(entries(words_path) if words is None else words)
+    latest: dict[str, State] = {}
+    for key, state in compute(words_path, questions_path, readings_path, words=rows).items():
+        if key[0] not in latest or key[1] > latest[key[0]].version:
+            latest[key[0]] = state
+
+    anchor = real(str(repository_root(body_path)))
+    cwd_path = real(str(cwd)) if cwd is not None else None
+    prompt_paths = _prompt_paths(prompt, cwd) if prompt else []
+    scoped = cwd is not None or bool(prompt and prompt.strip())
+
+    def applies_here(ident: str) -> bool:
+        return not scoped or _selects(loaded[ident].get("applies"), anchor, cwd_path, prompt_paths)
+
+    in_force = [i for i in items if i.state in conventions()["body"]["projected_states"]]
+    return RecordRead(
+        text=text,
+        rows=rows,
+        loaded=loaded,
+        in_force=in_force,
+        shown=[item for item in in_force if applies_here(item.id)],
+        applies_here=applies_here,
+        verified=verify_quotes(items, words_path, words=rows),
+        latest=latest,
+    )
+
+
+def project(
+    body_path: Path,
+    words_path: Path,
+    questions_path: Path,
+    readings_path: Path,
+    *,
+    budget: int | None = None,
+    now: str | None = None,
+    words: Iterable[dict] | None = None,
+    name: str | None = None,
+    ledgers: Path | None = None,
+    cwd: str | Path | None = None,
+    prompt: str | None = None,
+) -> Projection:
+    rules = conventions()["projection"]
+    budget = budget if budget is not None else rules["budget"]
+    record = read_record(
+        body_path, words_path, questions_path, readings_path, words=words, cwd=cwd, prompt=prompt
+    )
+    text, rows, shown, lines_for = record.text, record.rows, record.shown, record.lines
+    not_selected = len(record.in_force) - len(shown)
+    keep_rank = {level: rank for rank, level in enumerate(rules["keep_order"])}
+    show_rank = {level: rank for rank, level in enumerate(rules["show_order"])}
+    # the newest item of a level is kept longest: the later of two words prevails
+    by_keep = sorted(shown, key=lambda i: (keep_rank.get(i.level, len(keep_rank)), -i.line))
 
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 

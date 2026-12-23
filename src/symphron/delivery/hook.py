@@ -8,7 +8,6 @@ failure and the body."""
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from datetime import UTC, date, datetime
@@ -21,7 +20,6 @@ from ..extraction import (
     claude_code_conversation,
     claude_code_record_beside,
     claude_code_started_by_client,
-    context_limit,
     conventions,
     read_claude_code,
     read_codex,
@@ -29,23 +27,15 @@ from ..extraction import (
     still_there,
     store_questions,
 )
-from ..record import Unfinished, destinations, entries, project, store_words
+from ..record import Unfinished, destinations, store_words
 from ..record.config import NAME, ConfigFault, outside, records, serving
-from ..record.registry import STAMP, local_time
+from ..record.registry import STAMP
 from . import session_state
+from .context import PROJECTED_STARTS, context_of, deliver
 
-# The session-start sources that follow words already in the conversation, so the projection is
-# sent with a line saying earlier projections are replaced. A `startup` session holds none, and its
-# first prompt receives the projection; either kind of start outside every scope gets the one line
-# naming the directory.
-PROJECTED_STARTS = {"resume": "resumed", "compact": "compacted", "fork": "forked"}
 CLAUDE_PROJECTS = "UserPromptSubmit"
-LOG_NOTE_ROOM = 100  # what a client's limit keeps free for the note on a delivery not logged
 HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
 CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
-# The events that bring the person's message of a turn: the projection they carry says when it
-# arrived. Hermes runs `pre_llm_call` once per user turn.
-PROMPTS = frozenset({CLAUDE_PROJECTS, CODEX_PROJECTS, HERMES_PROJECTS})
 
 
 def _update_limit() -> float:
@@ -233,120 +223,6 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _units(text: str) -> int:
-    """The length of a text as the clients count it, in UTF-16 units."""
-    return len(text.encode("utf-16-le", "surrogatepass")) // 2
-
-
-def _context(
-    record: dict,
-    agent: str,
-    event: str,
-    source: str | None,
-    session: str,
-    now: str,
-    *,
-    cwd: str | None = None,
-    prompt: str | None = None,
-):
-    """The projection's context for one delivery, and the projection (None when it failed); the
-    delivery is logged as it is made, under the agent that reads it, so the record's own state can
-    name the agents it reaches."""
-    ledgers, body = record["ledgers"], record["body"]
-    made = (
-        "The person's message of this turn arrived"
-        if event in PROMPTS
-        else "This projection was made"
-    )
-    frame = f"{made} at {local_time(now)}, this host's local time.\n"
-    if source in PROJECTED_STARTS:
-        frame = (
-            f"The session was {PROJECTED_STARTS[source]}; earlier projections in the conversation "
-            f"are replaced by this one.\n{frame}"
-        )
-    projection = None
-    try:
-        ledgers.mkdir(parents=True, exist_ok=True)
-        status = session_state.status_line(record, session)
-        budget = record["budget"] or conventions()["projection"]["budget"]
-        limit = context_limit(agent)
-        room = limit - LOG_NOTE_ROOM - _units(f"{frame}{status}\n") if limit else budget
-        budget = min(budget, room)
-        words = list(entries(ledgers / "words.jsonl"))
-        while True:
-            projection = project(
-                body,
-                ledgers / "words.jsonl",
-                ledgers / "questions.jsonl",
-                ledgers / "readings.jsonl",
-                budget=budget,
-                now=now,
-                words=words,
-                name=record["name"],
-                ledgers=ledgers,
-                cwd=cwd,
-                prompt=prompt,
-            )
-            over = _units(projection.text) - room if limit else 0
-            if over <= 0 or projection.exceeded:
-                break
-            budget -= over  # characters the client counts twice, such as emoji
-        context = f"{status}\n{projection.text}"
-    except Exception as error:  # shown to the agent in place of the projection
-        projection = None
-        context = (
-            f"symphron: the projection failed ({type(error).__name__}: {error}); "
-            f"read the record body at {body} before acting."
-        )
-    context = f"{frame}{context}"
-    if projection is not None:
-        entry = {
-            "at": now,
-            "event": event,
-            "agent": agent,
-            "source": source,
-            "session": session,
-            "chars": len(context),
-            "shortened": projection.shortened,
-            "cut": projection.cut,
-            "exceeded": projection.exceeded,
-        }
-        try:
-            log = os.open(
-                ledgers / "deliveries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600
-            )
-            with os.fdopen(log, "a", encoding="utf-8") as log:
-                log.write(json.dumps(entry) + "\n")
-        except OSError as error:
-            context += f"\n(symphron could not log this delivery: {error.strerror})"
-    return context, projection
-
-
-def _deliver(
-    record: dict,
-    agent: str,
-    event: str,
-    source: str | None,
-    session: str,
-    now: str,
-    *,
-    cwd: str | None = None,
-    prompt: str | None = None,
-) -> dict:
-    """The Claude Code hook output for one delivery."""
-    context, projection = _context(
-        record, agent, event, source, session, now, cwd=cwd, prompt=prompt
-    )
-    output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
-    if projection and (projection.shortened or projection.cut or projection.exceeded):
-        output["systemMessage"] = (
-            f"symphron: {projection.shortened} items shortened to their quotes, "
-            f"{projection.cut} items cut{', over budget' if projection.exceeded else ''}; "
-            f"the body is {record['body']}."
-        )
-    return output
-
-
 def _served(
     home: Path, session: str, cwd, day: date, conversation: str | None = None
 ) -> tuple[list[dict], dict | None, str | None]:
@@ -415,7 +291,7 @@ def handle(
         return None
     if projects:
         prompt = payload.get("prompt") if event == CLAUDE_PROJECTS else None
-        return _deliver(
+        return deliver(
             record,
             "claude-code",
             event,
@@ -479,7 +355,7 @@ def handle_hermes(
     if event == HERMES_UPDATES:
         _update(record, session, now, _hermes_work(record, session, store or _hermes_store()))
         return None
-    context, _ = _context(
+    context, _ = context_of(
         record,
         "hermes",
         event,
@@ -488,6 +364,7 @@ def handle_hermes(
         now,
         cwd=_text(payload.get("cwd")),
         prompt=_text(extra.get("user_message")) if isinstance(extra, dict) else None,
+        every_turn=True,  # Hermes adds a hook's text to one request and does not keep it
     )
     return {"context": context}
 
@@ -534,7 +411,7 @@ def handle_codex(
         return None
     if projects:
         prompt = payload.get("prompt") if event == CODEX_PROJECTS else None
-        return _deliver(
+        return deliver(
             record,
             "codex",
             event,

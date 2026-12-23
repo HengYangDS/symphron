@@ -105,8 +105,10 @@ question = ["Answered by"]
 [projection]
 budget = 4000
 show_order = ["goal", "task", "question", "constraint", "decision"]
-keep_order = ["question", "decision", "constraint", "goal", "task"]
-never_cut = ["question", "decision"]
+# Over the budget the last level of `keep_order` is shortened and cut first, and within a level the
+# older item: open work and boundaries may stand nowhere else, while a decision usually has a file.
+keep_order = ["question", "constraint", "task", "goal", "decision"]
+never_cut = ["question"]
 quote_limit = 60
 reading_limit = 110
 precedence = "Precedence when items conflict: an item the person has explicitly withdrawn or replaced no longer counts; among the rest, a decision not to reopen and any safety or credential boundary come first, then the later of two of the person's words, then goals over tasks."

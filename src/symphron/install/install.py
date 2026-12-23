@@ -27,17 +27,17 @@ TIMEOUT = conventions()["hook"]["timeout_seconds"]
 
 # The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
 # Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
-# or `fork`, and match a matcher against it; the hook projects on the sources where an earlier
-# projection is already in the conversation, and answers every source when no record covers the
-# directory, so `startup` is listed though it receives no projection. `clear` is left out: a
-# cleared session holds no earlier projection, and its first prompt receives one.
+# or `fork`, and match a matcher against it; the hook projects on the sources after which no
+# earlier projection stands, and answers every source when no record covers the directory, so
+# `startup` is listed though it receives no projection. Codex opens a new thread for a clear, whose
+# first prompt receives the projection, so its entry leaves `clear` out.
 START_SOURCES = "startup|resume|compact|fork"
 ENTRIES = {
     "claude-code": {
         "file": ".claude/settings.json",
         "events": {
             "UserPromptSubmit": None,
-            "SessionStart": START_SOURCES,
+            "SessionStart": f"{START_SOURCES}|clear",
             "Stop": None,
         },
     },

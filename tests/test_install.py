@@ -92,7 +92,7 @@ class Install(InstallCase):
             )
         ]
         self.assertEqual(len(groups), 1)
-        self.assertEqual(groups[0]["matcher"], "startup|resume|compact|fork")
+        self.assertEqual(groups[0]["matcher"], "startup|resume|compact|fork|clear")
 
     def test_the_apply_keeps_the_file_mode(self):
         path = self.home / CLAUDE

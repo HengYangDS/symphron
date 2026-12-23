@@ -14,6 +14,7 @@ class HookApplicability(HookCase):
         )
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- T-1 ", context)
+        (self.ledgers / "deliveries.jsonl").unlink()  # the next prompt is a session's first
         output = self.run_hook("UserPromptSubmit", cwd=str(root / "docs"), prompt="nothing here")
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertNotIn("- T-1 ", context)
@@ -38,6 +39,7 @@ class HookApplicability(HookCase):
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- T-1 ", context)
         self.assertNotIn("Not selected", context)
+        (self.ledgers / "deliveries.jsonl").unlink()  # the next prompt is a session's first
         output = self.run_hook("UserPromptSubmit", cwd=str(root / "docs"), prompt=5)
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertNotIn("- T-1 ", context)

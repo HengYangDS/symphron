@@ -431,21 +431,28 @@ class Projection(unittest.TestCase):
         self.assertLessEqual(len(result.text), len(full.text) - 20)
         tight = self.run_projection(budget=len(result.text) - 40)
         self.assertEqual(tight.cut, 1)
-        # the item shortened first is the one cut, and the header counts it once, as cut
+        # the decision is cut before the goal, which stays shortened
         self.assertEqual(
             tight.text,
             projected(
                 self.body,
-                "1 items, 0 shortened, 1 cut",
+                "1 items, 1 shortened, 1 cut",
                 "## Basis",
+                "- G-1 goal: 「keep my words in front of the agent」",
                 "## To confirm",
-                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
             ),
         )
 
     def test_never_cut_levels_over_budget(self):
-        result = self.run_projection(budget=50)
-        self.assertIn("D-1", result.text)
+        result = self.run_projection(
+            body=BODY.replace("### D-1 · decision", "### Q-1 · question").replace(
+                "- Words: 「先不换」 (Bitwarden stays).",
+                "- Words: 「先不换」 (Bitwarden stays).\n- Answered by: nobody yet",
+            ),
+            budget=50,
+        )
+        self.assertIn("- Q-1 ", result.text)
+        self.assertNotIn("- G-1 ", result.text)
         self.assertTrue(result.exceeded)
         self.assertIn("over budget", result.text.splitlines()[0])
 
@@ -469,16 +476,17 @@ class Projection(unittest.TestCase):
         reading = next(line for line in full.splitlines() if line.startswith("- D-1 reading"))
         shortened = len(full) - len(reading) - 1
         result = self.run_projection(body=body, budget=shortened - 1)
-        self.assertEqual((result.shortened, result.cut, result.exceeded), (1, 1, False))
+        # the decision shortened first is the one cut, and the header counts it once, as cut
+        self.assertEqual((result.shortened, result.cut, result.exceeded), (0, 1, False))
         self.assertLessEqual(len(result.text), shortened - 1)
         self.assertEqual(
             result.text,
             projected(
                 self.body,
-                "1 items, 1 shortened, 1 cut",
+                "1 items, 0 shortened, 1 cut",
                 "## Basis",
+                "- G-1 goal: 「keep my words in front of the agent」",
                 "## To confirm",
-                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
             ),
         )
 
