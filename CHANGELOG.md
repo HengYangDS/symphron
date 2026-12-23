@@ -9,7 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 ### Fixed
 
 - Claude Code: an answer to a multi-select question, which the client records as a list, is stored as
-  one reply with its choices joined by `; `; it stopped the whole conversation from being stored.
+  one reply with its choices joined by `; `. Such an answer kept everything after the conversation's
+  last update out of the ledgers; the conversation is read on from there at its next update.
 - Destinations: the acknowledgement rule drops whitespace and punctuation before it compares a
   message with the word list in `conventions.toml`, so `继续推进。` is decided as `继续推进` is;
   the rule version is 2.
@@ -18,7 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `--json`); a hand edit was discarded without a word.
 - Claude Code: the hook fits the projection into the 10,000 characters that the client puts in
   front of the model, whatever budget the record declares; a longer one reached the model as a
-  preview of its first lines while the delivery log counted nothing as cut.
+  preview of its first lines while the delivery log counted nothing as cut. Decisions and questions
+  are never cut; when they alone exceed the limit, the header says so.
 
 ### Changed
 
