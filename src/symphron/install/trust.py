@@ -27,7 +27,8 @@ INITIALIZE = {
 FIXES = {
     "codex": (
         {"untrusted", "modified"},
-        "start `codex` in a terminal and trust Symphron's entries when it asks, or with `/hooks`",
+        "start `codex` in a terminal, in a folder that Codex already trusts, and trust Symphron's "
+        "entries when it asks, or with `/hooks`",
     ),
     "hermes": (
         {"not approved"},

@@ -115,20 +115,35 @@ class ServingByScope(Case):
         output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
         self.assertIn("overlap", json.dumps(output, ensure_ascii=False).lower())
 
-    def test_one_session_served_by_scope_and_by_name_is_refused(self):
+    def beside(self, names, until="2099-12-31", more=""):
+        """What a prompt brings when a record without a scope names sessions before one with one."""
         self.write_config(scope=[self.inside])
         path = self.home / "config.toml"
         path.write_text(
-            f'[[record]]\nname = "named"\nbody = "{self.body}"\n'
-            f'sessions = ["{SESSION}"]\nuntil = "2099-12-31"\n\n'
-            + path.read_text(encoding="utf-8"),
+            f'[[record]]\nname = "named"\nbody = "{self.body}"\n{names}\nuntil = "{until}"\n\n'
+            + path.read_text(encoding="utf-8")
+            + more,
             encoding="utf-8",
         )
-        output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
-        text = json.dumps(output, ensure_ascii=False)
-        self.assertIn("served by records", text)
-        self.assertIn("'named'", text)
-        self.assertIn("'invented'", text)
+        with (
+            mock.patch.dict("os.environ", {"CLAUDE_CODE_HOST_SESSION_ID": "conversation-1"}),
+            tempfile.TemporaryDirectory() as held,
+            mock.patch("symphron.delivery.session_state.held_path", return_value=Path(held) / "s"),
+        ):
+            output = handle(self.prompt(self.inside), self.home, today="2026-12-10")
+        return json.dumps(output, ensure_ascii=False)
+
+    def test_the_record_that_names_a_session_serves_it_inside_the_scope_of_another(self):
+        self.write_config(name="named", scope=[self.inside])  # adopts the body for each name
+        named = f'sessions = ["{SESSION}"]'
+        self.assertIn("Record named: ", self.beside(named))
+        self.assertIn("Record named: ", self.beside('conversations = ["conversation-1"]'))
+        self.assertIn("Record invented: ", self.beside('sessions = ["another-session"]'))
+        self.assertIn("Record invented: ", self.beside(named, until="2026-12-09"))
+
+    def test_a_session_that_two_records_name_is_refused(self):
+        text = self.beside(f'sessions = ["{SESSION}"]', more='conversations = ["conversation-1"]\n')
+        self.assertIn("served by records 'named' and 'invented'", text)
 
     def test_the_same_record_served_by_scope_is_not_an_ambiguity(self):
         self.write_config(scope=[self.inside], sessions=[SESSION])
