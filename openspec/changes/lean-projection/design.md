@@ -42,7 +42,7 @@ agent's stay distinct in every line; nothing is said twice.
 - **The end of a turn is read from the session's record.** A prompt also arrives while a turn runs, and
   then nothing is late. The client writes a summary of its stop hooks when a turn ends; the name of
   that entry is data in the criteria. A client without it is judged by time alone, as before, so the
-  line claims no more than the time: what was said since the last update is not stored yet.
+  line claims no more than that no update ran since, and that what was said may not be stored.
 
 ## Risks / Trade-offs
 
