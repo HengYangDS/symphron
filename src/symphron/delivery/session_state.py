@@ -177,7 +177,9 @@ def trouble(
     late = not isinstance(updated, str) or (isinstance(asked, str) and updated < asked)
     if asked and late and ended is not False:
         if isinstance(updated, str):
-            said = f"What was said since {local_time(updated)} is not stored yet"
-            return f"{said}: no ledger update ran after it.", unread
-        return "Nothing said in this session is stored yet: no ledger update ran.", unread
+            since = f" since {local_time(updated)}: what was said after it"
+        else:
+            since = ": what was said"
+        said = f"No ledger update ran in this session{since} may not be stored yet."
+        return said, unread
     return (unread if unread and unread != before.get("unread", "") else None), unread

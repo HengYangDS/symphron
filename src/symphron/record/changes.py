@@ -20,10 +20,11 @@ def _digest(value: object) -> str:
 def _mark(record: RecordRead, item: Item) -> list[str]:
     """What a session is told of an item, whole and not as excerpts, and where the item applies."""
     state = record.latest.get(item.id)
+    near = [[i for i in idents if i in record.ids] for idents in (item.serves, item.limited_by)]
     told = [
         [item.level, item.state],
         [(quote, bool(record.verified[(item.id, quote)])) for quote in item.quotes],
-        [item.serves, item.limited_by, item.reading],
+        [*near, item.reading],
         state.state if state is not None and state.state in SETTLED else None,
     ]
     return [_digest(told), _digest(record.loaded[item.id].get("applies"))]

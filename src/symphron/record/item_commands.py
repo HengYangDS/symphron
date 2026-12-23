@@ -530,6 +530,7 @@ def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
 
 def show_item(ledgers: Path, body_path: Path, ident: str) -> str:
     """One item as the body writes it, whole, and what the body does not say of it."""
+    from .state import StateFault
     from .view import parse_body, read_record
 
     require_ledger(ledgers)
@@ -538,7 +539,10 @@ def show_item(ledgers: Path, body_path: Path, ident: str) -> str:
         raise ItemFault(f"no item {ident} in the record")
     text = render({ident: items[ident]}, latest_texts(ledgers)).split("\n\n", 1)[1].rstrip("\n")
     paths = [ledgers / f"{kind}.jsonl" for kind in ("words", "questions", "readings")]
-    standing = read_record(body_path, *paths).standing(parse_body(text)[0])
+    try:
+        standing = read_record(body_path, *paths).standing(parse_body(text)[0])
+    except StateFault as fault:
+        standing = f"How it stands cannot be told: {fault}"
     return f"{text}\n\n{standing}" if standing else text
 
 

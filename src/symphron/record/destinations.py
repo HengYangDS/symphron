@@ -258,12 +258,17 @@ def listing(ledgers: Path, now: str) -> list[dict]:
 
 
 def _local(stamp: object) -> str:
+    """The time of a message in the host's local time with its offset; no time stays as stored."""
     if not isinstance(stamp, str):
         return ""
     try:
         return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
     except ValueError:
         return stamp
+
+
+def local_minute(stamp: object) -> str:
+    return _local(stamp)[:16]
 
 
 def _excerpt(text: object, limit: int) -> str:
@@ -303,7 +308,7 @@ def section(
             f"{session} --message ID` with `--item ITEM` or `--none {'|'.join(rules['reasons'])}`."
         )
         lines += [
-            f"- {word['message_id']} {_local(word.get('timestamp'))[:16]} "
+            f"- {word['message_id']} {local_minute(word.get('timestamp'))} "
             f"{_excerpt(word.get('text'), rules['excerpt_limit'])}"
             for word in listed
         ]

@@ -8,10 +8,10 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from test_state import said, shown
+from test_state import at, said, shown
 
 from symphron.cli import main
-from symphron.record import adopt, append
+from symphron.record import adopt, append, destinations
 
 ITEM = """### T-1 · task · active
 
@@ -19,7 +19,7 @@ ITEM = """### T-1 · task · active
 - Reading: The test of the last page is written next. Then the export.
 - Carrier: notes.md
 - Plan: none (no plan file)"""
-STANDS = "The reading: not restated. Not found among the stored messages: 「Go on.」."
+STANDS = "The reading: not restated.\nNot found among the stored messages: 「Go on.」"
 BODY = f"### D-1 · decision · active\n\n- Words: 「No.」\n\n{ITEM}\n"
 
 
@@ -55,7 +55,27 @@ class ItemShow(unittest.TestCase):
 
     def test_words_that_were_found_and_an_item_without_a_reading(self):
         append(self.ledgers / "words.jsonl", [said("No.", 0, "r-1")])
-        self.assertTrue(self.run_cli("--id", "D-1")[1].endswith("- Words: 「No.」\n"))
+        shown = self.run_cli("--id", "D-1")[1]
+        self.assertTrue(
+            shown.endswith(
+                f"- Words: 「No.」\n\nSaid {destinations.local_minute(at(0))}: 「No.」\n"
+            )
+        )
+
+    def test_words_that_stand_in_several_messages_name_the_first_and_the_last(self):
+        rows = [said("No.", 9, "r-2"), said("No. Not now.", 0, "r-1"), said("No.", 4, "r-3")]
+        append(self.ledgers / "words.jsonl", rows)
+        between = f"{destinations.local_minute(at(0))} and {destinations.local_minute(at(9))}"
+        said_in = f"Said in 3 messages between {between}: 「No.」"
+        self.assertIn(said_in, self.run_cli("--id", "D-1")[1])
+
+    def test_an_item_is_printed_though_its_standing_cannot_be_told(self):
+        (self.ledgers / "questions.jsonl").unlink(missing_ok=True)
+        append(self.ledgers / "questions.jsonl", [{"kind": "odd"}])
+        code, out = self.run_cli("--id", "T-1")
+        self.assertEqual(code, 0)
+        self.assertIn(ITEM, out)
+        self.assertIn("How it stands cannot be told: ", out)
 
     def test_a_reading_that_no_longer_stands_says_so(self):
         reading = "The test of the last page is written next. Then the export."

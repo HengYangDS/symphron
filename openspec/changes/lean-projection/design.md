@@ -18,8 +18,9 @@ agent's stay distinct in every line; nothing is said twice.
   waits for an answer) stands before the arrow, because a reading is free text. The place alone was not
   enough: of a reading that began with "(confirmed)" and quoted words in `「」` a small model believed
   both in three answers of five. So a claimed state is shown as a cut and the quotation marks are other
-  ones; then five of five were right. The usual state, a reading not restated, is what the header
-  describes.
+  ones; then five of five were right. Only the record's own spelling of a state is caught: the place
+  and the header are what protects against others. The usual state, a reading not restated, is what the
+  header describes.
 - **Words tell by their length.** Below `telling_words` characters an item keeps its reading as one
   without words does. A list of phrases would have to be kept for every language. Twelve was chosen on
   the record that was measured: every item still fits, and a higher value left items out.

@@ -174,8 +174,8 @@ are shown. The header SHALL say that the order of the lines is not the order in 
 ### Requirement: One item can be printed whole
 
 `symphron item show --record NAME --id ID` SHALL print the item as the generated body writes it, then the
-state of its reading and those of its words that were not found among the stored messages, and SHALL
-refuse an id that the record does not hold.
+state of its reading, when each of its words was said as the stored messages state it, and the words
+that were not found among them. It SHALL refuse an id that the record does not hold.
 
 #### Scenario: An item in the record
 
@@ -186,6 +186,16 @@ refuse an id that the record does not hold.
 
 - **WHEN** `item show` names an item whose latest reading was corrected
 - **THEN** the reading is printed, and the line after the item says that it was corrected
+
+#### Scenario: Words that stand in several messages
+
+- **WHEN** a quote of the item is found in more than one stored message
+- **THEN** their number and the times of the first and the last are printed
+
+#### Scenario: A ledger that cannot be judged
+
+- **WHEN** the agreement ledgers hold an entry that cannot be read safely
+- **THEN** the item is printed all the same, and the line after it says why its standing cannot be told
 
 #### Scenario: An unknown item
 
