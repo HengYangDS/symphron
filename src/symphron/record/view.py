@@ -334,9 +334,9 @@ class RecordRead:
             parts.append(f"({said})")
         if told:
             parts += [] if state == rules["usual_state"] else [f"({state})"]
-            # `「」` and a state in brackets are the record's own marks: in a reading they would pass
-            # its text for the person's words, or for confirmed
-            reading = CLAIMS.sub("[…] ", item.reading).translate({ord("「"): "“", ord("」"): "”"})
+            # `「」` and a state in brackets are the record's own marks: a reading that holds them
+            # would pass for the person's words, or for confirmed
+            reading = CLAIMS.sub("[…] ", item.reading).replace("「", "“").replace("」", "”")
             parts.append(f"→ {_sentence(reading, rules['reading_limit'])}")
         return " ".join(parts)
 
