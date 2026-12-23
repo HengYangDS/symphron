@@ -307,7 +307,7 @@ The extraction SHALL split a session file at line feeds only, SHALL read each li
 
 ### Requirement: No message is returned twice
 
-The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them; an answer that is only whitespace SHALL be left out, and a reply whose every answer is blank SHALL be counted as left out. A form answer that is not a string SHALL stop the run.
+The extraction SHALL identify a returned message by its session, its record id, its time and, for an answer of a form, its question, and SHALL stop when two returned messages would share that identity. The answers of one form SHALL be returned as one reply each, citing the one record that holds them; a blank answer SHALL be left out, and a reply whose every answer is blank SHALL be counted as left out.
 
 #### Scenario: A form with two answers
 
@@ -321,7 +321,7 @@ The extraction SHALL identify a returned message by its session, its record id, 
 
 #### Scenario: A form answer that is not a string
 
-- **WHEN** a Claude Code record answers a known form with `null`, a list or an object
+- **WHEN** a Claude Code record answers a known form with `null`, an object, or a list that holds anything but text
 - **THEN** extraction stops with an error naming the record and returns no message for it
 
 #### Scenario: The same record twice
@@ -780,3 +780,19 @@ kind the criteria do not name SHALL still stop the run.
 
 - **WHEN** a user-role record states an origin kind the criteria do not name
 - **THEN** the run stops with `UnknownFormat` naming the kind
+
+### Requirement: A form answer is a text or a list of texts
+
+The extraction SHALL return a Claude Code form answer that is a list of texts as one control reply:
+the texts that are not blank, in the order the record states them, joined by `"; "`. A form answer
+that is neither a text nor a list of texts SHALL stop the run.
+
+#### Scenario: A multi-select answer
+
+- **WHEN** a Claude Code record answers a known form with a list of two texts
+- **THEN** one control reply holds both in order, joined by `"; "`
+
+#### Scenario: A list with nothing in it
+
+- **WHEN** a Claude Code record answers a known form with an empty list or a list of blank texts
+- **THEN** no message is returned for it and it is counted as left out
