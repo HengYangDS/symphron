@@ -90,6 +90,11 @@ def _criteria(name: str) -> dict:
     return tomllib.loads(source.read_text(encoding="utf-8"))
 
 
+def context_limit(agent: str) -> int | None:
+    """The most characters a hook can put in front of the client's model, when one is known."""
+    return _criteria(agent).get("context_limit")
+
+
 def _still_there(path: Path, offset: int, last_length: int, last_sha256: str, size: int) -> bool:
     """Whether the record still holds, where a read stopped, the line it read last."""
     if not offset:

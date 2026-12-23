@@ -21,6 +21,7 @@ from ..extraction import (
     claude_code_conversation,
     claude_code_record_beside,
     claude_code_started_by_client,
+    context_limit,
     conventions,
     read_claude_code,
     read_codex,
@@ -246,16 +247,31 @@ def _context(
     delivery is logged as it is made, under the agent that reads it, so the record's own state can
     name the agents it reaches."""
     ledgers, body = record["ledgers"], record["body"]
+    made = (
+        "The person's message of this turn arrived"
+        if event in PROMPTS
+        else "This projection was made"
+    )
+    frame = f"{made} at {local_time(now)}, this host's local time.\n"
+    if source in PROJECTED_STARTS:
+        frame = (
+            f"The session was {PROJECTED_STARTS[source]}; earlier projections in the conversation "
+            f"are replaced by this one.\n{frame}"
+        )
     projection = None
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
+        status = session_state.status_line(record, session)
+        budget, limit = record["budget"], context_limit(agent)
+        if budget and limit:
+            budget = min(budget, limit - len(f"{frame}{status}\n"))
         words = list(entries(ledgers / "words.jsonl"))
         projection = project(
             body,
             ledgers / "words.jsonl",
             ledgers / "questions.jsonl",
             ledgers / "readings.jsonl",
-            budget=record["budget"],
+            budget=budget,
             now=now,
             words=words,
             name=record["name"],
@@ -263,7 +279,6 @@ def _context(
             cwd=cwd,
             prompt=prompt,
         )
-        status = session_state.status_line(record, session)
         context = f"{status}\n{projection.text}"
     except Exception as error:  # shown to the agent in place of the projection
         projection = None
@@ -271,17 +286,7 @@ def _context(
             f"symphron: the projection failed ({type(error).__name__}: {error}); "
             f"read the record body at {body} before acting."
         )
-    made = (
-        "The person's message of this turn arrived"
-        if event in PROMPTS
-        else "This projection was made"
-    )
-    context = f"{made} at {local_time(now)}, this host's local time.\n{context}"
-    if source in PROJECTED_STARTS:
-        context = (
-            f"The session was {PROJECTED_STARTS[source]}; earlier projections in the conversation "
-            f"are replaced by this one.\n{context}"
-        )
+    context = f"{frame}{context}"
     if projection is not None:
         entry = {
             "at": now,

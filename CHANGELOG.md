@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - Items: `symphron record render` keeps a body that differs from the ledger's text beside the
   ledgers as `body.replaced-<hash>.md` before it replaces it, and prints the path (`kept` with
   `--json`); a hand edit was discarded without a word.
+- Claude Code: the hook fits the projection into the 10,000 characters that the client puts in
+  front of the model, whatever budget the record declares; a longer one reached the model as a
+  preview of its first lines while the delivery log counted nothing as cut.
 
 ### Changed
 
