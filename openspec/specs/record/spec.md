@@ -1015,11 +1015,11 @@ SHALL stay undestined, and a destined message SHALL not get another entry.
 
 ### Requirement: The projection lists the person's messages without a destination
 
-The projection SHALL carry a section for own typed messages without a destination stored after
-destinations were enabled, listing the most recent up to the conventions' limit with id, client,
-local time and excerpt, and the command that sets one; older or over-limit messages are named by
-count with `destination list`. The section is absent when nothing is to show and is shortened, then
-omitted, rather than shorten or cut an item.
+The projection SHALL carry a section for own typed messages without a destination: those typed in the
+session it is made for since destinations were enabled, the most recent up to the conventions' limit
+with id, client, local time and excerpt, the command that sets one, and only the count of older,
+over-limit and other sessions' messages with `destination list`. With none the section is absent. It
+is shortened, then omitted, rather than shorten or cut an item.
 
 #### Scenario: A new message without a destination
 
@@ -1050,6 +1050,11 @@ omitted, rather than shorten or cut an item.
 
 - **WHEN** the body's projection fills the budget
 - **THEN** the items are shortened and cut by the body's own rules and the section is shortened or omitted instead of displacing an item
+
+#### Scenario: Messages typed in other sessions
+
+- **WHEN** messages typed in two other sessions have no destination
+- **THEN** the section states their count and the `destination list` command, and shows no part of them
 
 ### Requirement: The destination command records and lists destinations
 
@@ -1604,3 +1609,18 @@ The projection's header SHALL state that the body is generated and that items ar
 
 - **WHEN** a record is projected
 - **THEN** its header names `symphron item` as the only way to change an item
+
+### Requirement: The projection gives up decisions before open work
+
+Over its budget the projection SHALL shorten and cut decisions first, then goals, then tasks, then
+constraints, and within a level the older item before the newer. A question SHALL never be cut.
+
+#### Scenario: Decisions and tasks over the budget
+
+- **WHEN** a record of decisions and open tasks exceeds the budget by less than its decisions hold
+- **THEN** every task is shown, and decisions are cut
+
+#### Scenario: Two decisions of which one fits
+
+- **WHEN** the budget leaves room for one of two decisions
+- **THEN** the later one is shown
