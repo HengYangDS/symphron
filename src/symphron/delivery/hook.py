@@ -35,9 +35,12 @@ from ..record.registry import STAMP
 from . import session_state
 from .context import PROJECTED_STARTS, context_of, deliver
 
-CLAUDE_PROJECTS = "UserPromptSubmit"
-HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", "post_llm_call"
-CODEX_START, CODEX_PROJECTS, CODEX_UPDATES = "SessionStart", "UserPromptSubmit", "Stop"
+# A turn ends well, in an error or by an interruption, and each client states each by its own event.
+CLAUDE_PROJECTS, CLAUDE_UPDATES = "UserPromptSubmit", ("Stop", "StopFailure", "Interrupt")
+# `on_session_end` ends every turn of Hermes, `post_llm_call` before it only one with an answer.
+HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", ("post_llm_call", "on_session_end")
+CODEX_START, CODEX_PROJECTS = "SessionStart", "UserPromptSubmit"
+CODEX_UPDATES = ("Stop", "Interrupt")
 
 
 def _update_limit() -> float:
@@ -285,7 +288,7 @@ def handle(
         line = outside(declared, payload.get("cwd")) if event == "SessionStart" else None
         return {"systemMessage": line} if line else None
     now = now or _now()
-    if event == "Stop":
+    if event in CLAUDE_UPDATES:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             update_deadline = time.monotonic() + _update_limit()
@@ -335,7 +338,7 @@ def handle_hermes(
     event, session = payload.get("hook_event_name"), payload.get("session_id")
     if not (
         isinstance(event, str)
-        and event in (HERMES_PROJECTS, HERMES_UPDATES)
+        and event in (HERMES_PROJECTS, *HERMES_UPDATES)
         and isinstance(session, str)
         and NAME.fullmatch(session)
     ):
@@ -377,7 +380,9 @@ def handle_hermes(
             )
         return {"context": line} if line else None
     now = now or _now()
-    if event == HERMES_UPDATES:
+    if event in HERMES_UPDATES:
+        if event == "on_session_end" and session_state.stored(home, record, "hermes", session):
+            return None
         _update(record, session, now, _hermes_work(record, session, store))
         return None
     context, _ = context_of(
@@ -406,7 +411,7 @@ def handle_codex(
     event, session = payload.get("hook_event_name"), payload.get("session_id")
     if not (
         isinstance(event, str)
-        and event in (CODEX_START, CODEX_PROJECTS, CODEX_UPDATES)
+        and event in (CODEX_START, CODEX_PROJECTS, *CODEX_UPDATES)
         and isinstance(session, str)
         and NAME.fullmatch(session)
     ):
@@ -432,7 +437,7 @@ def handle_codex(
         line = outside(declared, payload.get("cwd")) if event == CODEX_START else None
         return {"systemMessage": line} if line else None
     now = now or _now()
-    if event == CODEX_UPDATES:
+    if event in CODEX_UPDATES:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             _update(record, session, now, _codex_work(record, Path(transcript)))

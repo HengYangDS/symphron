@@ -153,6 +153,14 @@ class Hook(HookCase):
         )
         self.assertEqual((self.ledgers / "deliveries.jsonl").stat().st_mode & 0o777, 0o600)
 
+    def test_a_turn_that_fails_or_is_interrupted_is_stored(self):
+        for number, event in enumerate(("StopFailure", "Interrupt")):
+            text = f"Said before the turn ended by {event}."
+            record = claude_code.user(text, f"u-{number}", origin={"kind": "human"})
+            self.write_transcript([record])
+            self.assertIsNone(self.run_hook(event))
+            self.assertIn(text, [e["text"] for e in entries(self.ledgers / "words.jsonl")])
+
     def test_a_resumed_compacted_or_forked_session(self):
         for source in ("resume", "compact", "fork"):
             with self.subTest(source=source):

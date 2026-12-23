@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- What you typed in a turn that ended in an error or that you interrupted is stored at once, and no longer
+  only when the conversation goes on: Claude Code's `StopFailure` and `Interrupt`, Codex's `Interrupt` and
+  Hermes's `on_session_end` run the update too. Run `symphron install --apply` after upgrading; Codex and
+  Hermes ask you once to trust the new entry.
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

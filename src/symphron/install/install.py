@@ -39,6 +39,8 @@ ENTRIES = {
             "UserPromptSubmit": None,
             "SessionStart": f"{START_SOURCES}|clear",
             "Stop": None,
+            "StopFailure": None,
+            "Interrupt": None,
         },
     },
     "codex": {
@@ -47,11 +49,12 @@ ENTRIES = {
             "UserPromptSubmit": None,
             "SessionStart": START_SOURCES,
             "Stop": None,
+            "Interrupt": None,
         },
     },
     "hermes": {
         "file": ".hermes/config.yaml",
-        "events": {"pre_llm_call": None, "post_llm_call": None},
+        "events": {"pre_llm_call": None, "post_llm_call": None, "on_session_end": None},
         "kind": "yaml",
     },
 }

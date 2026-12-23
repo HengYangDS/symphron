@@ -166,6 +166,7 @@ class Trust(unittest.TestCase):
             listed_hook(self.source, "userPromptSubmit", prompt),
             listed_hook(self.source, "sessionStart", start, matcher="startup|resume|compact|fork"),
             listed_hook(self.source, "stop", stop),
+            listed_hook(self.source, "interrupt"),
         ]
 
     def allow(self, *pairs):
@@ -186,6 +187,7 @@ class Trust(unittest.TestCase):
                 "UserPromptSubmit": "modified",
                 "SessionStart": "untrusted",
                 "Stop": "trusted",
+                "Interrupt": "trusted",
             },
         )
         self.assertIn("`/hooks`", codex["trust_fix"])
@@ -237,6 +239,7 @@ class Trust(unittest.TestCase):
                 "UserPromptSubmit": "trusted",
                 "SessionStart": "disabled",
                 "Stop": "not listed",
+                "Interrupt": "not listed",
             },
         )
 
@@ -401,7 +404,11 @@ class Trust(unittest.TestCase):
         hermes = self.agent(report, "hermes")
         self.assertEqual(
             hermes["trust"],
-            {"pre_llm_call": "approved", "post_llm_call": "not approved"},
+            {
+                "pre_llm_call": "approved",
+                "post_llm_call": "not approved",
+                "on_session_end": "not approved",
+            },
         )
         self.assertIn("`hermes chat`", hermes["trust_fix"])
         self.assertEqual(self.digests(), before)

@@ -63,7 +63,7 @@ class Install(InstallCase):
     def test_the_apply_writes_each_event_once(self):
         apply(self.home, self.state)
         apply(self.home, self.state)
-        for event in ("UserPromptSubmit", "SessionStart", "Stop"):
+        for event in ("UserPromptSubmit", "SessionStart", "Stop", "StopFailure", "Interrupt"):
             self.assertEqual(
                 self.commands(CLAUDE, event).count("symphron hook claude-code"), 1, event
             )

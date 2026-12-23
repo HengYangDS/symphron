@@ -226,6 +226,15 @@ class CodexHook(unittest.TestCase):
         self.assertEqual(status["state"], "done")
         self.assertFalse((self.ledgers / "questions.jsonl").exists())
 
+    def test_a_turn_that_is_interrupted_is_stored(self):
+        from symphron.record import entries
+
+        self.assertIsNone(handle_codex(self.payload("Interrupt"), self.home))
+        self.assertEqual(
+            [entry["text"] for entry in entries(self.ledgers / "words.jsonl")],
+            ["Keep the public API unchanged."],
+        )
+
     def test_the_turn_end_lets_the_rule_decide_a_typed_continuation(self):
         append(
             self.ledgers / "words.jsonl",
