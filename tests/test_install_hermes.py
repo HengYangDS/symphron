@@ -38,6 +38,9 @@ hooks:
   post_llm_call:
     - command: 'symphron hook hermes'
       timeout: 15
+  on_session_end:
+    - command: 'symphron hook hermes'
+      timeout: 15
 terminal:
   timeout: 180
 """
@@ -73,7 +76,7 @@ class HermesHooks(unittest.TestCase):
         apply(self.home, self.state)
         text = self.text()
         self.assertIn("other-tool pre", text)
-        self.assertEqual(text.count(OURS), 2)
+        self.assertEqual(text.count(OURS), 3)
         self.assertIn("post_llm_call:", text)
 
     def test_the_apply_leaves_every_other_line_as_it_was(self):
@@ -82,20 +85,20 @@ class HermesHooks(unittest.TestCase):
         after = self.text().splitlines()
         after = [line for line in after if OURS not in line]
         after = [line for line in after if line.strip() != "timeout: 15"]
-        after = [line for line in after if line.strip() != "post_llm_call:"]
+        after = [x for x in after if x.strip() not in ("post_llm_call:", "on_session_end:")]
         self.assertEqual(after, before)
 
     def test_the_apply_writes_each_event_once(self):
         apply(self.home, self.state)
         apply(self.home, self.state)
-        self.assertEqual(self.text().count(OURS), 2)
+        self.assertEqual(self.text().count(OURS), 3)
 
     def test_the_apply_creates_a_hooks_block_that_is_absent(self):
         self.write("model:\n  default: invented\n")
         apply(self.home, self.state)
         text = self.text()
         self.assertIn("hooks:", text)
-        self.assertEqual(text.count(OURS), 2)
+        self.assertEqual(text.count(OURS), 3)
         self.assertTrue(text.startswith("model:\n  default: invented\n"))
 
     def test_the_plan_names_the_entries_and_writes_nothing(self):
@@ -232,7 +235,7 @@ class HermesHooks(unittest.TestCase):
         apply(self.home, self.state)
         text = self.text()
         self.assertIn("output_spill: {max_chars: 65536}", text)
-        self.assertEqual(text.count(OURS), 2)
+        self.assertEqual(text.count(OURS), 3)
         uninstall(self.state)
         self.assertEqual(self.text(), original)
 
@@ -301,7 +304,7 @@ class HermesHooks(unittest.TestCase):
         self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
         apply(self.home, self.state)
         text = self.text()
-        self.assertEqual(text.count(OURS), 2)
+        self.assertEqual(text.count(OURS), 3)
         self.assertIn("post_llm_call:", text)
         self.assertTrue(text.startswith(original))
         uninstall(self.state)
@@ -315,7 +318,7 @@ class HermesHooks(unittest.TestCase):
         self.write(original)
         self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
         apply(self.home, self.state)
-        self.assertEqual(self.text().count(OURS), 2)
+        self.assertEqual(self.text().count(OURS), 3)
         self.assertIn('"pre_llm_call":', self.text())
         uninstall(self.state)
         self.assertEqual(self.text(), original)
@@ -331,7 +334,7 @@ class HermesHooks(unittest.TestCase):
         )
         self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
         apply(self.home, self.state)
-        self.assertEqual(self.text().count(OURS), 2)
+        self.assertEqual(self.text().count(OURS), 3)
 
     def test_a_hand_edited_entry_whose_command_is_not_first_is_removed_whole(self):
         self.write("hooks:\n  pre_llm_call:\n    - command: 'other-tool pre'\n      timeout: 3\n")
@@ -371,7 +374,8 @@ class HermesHooks(unittest.TestCase):
         )
         self.write(original)
         hermes = self.hermes(plan(self.home))
-        self.assertEqual(hermes["entries"], {"pre_llm_call": "stale", "post_llm_call": "missing"})
+        missing = {"post_llm_call": "missing", "on_session_end": "missing"}
+        self.assertEqual(hermes["entries"], {"pre_llm_call": "stale"} | missing)
         apply(self.home, self.state)
         self.assertEqual(
             self.text(),
@@ -379,6 +383,8 @@ class HermesHooks(unittest.TestCase):
             "    - command: 'other-tool pre'\n      timeout: 3\n"
             "    - command: 'symphron hook hermes'\n      timeout: 15\n"
             "  post_llm_call:\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n"
+            "  on_session_end:\n"
             "    - command: 'symphron hook hermes'\n      timeout: 15\n",
         )
         uninstall(self.state)

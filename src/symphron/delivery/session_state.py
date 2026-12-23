@@ -153,6 +153,20 @@ def _status(record: dict, session: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
+def stored(home: Path, record: dict, agent: str, session: str) -> bool:
+    """Whether an update that left nothing to read ran after the session's last prompt."""
+    asked = (held(home, agent, session, record["name"]) or {}).get("prompt")
+    status = _status(record, session) or {}
+    updated = status.get("updated_at")
+    return (
+        status.get("state") == "done"
+        and not status.get("behind_rows")
+        and isinstance(asked, str)
+        and isinstance(updated, str)
+        and updated > asked
+    )
+
+
 def trouble(
     record: dict, session: str, before: dict, ended: bool | None = None
 ) -> tuple[str | None, str]:
