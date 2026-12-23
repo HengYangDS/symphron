@@ -18,6 +18,6 @@
 
 - [x] 4.1 Read the conversations that were refused on this host; done when each is read, or the design says
       why it is not.
-- [ ] 4.2 Check the repository; done when the three commands of `mise run check` pass.
-- [ ] 4.3 Independent read-only review of the Change; done when each finding is answered in code or in the
+- [x] 4.2 Check the repository; done when the three commands of `mise run check` pass.
+- [x] 4.3 Independent read-only review of the Change; done when each finding is answered in code or in the
       design.
