@@ -23,6 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   are given up before any item is left out. The notes on when and where words were said, the body's
   hash and links to items that are not shown are no longer delivered; the header says that the lines are
   not in order of time and how to look an item up.
+- Projection: a prompt that names a directory above the session's own, such as the folder of all projects,
+  no longer brings the items of every project in it.
 - A message without a destination is listed once until the next projection, with the agent and the
   session filled into the command.
 - The time of a ledger update is stated only when something is wrong, and the message to the person

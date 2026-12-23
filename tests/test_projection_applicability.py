@@ -119,6 +119,17 @@ class Selection(Base):
         result = self.run_projection(cwd=self.root, prompt="see **src/app.py** now")
         self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
 
+    def test_a_directory_above_the_session_is_not_a_named_path(self):
+        here = self.root / "docs" / "guide"
+        for above in (self.root, self.root / "docs", "../.."):
+            result = self.run_projection(cwd=here, prompt=f"three sessions under {above}/ failed")
+            self.assertEqual(sorted(shown(result)), ["D-1", "T-1"], above)
+        # its own directory and the one beside it are named as before
+        own = self.run_projection(cwd=self.root, prompt=f"look through {self.root}/ once")
+        self.assertEqual(sorted(shown(own)), ["D-1", "G-1", "T-1"])
+        beside = self.run_projection(cwd=here, prompt=f"look into {self.root}/src")
+        self.assertIn("G-1", shown(beside))
+
     def test_a_lone_slash_is_not_a_named_path(self):
         result = self.run_projection(cwd=self.root / "docs", prompt="use / for the root")
         self.assertEqual(sorted(shown(result)), ["D-1", "T-1"])
