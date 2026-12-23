@@ -3,6 +3,7 @@
 from .extract import extract_claude_code
 from .extract_codex import extract_codex, read_codex
 from .extract_hermes import (
+    chat_sources,
     extract_hermes,
     hermes_chat,
     hermes_chats,
@@ -51,6 +52,7 @@ __all__ = [
     "read_claude_code",
     "read_claude_code_questions",
     "read_codex",
+    "chat_sources",
     "hermes_chat",
     "hermes_chats",
     "hermes_directory",

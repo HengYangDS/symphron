@@ -160,7 +160,7 @@ def _may_still_run(started: object, now: str) -> bool:
         age = datetime.fromisoformat(now) - datetime.fromisoformat(started)
     except TypeError, ValueError:
         return False
-    return 0 <= age.total_seconds() < conventions()["hook"]["timeout_seconds"]
+    return abs(age.total_seconds()) < conventions()["hook"]["timeout_seconds"]
 
 
 def trouble(

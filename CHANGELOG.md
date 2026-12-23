@@ -22,7 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The mark that a client writes when you interrupt a turn is no message: Codex's could keep a whole
   conversation out, Claude Code's was stored as a pending word.
 - A message sent right after an interruption no longer brings the line that an update has not finished.
-- Hermes: a configuration that cannot be used is told without its path and its content.
+- Hermes: a configuration that cannot be used is told without its path and its content;
+  `symphron install --check` shows the fault.
 
 ## [0.9.0] - 2026-12-23
 

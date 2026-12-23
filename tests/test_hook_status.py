@@ -103,7 +103,11 @@ class LocalTime(HookCase):
         path = self.ledgers / "status" / f"{SESSION}.json"
         running = {"state": "running", "started_at": "2031-01-01T18:14:50Z"}
         path.write_text(json.dumps(running), encoding="utf-8")
-        for now, told in (("2031-01-01T18:15:00Z", False), ("2031-01-01T18:15:05Z", True)):
+        for now, told in (
+            ("2031-01-01T18:14:49Z", False),
+            ("2031-01-01T18:15:00Z", False),
+            ("2031-01-01T18:15:05Z", True),
+        ):
             context = self.context("UserPromptSubmit", now) or ""
             self.assertEqual("has not finished" in context, told, now)
 

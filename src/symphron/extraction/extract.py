@@ -59,6 +59,7 @@ class ClaudeCodeWords:
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.generated = set(criteria["generated_turn_origins"])
         self.prefixes = tuple(criteria["other_prefixes"])
+        self.marks = criteria["other_texts"]
         self.carriers = criteria["user_role_records"]
         self.checked = set(criteria["checked_versions"])
         self.refused_markers = criteria["assistant"]["refused_before_shown"]
@@ -286,6 +287,9 @@ class ClaudeCodeWords:
             _leave_out(
                 result, evidence if source == "other" else "starts with a prefix the client writes"
             )
+            return
+        if text.strip() in self.marks:
+            _leave_out(result, "a mark the client writes")
             return
         if others:
             evidence += f"; {others} content block(s) that are not text"
