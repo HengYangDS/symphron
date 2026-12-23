@@ -122,7 +122,7 @@ class LaterPrompt(LaterPromptCase):
             fields=["Words=「x」", "Carrier=a", "Plan=none (no plan file)"],
         )
         news = self.ask()
-        self.assertIn("No longer in force: T-1 (done)", news)
+        self.assertIn("No longer in force here: T-1 (done)", news)
         self.assertNotIn("T-2", news)
         self.assertIsNone(self.ask())
 
@@ -172,6 +172,7 @@ class LaterPrompt(LaterPromptCase):
         text = self.ask("SessionStart", source="compact")
         self.assertIn("A request typed here.", text)
         self.assertNotIn("private matter", text)
+        self.assertIn("3 of the person's messages have no destination yet.", text)
         self.assertIn("2 messages of other sessions have no destination;", text)
         self.assertIn("symphron destination list --record invented", text)
 

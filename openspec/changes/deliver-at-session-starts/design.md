@@ -14,8 +14,9 @@ made meanwhile reaches the session at its next prompt.
 
 - **What a session holds is kept, not inferred.** For each session and agent a small file beside the
   configuration names the record, and for each item a digest of what the session was told of it: its
-  lines, with the words and the reading behind their excerpts, and where the item applies. An item is
-  news when its digest differs or it is not held. Times were tried first: a stamp taken before a lock,
+  words and reading whole and not as excerpts, whether each quote is verified, whether the reading is
+  confirmed, corrected or void, and where the item applies. An item is news when its digest differs or
+  it is not held; a restatement alone is no news. Times were tried first: a stamp taken before a lock,
   a change of agreement that no item entry records, a new directory, and a start that delivered
   nothing each left a session without something it should have been told.
 - **Every session start clears that file before the configuration is read,** so a start that no record
@@ -32,7 +33,7 @@ made meanwhile reaches the session at its next prompt.
   sessions without quoting them: a record can span projects, and what was typed in one is not shown in
   another.
 - **`clear` is registered rather than inferred.** Whether a cleared session keeps its id is not
-  documented, and with the same id the log would say that it holds a projection.
+  documented, and with the same id the session would still count as holding a projection.
 - **Decisions lose their exemption from cutting.** A decision binds when the matter comes up again and
   usually has a file that carries it; an open task or a boundary may exist nowhere else.
 - **Within a level the older item goes first,** as the later of two words prevails.
@@ -44,6 +45,8 @@ made meanwhile reaches the session at its next prompt.
 - If the client drops the text of a delivery, or the person takes the conversation back to a point
   before one in the same session, the session goes without it until its next start. No event tells the
   hook of either.
+- Two clients that share one session id share what is kept: a change is told to the first that prompts.
+- A start during which the hook could not run, as while the command is being reinstalled, is not seen.
 - An item cut from the projection counts as held, since the header counts it: it is told when it
   changes.
 - One small file is kept for each served session, as the status files are.

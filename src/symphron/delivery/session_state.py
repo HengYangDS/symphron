@@ -105,8 +105,21 @@ def held_path(home: Path, agent: str, session: str) -> Path:
 
 def forget(home: Path, agent: str, session: str) -> None:
     """A session that starts, or starts again, holds nothing of what it was told before."""
-    with contextlib.suppress(OSError):
-        held_path(home, agent, session).unlink()
+    path = held_path(home, agent, session)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        with contextlib.suppress(OSError):
+            path.write_text("", encoding="utf-8")  # the folder is closed, the file may not be
+
+
+def hold(home: Path, agent: str, session: str, kept: dict) -> None:
+    """Keep what a session was told. What cannot be kept up to date is dropped, so the next prompt
+    says it again and never compares with something older."""
+    try:
+        write_json(held_path(home, agent, session), kept | {"session": session})
+    except OSError:
+        forget(home, agent, session)
 
 
 def held(home: Path, agent: str, session: str, name: str) -> dict | None:
@@ -116,7 +129,10 @@ def held(home: Path, agent: str, session: str, name: str) -> dict | None:
         found = reading.loads(held_path(home, agent, session).read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
-    if not isinstance(found, dict) or found.get("record") != name:
+    if not isinstance(found, dict) or (found.get("record"), found.get("session")) != (
+        name,
+        session,
+    ):
         return None
     items = found.get("items")
     whole = isinstance(items, dict) and all(
@@ -150,8 +166,8 @@ def trouble(record: dict, session: str, before: dict) -> tuple[str | None, str]:
     updated = status.get("updated_at")
     if isinstance(asked, str) and isinstance(updated, str) and updated < asked:
         return (
-            f"Ledgers last updated {local_time(updated)}: what was said since this session's "
-            f"previous prompt, at {local_time(asked)}, is not stored yet."
+            f"Ledgers last updated {local_time(updated)}, before this session's previous prompt: "
+            "what was said after that is not stored yet."
         ), left
     return (status_line(record, session) if left != before.get("unread", "") else None), left
 

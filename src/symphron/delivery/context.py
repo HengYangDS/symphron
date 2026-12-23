@@ -3,7 +3,6 @@ none that stands, and afterwards only what is new."""
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import sys
@@ -57,10 +56,10 @@ def _frame(event: str, source: str | None, now: str) -> str:
 
 def _news(
     record: dict, read: RecordRead, session: str, trouble: str | None, items: dict
-) -> tuple[str, str, dict]:
-    """What a later prompt says, empty when nothing is new; the line naming what left; and what
-    the session holds once told."""
-    lines, gone, held = changes(read, items)
+) -> tuple[str, list[str], dict]:
+    """What a later prompt says, empty when nothing is new; the lines that stand in for the items'
+    own when these do not fit; and what the session holds once told."""
+    lines, gone, known, held = changes(read, items)
     said = [trouble] if trouble else []
     said += destinations.section(
         record["ledgers"],
@@ -75,7 +74,7 @@ def _news(
             f"## Changed in the record {record['body']}",
             "These lines replace what this conversation showed of the same items; others stand.",
         ]
-    return "\n".join([*said, *([gone] if gone else []), *lines]), gone, held
+    return "\n".join([*said, *gone, *lines]), [*known, *gone], held
 
 
 def _fitted(
@@ -143,14 +142,16 @@ def context_of(
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
         held = held_items(read)
         trouble, unread = session_state.trouble(record, session, before or {})
-        news, gone = "", ""
+        news, names = "", []
         if before is not None:
-            news, gone, held = _news(record, read, session, trouble, before["items"])
+            news, names, held = _news(record, read, session, trouble, before["items"])
         if before is None or _units(news) > min(budget, most - _units(frame)):
-            if before is not None:
-                frame = REPLACES.capitalize() + (f"{gone}\n" if gone else "") + frame
-            frame += session_state.status_line(record, session) + "\n"
-            projection = _fitted(record, read, session, now, budget, most - _units(frame))
+            head = [frame, session_state.status_line(record, session), "\n"]
+            head += [REPLACES.capitalize()] if asked and not every_turn else []
+            head += [f"{line}\n" for line in names]
+            top = "".join(head)
+            projection = _fitted(record, read, session, now, budget, most - _units(top))
+            frame = top
             news = projection.text
     except Exception as error:  # shown to the agent in place of the projection
         return (
@@ -175,11 +176,7 @@ def context_of(
         context += _log(ledgers, entry)
     if not every_turn:
         kept = {"record": record["name"], "items": held, "unread": unread}
-        with contextlib.suppress(OSError):  # the next prompt then says the same again
-            session_state.write_json(
-                session_state.held_path(home, agent, session),
-                kept | ({"prompt": now} if asked else {}),
-            )
+        session_state.hold(home, agent, session, kept | ({"prompt": now} if asked else {}))
     return context, projection
 
 

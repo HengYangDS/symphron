@@ -141,10 +141,10 @@ def _destination_counts(ledgers: Path) -> dict:
 
 
 def _deliveries(record: dict) -> dict:
-    """The last delivery's time, shown in this host's local time, the last projection's size, and
-    the agents whose carriers hold the record's projection, from the deliveries the hooks log: a
-    prompt delivery writes no status file, so the delivery itself is what says which agent received
-    it. Deliveries logged before the agent was recorded name none and are skipped."""
+    """The last delivery's time, shown in this host's local time, and its size, and the agents whose
+    carriers hold the record's projection, from the deliveries the hooks log: a prompt delivery
+    writes no status file, so the delivery itself is what says which agent received it. Deliveries
+    logged before the agent was recorded name none and are skipped."""
     path = record["ledgers"] / "deliveries.jsonl"
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -163,8 +163,6 @@ def _deliveries(record: dict) -> dict:
             agents.add(agent)
         if isinstance(entry.get("at"), str):
             at = entry["at"]
-            if entry.get("kind") == "changes":
-                continue  # the size reported is the projection's
             size = entry.get("chars")
             chars = size if isinstance(size, int) else None
     return {
