@@ -1,10 +1,11 @@
-"""The state the hook keeps beside a record's ledgers for each session: the status of its last
+"""The state the hook keeps for each session: beside a record's ledgers the status of its last
 update, the cursor of each Claude Code session record read, the place each Codex log or Hermes
-store was read to, and the status line the next projection states from them. Each file is
-replaced in one step."""
+store was read to, and the status line the next projection states from them; beside the
+configuration what the session was told of its record. Each file is replaced in one step."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from pathlib import Path
@@ -96,17 +97,63 @@ def reach(status: dict) -> str:
     return said
 
 
-def trouble(record: dict, session: str) -> str | None:
-    """The status line when the session's last update failed, did not finish or cannot be read."""
-    path = status_path(record, session)
+def held_path(home: Path, agent: str, session: str) -> Path:
+    """Where what a session was told is kept: beside the configuration and not beside a record's
+    ledgers, so that a start which no record can serve still clears it."""
+    return home / "held" / agent / f"{session}.json"
+
+
+def forget(home: Path, agent: str, session: str) -> None:
+    """A session that starts, or starts again, holds nothing of what it was told before."""
+    with contextlib.suppress(OSError):
+        held_path(home, agent, session).unlink()
+
+
+def held(home: Path, agent: str, session: str, name: str) -> dict | None:
+    """What the session was told of this record; None when it was told nothing, was told of
+    another record, or what is kept cannot be read, and it then receives the projection."""
     try:
-        status = reading.loads(path.read_text(encoding="utf-8"))
-        fine = isinstance(status, dict) and status.get("state") == "done"
-    except FileNotFoundError:
-        fine = True  # no turn has ended yet, so there was no update to fail
+        found = reading.loads(held_path(home, agent, session).read_text(encoding="utf-8"))
     except OSError, ValueError:
-        fine = False
-    return None if fine else status_line(record, session)
+        return None
+    if not isinstance(found, dict) or found.get("record") != name:
+        return None
+    items = found.get("items")
+    whole = isinstance(items, dict) and all(
+        isinstance(mark, list) and len(mark) == 2 for mark in items.values()
+    )
+    return found if whole else None
+
+
+def _status(record: dict, session: str) -> dict | None:
+    """The session's status, empty when no update ran, None when it cannot be read."""
+    try:
+        found = reading.loads(status_path(record, session).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except OSError, ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def trouble(record: dict, session: str, before: dict) -> tuple[str | None, str]:
+    """What a later prompt says of the ledgers, and what is left to read as last told: a turn that
+    ended without an update, an update that failed or did not finish, or a change in what is left
+    to read since `before`, which is what the session was told."""
+    status = _status(record, session)
+    left = reach(status) if status else ""
+    asked = before.get("prompt")
+    if status == {}:
+        return (status_line(record, session) if asked else None), left
+    if status is None or status.get("state") != "done":
+        return status_line(record, session), before.get("unread", "")
+    updated = status.get("updated_at")
+    if isinstance(asked, str) and isinstance(updated, str) and updated < asked:
+        return (
+            f"Ledgers last updated {local_time(updated)}: what was said since this session's "
+            f"previous prompt, at {local_time(asked)}, is not stored yet."
+        ), left
+    return (status_line(record, session) if left != before.get("unread", "") else None), left
 
 
 def status_line(record: dict, session: str) -> str:

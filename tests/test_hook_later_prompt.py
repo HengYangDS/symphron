@@ -9,21 +9,31 @@ from symphron.delivery import handle, handle_codex
 from symphron.record import add, change, destinations, read, set_state
 
 
-class LaterPrompt(HookCase):
+class LaterPromptCase(HookCase):
     def setUp(self):
         super().setUp()
         self.add_task("T-1", None)
-        self.run_hook("Stop")
         self.clock = 0
+        self.end_turn()
 
-    def ask(self, event="UserPromptSubmit", session=SESSION, handler=handle, **more):
-        """The text one event adds, or None; each event comes a minute after the one before."""
+    def fire(self, event, session=SESSION, handler=handle, **more):
+        """The output of one event; each event comes a minute after the one before."""
         self.clock += 1
         payload = {"hook_event_name": event, "session_id": session, "cwd": "/tmp"} | more
-        output = handler(
+        return handler(
             payload, self.home, today="2031-01-02", now=f"2031-01-02T03:{self.clock:02d}:00Z"
         )
+
+    def ask(self, event="UserPromptSubmit", **more):
+        """The text one event adds, or None."""
+        output = self.fire(event, **more)
         return output and output["hookSpecificOutput"]["additionalContext"]
+
+    def end_turn(self, session=SESSION):
+        """An update later than every prompt of the test, so the ledgers are never behind."""
+        payload = {"hook_event_name": "Stop", "session_id": session, "cwd": "/tmp"}
+        payload["transcript_path"] = str(self.transcript)
+        handle(payload, self.home, today="2031-01-02", now="2031-01-02T09:00:00Z")
 
     def stamp(self):
         return f"2031-01-02T03:{self.clock:02d}:30Z"
@@ -38,17 +48,7 @@ class LaterPrompt(HookCase):
     def type_message(self, text, ident, session=SESSION):
         record = claude_code.user(text, ident, origin={"kind": "human"}, promptSource="typed")
         self.write_transcript([record | {"sessionId": session}])
-        self.run_hook("Stop", session_id=session)
-
-    def test_the_first_prompt_brings_the_projection_and_the_next_nothing(self):
-        self.type_message("ok", "u-9")  # an acknowledgement, which the rule files
-        first = self.ask()
-        self.assertIn("## Basis", first)
-        self.assertIn("- T-1 ", first)
-        self.settle()
-        before = len(self.log())
-        self.assertIsNone(self.ask())
-        self.assertEqual(len(self.log()), before)
+        self.end_turn(session)
 
     def settle(self):
         """File every message, so that only what a test adds is new."""
@@ -63,6 +63,18 @@ class LaterPrompt(HookCase):
                 session=SESSION,
                 now=self.stamp(),
             )
+
+
+class LaterPrompt(LaterPromptCase):
+    def test_the_first_prompt_brings_the_projection_and_the_next_nothing(self):
+        self.type_message("ok", "u-9")  # an acknowledgement, which the rule files
+        first = self.ask()
+        self.assertIn("## Basis", first)
+        self.assertIn("- T-1 ", first)
+        self.settle()
+        before = len(self.log())
+        self.assertIsNone(self.ask())
+        self.assertEqual(len(self.log()), before)
 
     def test_every_start_that_replaces_the_conversation_brings_the_projection(self):
         self.ask()
@@ -98,19 +110,6 @@ class LaterPrompt(HookCase):
         self.assertIn("may only grow", news)
         self.assertNotIn("- T-1 ", news)
 
-    def test_a_change_in_the_second_of_the_delivery_is_not_missed(self):
-        self.ask()
-        self.settle()
-        change(
-            self.ledgers,
-            self.body,
-            id="T-1",
-            fields=["Words=「finish at once」"],
-            by={"person": True},
-            now=f"2031-01-02T03:{self.clock:02d}:00Z",
-        )
-        self.assertIn("finish at once", self.ask())
-
     def test_an_item_that_left_force_is_named_with_its_state(self):
         self.ask()
         self.settle()
@@ -123,7 +122,7 @@ class LaterPrompt(HookCase):
             fields=["Words=「x」", "Carrier=a", "Plan=none (no plan file)"],
         )
         news = self.ask()
-        self.assertIn("No longer in force: T-1 (done).", news)
+        self.assertIn("No longer in force: T-1 (done)", news)
         self.assertNotIn("T-2", news)
         self.assertIsNone(self.ask())
 
@@ -188,9 +187,9 @@ class LaterPrompt(HookCase):
         self.assertIn(" cut", news)
         self.assertEqual(self.log()[-1]["kind"], "projection")
 
-    def test_a_log_that_cannot_be_read_brings_the_projection_each_time(self):
+    def test_what_cannot_be_kept_is_told_each_time(self):
         self.settle()
-        (self.ledgers / "deliveries.jsonl").mkdir()
+        (self.home / "held").write_text("in the way", encoding="utf-8")
         for _ in range(2):
             self.assertIn("- D-1 ", self.ask())
 

@@ -1,6 +1,6 @@
 """The record: its append-only ledgers, the agreement state computed from them, the projection."""
 
-from .changes import changes
+from .changes import changes, held_items
 from .config import ConfigFault, records
 from .destinations import DestinationFault, listing, set_destination
 from .item_commands import (
@@ -52,7 +52,17 @@ from .state import (
     reading_key,
     store_readings,
 )
-from .view import BodyFault, Item, Projection, body_defects, parse_body, project, verify_quotes
+from .view import (
+    BodyFault,
+    Item,
+    Projection,
+    RecordRead,
+    body_defects,
+    parse_body,
+    project,
+    read_record,
+    verify_quotes,
+)
 
 __all__ = [
     "BodyFault",
@@ -65,6 +75,7 @@ __all__ = [
     "Projection",
     "Reading",
     "RecordFault",
+    "RecordRead",
     "RedactionUnavailable",
     "RewrittenWords",
     "State",
@@ -79,6 +90,7 @@ __all__ = [
     "body_defects",
     "change",
     "changes",
+    "held_items",
     "collapse",
     "committed_entries",
     "compare",
@@ -96,6 +108,7 @@ __all__ = [
     "parse_body",
     "project",
     "read",
+    "read_record",
     "reading_entry",
     "reading_key",
     "records",

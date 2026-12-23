@@ -289,7 +289,7 @@ class RecordRead:
     in_force: list[Item]
     shown: list[Item]
     applies_here: Callable[[str], bool]
-    verified: dict[tuple[str, str], bool]
+    verified: dict[tuple[str, str], object]  # where a quote was found, or None
     latest: dict[str, State]
 
     def lines(self, item: Item, with_reading: bool = True) -> tuple[list[str], list[str]]:
@@ -392,12 +392,20 @@ def project(
     cwd: str | Path | None = None,
     prompt: str | None = None,
     session: str | None = None,
+    record: RecordRead | None = None,
 ) -> Projection:
     rules = conventions()["projection"]
     budget = budget if budget is not None else rules["budget"]
-    record = read_record(
-        body_path, words_path, questions_path, readings_path, words=words, cwd=cwd, prompt=prompt
-    )
+    if record is None:
+        record = read_record(
+            body_path,
+            words_path,
+            questions_path,
+            readings_path,
+            words=words,
+            cwd=cwd,
+            prompt=prompt,
+        )
     text, rows, shown, lines_for = record.text, record.rows, record.shown, record.lines
     not_selected = len(record.in_force) - len(shown)
     keep_rank = {level: rank for rank, level in enumerate(rules["keep_order"])}

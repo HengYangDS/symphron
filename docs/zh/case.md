@@ -54,7 +54,7 @@ Precedence when items conflict: an item the person has explicitly withdrawn or r
 - C-1 reading (not restated): 2.0 发布之前，响应里的字段不删、不改名、不改类型；可以加新字段。
 ```
 
-两段原话都在阿宁存下的消息里逐字找到了，所以列为依据（Basis）。那条理解是 Agent 自己的，还没给阿宁看过，所以列在待认可（To confirm）下。`⊘C-1` 表示 T-1 受 C-1 约束。开头的两行每次都一样，下文不再列出。
+两段原话都在阿宁存下的消息里逐字找到了，所以列为依据（Basis）。那条理解是 Agent 自己的，还没给阿宁看过，所以列在待认可（To confirm）下。`⊘C-1` 表示 T-1 受 C-1 约束。开头的两行每次都一样，下文不再列出。同一会话之后的提问只补送有变动的条目；下面各处列的是当时的完整投影，也就是新会话会收到的样子。
 
 ## 3. 一次更正
 
