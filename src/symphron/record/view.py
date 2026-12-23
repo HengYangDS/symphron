@@ -1,16 +1,16 @@
-"""The record body and the agent projection (record format 4, product form 3.1). The body is the
-Markdown list the person and the agents keep; its readings are kept as versions in the readings
-ledger; its quotes are checked against the words ledger; the projection puts what is the person's
-on evidence apart from what is still to be confirmed, within a budget, and says what it shortened
-or cut."""
+"""The record body (record format 4) and the projection of it for an agent. The body is written from
+the items ledger; its readings are versions in the readings ledger, and its quotes are checked
+against the words ledger. The projection says each item once, keeps the person's words apart from
+an agent's reading, stays within a budget and counts what it gave up."""
 
 from __future__ import annotations
 
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from .items import latest_texts, load, repository_root, require_ledger
@@ -31,10 +31,15 @@ class Item:
     line: int
     fields: dict[str, str] = field(default_factory=dict)
     quotes: list[str] = field(default_factory=list)
-    gloss: str | None = None
     reading: str | None = None
     serves: list[str] = field(default_factory=list)
     limited_by: list[str] = field(default_factory=list)
+
+
+# a state that a reading claims for itself at its beginning
+CLAIMS = re.compile(
+    r"\A(?:\s*[(（](?:confirmed|awaiting answer|not contradicted|deferred)[)）])+\s*", re.IGNORECASE
+)
 
 
 @dataclass
@@ -48,11 +53,7 @@ class Projection:
 
 def parse_body(text: str) -> list[Item]:
     rules = conventions()["body"]
-    heading, quote, gloss = (
-        re.compile(rules["heading"]),
-        re.compile(rules["quote"]),
-        re.compile(rules["gloss"]),
-    )
+    heading, quote = re.compile(rules["heading"]), re.compile(rules["quote"])
     grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
     names = "|".join(map(re.escape, grammar))
     # A grammar field: `- Label: value`, or in bold, `- **Label** — value`, where the bold label
@@ -127,12 +128,6 @@ def parse_body(text: str) -> list[Item]:
     for item in items:
         words = item.fields.get(rules["words_label"], "")
         item.quotes = quote.findall(words)
-        found = gloss.search(words)
-        item.gloss = (
-            found.group(1)
-            if found and "「" not in found.group(1) and "」" not in found.group(1)
-            else None
-        )
         item.reading = item.fields.get(rules["reading_label"])
         relations = item.fields.get(rules["relations_label"], "")
         item.serves = [
@@ -284,7 +279,6 @@ class RecordRead:
     """A record as one delivery reads it: the items that apply where the session works, and what
     their quotes and readings rest on."""
 
-    text: str
     rows: list[dict]
     loaded: dict[str, dict]
     in_force: list[Item]
@@ -292,32 +286,69 @@ class RecordRead:
     verified: dict[tuple[str, str], object]  # where a quote was found, or None
     latest: dict[str, State]
 
-    def line(self, item: Item, with_reading: bool = True, *, level: bool = False) -> str:
-        """The item's one line: the person's words, those not found marked, then the reading."""
-        rules = conventions()["projection"]
-        found = [q for q in item.quotes if self.verified[(item.id, q)]]
-        others = [q for q in item.quotes if not self.verified[(item.id, q)]]
-        said = [_excerpt(found, rules["quote_limit"])] if found else []
-        if others:
-            said.append(f"unverified {_excerpt(others, rules['quote_limit'])}")
+    @cached_property
+    def _ids(self) -> set[str]:
+        return {item.id for item in self.shown}
+
+    def _quotes(self, item: Item, *, found: bool) -> list[str]:
+        return [q for q in item.quotes if bool(self.verified[(item.id, q)]) == found]
+
+    def _agreed(self, item: Item) -> str | None:
+        """The agreement state of the item's reading, None when the ledger holds another."""
         state = self.latest.get(item.id)
-        if (
-            with_reading
-            and item.reading
-            and state is not None
-            and state.sha256 == hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
-            and state.state not in ("corrected", "void")
-        ):
-            named = "" if state.state == rules["usual_state"] else f"({state.state}) "
-            said.append(f"→ {named}{_sentence(item.reading, rules['reading_limit'])}")
-        limits = [ident for ident in item.limited_by if any(i.id == ident for i in self.shown)]
-        return " ".join(
-            [
-                f"- {item.id} ({item.level})" if level else f"- {item.id}",
-                *(said or ["no words recorded"]),
-                *([f"(limited by {', '.join(limits)})"] if limits else []),
-            ]
-        )
+        if not item.reading or state is None:
+            return None
+        same = state.sha256 == hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
+        return state.state if same else None
+
+    def line(
+        self,
+        item: Item,
+        with_reading: bool = True,
+        *,
+        level: bool = False,
+        beside: Container[str] | None = None,
+    ) -> str:
+        """The item's one line. What the record knows of the item stands before the arrow, where no
+        stored text can reach but between `「` and `」`; the reading runs to the end of the line.
+        `beside` holds the items shown with it: a goal or limit that is not shown is not named."""
+        rules = conventions()["projection"]
+        beside = self._ids if beside is None else beside
+        marks = [item.level] if level else []
+        if item.state != "active":
+            marks.append(item.state)
+        parts = [f"- {item.id}"] + ([f"({', '.join(marks)})"] if marks else [])
+        found, others = self._quotes(item, found=True), self._quotes(item, found=False)
+        if found:
+            parts.append(_excerpt(found, rules["quote_limit"]))
+        if others:
+            parts.append(f"unverified {_excerpt(others, rules['quote_limit'])}")
+        state = self._agreed(item) if with_reading else None
+        told = state not in (None, "corrected", "void")
+        if not (found or others or told):
+            parts.append("no words recorded")
+        links = [("serves", item.serves), ("limited by", item.limited_by)]
+        near = [(verb, [i for i in idents if i in beside]) for verb, idents in links]
+        if any(idents for _, idents in near):
+            said = "; ".join(f"{verb} {', '.join(idents)}" for verb, idents in near if idents)
+            parts.append(f"({said})")
+        if told:
+            parts += [] if state == rules["usual_state"] else [f"({state})"]
+            # `「」` and a state in brackets are the record's own marks: in a reading they would pass
+            # its text for the person's words, or for confirmed
+            reading = CLAIMS.sub("[…] ", item.reading).translate({ord("「"): "“", ord("」"): "”"})
+            parts.append(f"→ {_sentence(reading, rules['reading_limit'])}")
+        return " ".join(parts)
+
+    def standing(self, item: Item) -> str:
+        """What the body does not say of an item: how its reading stands, and which of its words
+        were not found among the stored messages; empty when there is nothing to say."""
+        said = []
+        if item.reading:
+            said.append(f"The reading: {self._agreed(item) or 'not in the readings ledger'}.")
+        if others := self._quotes(item, found=False):
+            said.append(f"Not found among the stored messages: 「{'」「'.join(others)}」.")
+        return " ".join(said)
 
 
 def read_record(
@@ -335,8 +366,7 @@ def read_record(
     ledgers_dir = readings_path.parent
     require_ledger(ledgers_dir)
     loaded = load(ledgers_dir)
-    text = render_items(loaded, latest_texts(ledgers_dir))
-    items = parse_body(text)
+    items = parse_body(render_items(loaded, latest_texts(ledgers_dir)))
     rows = list(entries(words_path) if words is None else words)
     latest: dict[str, State] = {}
     for key, state in compute(words_path, questions_path, readings_path, words=rows).items():
@@ -353,7 +383,6 @@ def read_record(
 
     in_force = [i for i in items if i.state in conventions()["body"]["projected_states"]]
     return RecordRead(
-        text=text,
         rows=rows,
         loaded=loaded,
         in_force=in_force,
@@ -405,10 +434,12 @@ def project(
             first += f", {len(bare)} without {'its' if len(bare) == 1 else 'their'} reading"
         if cut:
             first += f", {len(cut)} left out"
-        first += ", over budget" if exceeded else ""
-        if bare or cut:
-            first += f"; one in full: `symphron item show --record {name or 'NAME'} --id ID`"
-        first += "."
+        first += ", over budget." if exceeded else "."
+        if keep:
+            first += (
+                " One in full, with the times of its words: "
+                f"`symphron item show --record {name or 'NAME'} --id ID`."
+            )
         elsewhere = len(record.in_force) - len(record.shown)
         if elsewhere:
             first += (
@@ -445,6 +476,11 @@ def project(
             bare.discard(item.id)
             cut.add(item.id)
     exceeded = size() > budget
+    # an item that was left out is no longer named on the others' lines, which only shortens them
+    left = {item.id for item in keep} - cut
+    for item in keep:
+        if cut and (item.serves or item.limited_by):
+            lines[item.id] = record.line(item, item.id not in bare, beside=left)
     text = [header(exceeded)]
     for level in order:
         here = sorted((i for i in keep if i.level == level and i.id not in cut), key=_line)

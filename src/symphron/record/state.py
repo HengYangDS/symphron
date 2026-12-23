@@ -1,4 +1,4 @@
-"""The agreement state of each version of a reading (record format 3.1), computed only from three
+"""The agreement state of each version of a reading, computed only from three
 ledgers: the person's words, the question log, and the readings. Nothing here is stored as state;
 a state side file would only be a cache of `compute`'s result. Any entry the computation cannot
 read safely stops it with StateFault; nothing is guessed."""

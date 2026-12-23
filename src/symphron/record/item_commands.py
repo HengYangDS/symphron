@@ -528,13 +528,18 @@ def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
         return len(items), kept
 
 
-def show_item(ledgers: Path, ident: str) -> str:
-    """One item as the body writes it, whole."""
+def show_item(ledgers: Path, body_path: Path, ident: str) -> str:
+    """One item as the body writes it, whole, and what the body does not say of it."""
+    from .view import parse_body, read_record
+
     require_ledger(ledgers)
     items = load(ledgers)
     if ident not in items:
         raise ItemFault(f"no item {ident} in the record")
-    return render({ident: items[ident]}, latest_texts(ledgers)).split("\n\n", 1)[1].rstrip("\n")
+    text = render({ident: items[ident]}, latest_texts(ledgers)).split("\n\n", 1)[1].rstrip("\n")
+    paths = [ledgers / f"{kind}.jsonl" for kind in ("words", "questions", "readings")]
+    standing = read_record(body_path, *paths).standing(parse_body(text)[0])
+    return f"{text}\n\n{standing}" if standing else text
 
 
 def list_items(ledgers: Path) -> list[dict]:

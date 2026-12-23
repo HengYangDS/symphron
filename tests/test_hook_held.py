@@ -10,6 +10,7 @@ from test_hook_later_prompt import LaterPromptCase
 from symphron.delivery import handle_codex, handle_hermes
 from symphron.record import add, change, read, set_state
 
+WRONG = json.dumps({"record": "invented", "session": SESSION, "items": {}, "waiting": [{}]})
 FIELDS = ["Words=「a new matter」", "Carrier=a", "Plan=none (no plan file)"]
 
 
@@ -51,7 +52,13 @@ class Held(LaterPromptCase):
 
     def test_what_is_held_and_cannot_be_read_starts_anew(self):
         path = self.home / "held" / "claude-code" / f"{SESSION}.json"
-        for broken in ("", "[]", '{"record": "invented"}', '{"record": "invented", "items": []}'):
+        for broken in (
+            "",
+            "[]",
+            '{"record": "invented"}',
+            '{"record": "invented", "items": []}',
+            WRONG,
+        ):
             with self.subTest(broken=broken):
                 path.write_text(broken, encoding="utf-8")
                 self.assertIn("- T-1 ", self.ask())
@@ -127,6 +134,15 @@ class Held(LaterPromptCase):
         self.assertIn("No longer in force here: T-4 (done), T-5 (applies elsewhere)", news)
         self.assertIsNone(self.ask())
 
+    def test_a_note_on_when_words_were_said_is_not_news(self):
+        self.edit(change, "D-1", fields=["Words=「Keep the public API unchanged.」 (01-02 09:14)"])
+        self.assertIsNone(self.ask())
+
+    def test_an_item_put_off_is_told(self):
+        self.edit(set_state, "T-1", state="deferred")
+        self.assertIn("- T-1 (task, deferred) ", self.ask())
+        self.assertIsNone(self.ask())
+
     def test_a_projection_in_place_of_news_names_what_left_and_replaces_the_earlier(self):
         config = self.home / "config.toml"
         config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
@@ -135,7 +151,7 @@ class Held(LaterPromptCase):
         self.edit(set_state, "T-1", state="done")
         self.edit(change, "D-1", fields=["Words=「it may break now」"])
         text = self.ask()
-        self.assertIn(" left out;", text)
+        self.assertIn(" left out.", text)
         self.assertNotIn("- D-1 ", text)
         self.assertIn("Changed since it was shown: D-1.", text)
         self.assertIn("No longer in force here: T-1 (done).", text)
@@ -212,10 +228,12 @@ class Held(LaterPromptCase):
         status = self.ledgers / "status" / f"{SESSION}.json"
         kept = status.read_text(encoding="utf-8")
         status.unlink()
-        self.assertIn("is not stored: no update yet.", self.ask())
+        self.assertIn(
+            "Nothing said in this session is stored yet: no ledger update ran.", self.ask()
+        )
         stale = json.loads(kept) | {"updated_at": "2031-01-01T00:00:00Z"}
         status.write_text(json.dumps(stale), encoding="utf-8")
-        self.assertIn("is not stored: no update since", self.ask())
+        self.assertRegex(self.ask(), r"What was said since 2031-01-0\S+ \S+ is not stored yet: ")
         fresh = stale | {"updated_at": "2031-01-02T09:00:00Z"}
         status.write_text(json.dumps(fresh), encoding="utf-8")
         self.assertIsNone(self.ask())
@@ -226,17 +244,23 @@ class Held(LaterPromptCase):
         status.write_text(json.dumps(old), encoding="utf-8")
 
         def record(*ends):
-            rows = [{"type": "assistant", "timestamp": "2031-01-02T03:30:00.000Z"}]
+            rows = []
             rows += [
                 {"type": "system", "subtype": "stop_hook_summary", "timestamp": e} for e in ends
             ]
+            talk = "stop_hook_summary, said in passing. " * 20
+            rows.append(
+                {"type": "assistant", "timestamp": "2031-01-02T03:58:00.000Z", "text": talk}
+            )
             self.transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
 
         where = {"transcript_path": str(self.transcript)}
         record("2031-01-01T00:00:03.000Z")  # the turn before this one ended, this one runs
         self.assertIsNone(self.ask(**where))
+        record(f"2031-01-02T03:{self.clock:02d}:00.900Z")  # in the second of the last prompt
+        self.assertIsNone(self.ask(**where))
         record("2031-01-01T00:00:03.000Z", "2031-01-02T03:59:00.000Z")
-        self.assertIn("A turn ended, and what was said in it is not stored", self.ask(**where))
+        self.assertIn("What was said since ", self.ask(**where))
 
     def test_an_update_that_did_not_finish_or_cannot_be_read_is_told(self):
         status = self.ledgers / "status" / f"{SESSION}.json"
@@ -254,15 +278,23 @@ class Held(LaterPromptCase):
                 status.write_text(json.dumps(done | {"behind": behind}), encoding="utf-8")
                 self.assertEqual(f"{behind} bytes" in (self.ask() or ""), told)
 
-    def test_hermes_keeps_nothing_and_receives_everything(self):
+    def test_hermes_receives_everything_at_every_turn(self):
         payload = {
             "hook_event_name": "pre_llm_call",
             "session_id": SESSION,
             "cwd": "/tmp",
             "extra": {"user_message": "x"},
         }
-        for _ in range(2):
-            self.assertIn(
-                "- T-1 ", handle_hermes(payload, self.home, today="2031-01-02")["context"]
-            )
-        self.assertFalse((self.home / "held" / "hermes").exists())
+        turns = [handle_hermes(payload, self.home, today="2031-01-02")["context"] for _ in "ab"]
+        for text in turns:
+            self.assertIn("- T-1 ", text)
+        self.assertNotIn("stored yet", turns[0])
+
+    def test_hermes_is_told_at_every_turn_that_nothing_was_stored(self):
+        (self.ledgers / "status" / f"{SESSION}.json").unlink()
+        payload = {"hook_event_name": "pre_llm_call", "session_id": SESSION, "cwd": "/tmp"}
+        says = [
+            "stored yet" in handle_hermes(payload, self.home, today="2031-01-02")["context"]
+            for _ in range(3)
+        ]
+        self.assertEqual(says, [False, True, True])

@@ -15,7 +15,7 @@ from symphron.record import adopt, body_defects, change, parse_body, project, re
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 LANGUAGES = ("en", "zh")
-SHOWN_PATH = "~/notes/record.md"
+NAME = "orders"  # the name the case gives its record
 
 # The case's invented record, words and answers, as each case tells them.
 CASES = {
@@ -66,8 +66,8 @@ def projections(language: str) -> dict[str, list[str]]:
         ledgers, body = Ledgers(folder), Path(folder) / "record.md"
 
         def run(minute: int) -> list[str]:
-            text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
-            return text.replace(str(body), SHOWN_PATH).splitlines()
+            paths = (ledgers.words, ledgers.questions, ledgers.readings)
+            return project(body, *paths, name=NAME).text.splitlines()
 
         ledgers.add(words=[said(case["first"], 1, "w1"), said(case["task"], 2, "w2")])
         body.write_text(_body(case, [case["first"]], case["reading"]), encoding="utf-8")

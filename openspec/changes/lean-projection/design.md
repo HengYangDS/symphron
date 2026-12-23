@@ -14,25 +14,42 @@ agent's stay distinct in every line; nothing is said twice.
 
 - **The separation moves into the line.** `「」` holds the person's words, `→` begins the reading, and
   words that were not found among the stored messages are marked `unverified`. The header states once
-  what may be acted on. A reading that is confirmed, or waits for an answer, says so in brackets; the
-  usual state, a reading not restated, is what the header describes.
+  what may be acted on. What the record knows of an item (its state, that its reading is confirmed or
+  waits for an answer) stands before the arrow, because a reading is free text. The place alone was not
+  enough: of a reading that began with "(confirmed)" and quoted words in `「」` a small model believed
+  both in three answers of five. So a claimed state is shown as a cut and the quotation marks are other
+  ones; then five of five were right. The usual state, a reading not restated, is what the header
+  describes.
 - **Words tell by their length.** Below `telling_words` characters an item keeps its reading as one
   without words does. A list of phrases would have to be kept for every language. Twelve was chosen on
   the record that was measured: every item still fits, and a higher value left items out.
 - **One item can be read alone.** The header names `item show` and not the body, which can be hundreds
-  of kilobytes long.
-- **The time and place of words leave the delivery, not the record.** They matter when an item is
-  examined, and the body has them.
+  of kilobytes long. It names it every time: a reading is cut to its first sentence even when all items
+  fit, and a small model that was not told the command made one up in two of five answers.
+- **The time and place of words leave the delivery, not the record.** Time decides only when two items
+  conflict, and a date on each of 126 items would cost about 900 characters. But the order of the items
+  does not tell which words came later: in one real record 49 of 108 dated items stand after one said on
+  a later day, and a small model took the lower line for the later words in five answers of five. With
+  one sentence in the header, that the lines are not in order of time, it looked both items up in six of
+  six.
+- **The goal an item serves stays on its line.** The place of an instruction under its goal is part of
+  what a person asks not to lose, and where goals are shown it costs a few characters.
 - **The hash goes.** It let an agent notice that the record had changed; a change is now told.
 - **Waiting messages are told once and again after a new projection.** Repeating them at every prompt
-  cost more than the reminder was worth.
+  cost more than the reminder was worth. A projection that had no room for them leaves them to the next
+  prompt; Hermes, whose every turn brings a projection, then counts none of them, as before.
 - **The end of a turn is read from the session's record.** A prompt also arrives while a turn runs, and
   then nothing is late. The client writes a summary of its stop hooks when a turn ends; the name of
-  that entry is data in the criteria. A client without it is judged by time alone, as before.
+  that entry is data in the criteria. A client without it is judged by time alone, as before, so the
+  line claims no more than the time: what was said since the last update is not stored yet.
 
 ## Risks / Trade-offs
 
 - An agent that looked for the headings "Basis" and "To confirm" no longer finds them.
 - A short instruction that does tell, such as "delete it", spends room on a reading.
 - When no stop hook runs at all, no summary is written and the lapse is not told; `install --check`
-  reports a missing entry.
+  reports a missing entry. The same holds should the client rename the entry, or write more than the
+  read tail of 256 KiB between the end of a turn and the next prompt.
+- After a compaction in the middle of a turn, a turn that stored nothing is told one prompt later.
+- Every session that holds 0.8.0's marks is told its items once more: the mark of an item now leaves out
+  the notes and takes in the item's state.

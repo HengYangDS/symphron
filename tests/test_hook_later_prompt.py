@@ -1,6 +1,7 @@
 """What a prompt brings once its session has received the record; invented records only."""
 
 import json
+from unittest import mock
 
 import test_extract_claude_code as claude_code
 from test_hook import SESSION, HookCase
@@ -185,8 +186,48 @@ class LaterPrompt(LaterPromptCase):
             fields = [f"Words=「the task {n}」", "Carrier=a", "Plan=none (no plan file)"]
             self.edit(add, f"T-{n}", level="task", fields=fields)
         news = self.ask()
-        self.assertIn(" left out;", news)
+        self.assertIn(" left out.", news)
         self.assertEqual(self.log()[-1]["kind"], "projection")
+
+    def test_messages_left_out_of_a_projection_are_listed_at_the_next_prompt(self):
+        config = self.home / "config.toml"
+        config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
+        self.ask()
+        self.settle()
+        self.type_message("A request typed here.", "u-3")
+        self.assertIn("A request typed here.", self.ask())
+        self.assertIsNone(self.ask())
+        for n in range(10, 70):
+            fields = [f"Words=「the task {n}」", "Carrier=a", "Plan=none (no plan file)"]
+            self.edit(add, f"T-{n}", level="task", fields=fields)
+        projection = self.ask()
+        self.assertIn("This replaces any earlier projection.", projection)
+        self.assertNotIn("A request typed here.", projection)
+        self.assertIn("A request typed here.", self.ask())
+        self.assertIsNone(self.ask())
+
+    def test_a_projection_in_place_of_news_lists_the_waiting_messages_again(self):
+        config = self.home / "config.toml"
+        kept = config.read_text(encoding="utf-8")
+        config.write_text(kept + "budget = 1500\n", encoding="utf-8")
+        self.ask()
+        self.settle()
+        self.type_message("A request typed here.", "u-3")
+        self.ask()
+        for n in range(10, 40):
+            words = f"Words=「the task {n}, {'told at length ' * 3}」"
+            self.edit(
+                add, f"T-{n}", level="task", fields=[words, "Carrier=a", "Plan=none (no plan file)"]
+            )
+        for n in range(12, 40):
+            self.edit(set_state, f"T-{n}", state="done")
+        config.write_text(kept + "budget = 1700\n", encoding="utf-8")
+        with mock.patch(
+            "symphron.delivery.context.changes", return_value=(["x" * 1700], [], [], {})
+        ):
+            text = self.ask()
+        self.assertIn("This replaces any earlier projection.", text)
+        self.assertIn("A request typed here.", text)
 
     def test_what_cannot_be_kept_is_told_each_time(self):
         self.settle()
@@ -200,3 +241,5 @@ class LaterPrompt(LaterPromptCase):
         self.assertIsNone(self.ask(handler=handle_codex))
         self.edit(change, "T-1", fields=["Words=「finish the other thing」"])
         self.assertIn("finish the other thing", self.ask(handler=handle_codex))
+        self.type_message("A request typed here.", "u-3")
+        self.assertIn(f"--agent codex --session {SESSION} ", self.ask(handler=handle_codex))

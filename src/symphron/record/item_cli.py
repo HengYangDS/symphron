@@ -136,7 +136,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
             )
             result = Result(command=name, fields=item_fields, keys=(("items", items),))
         elif action == "show":
-            text = show_item(ledgers, fields["--id"])
+            text = show_item(ledgers, body, fields["--id"])
             result = Result(command=name, reasons=tuple(text.split("\n")), keys=(("item", text),))
         else:
             ident = fields["--id"]

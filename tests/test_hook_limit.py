@@ -33,7 +33,7 @@ class HookLimit(HookCase):
         return self.run_hook(event, **more)["hookSpecificOutput"]["additionalContext"]
 
     def test_the_text_keeps_within_the_limit_and_within_a_smaller_budget(self):
-        for budget, least, most in ((50000, 9000, 10000), (3000, 2000, 3400), (None, 3000, 4400)):
+        for budget, least, most in ((50000, 9750, 10000), (3000, 2000, 3400), (None, 3000, 4400)):
             self.declare(budget)
             for event, more in (("UserPromptSubmit", {}), ("SessionStart", {"source": "compact"})):
                 with self.subTest(budget=budget, event=event):
@@ -46,7 +46,7 @@ class HookLimit(HookCase):
         context = self.context()
         shown = len(set(re.findall(r"(?m)^- (T-\d+) ", context)))
         self.assertIn(f"Record invented: {shown} items, ", context)
-        self.assertIn(f", {200 - shown} left out;", context)
+        self.assertIn(f", {200 - shown} left out.", context)
         last = (self.ledgers / "deliveries.jsonl").read_text(encoding="utf-8").splitlines()[-1]
         self.assertGreater(200 - shown, 0)
         self.assertEqual(json.loads(last)["cut"], 200 - shown)
