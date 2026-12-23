@@ -3,7 +3,7 @@
 from .extract import extract_claude_code
 from .extract_codex import extract_codex, read_codex
 from .extract_hermes import extract_hermes, read_hermes
-from .extraction import Extraction, Message, Read, UnknownFormat
+from .extraction import Extraction, Message, Read, UnknownFormat, context_limit
 from .incremental import (
     Cursor,
     SessionRead,
@@ -36,6 +36,7 @@ __all__ = [
     "claude_code_conversation",
     "claude_code_record_beside",
     "claude_code_started_by_client",
+    "context_limit",
     "conventions",
     "extract_claude_code",
     "extract_codex",

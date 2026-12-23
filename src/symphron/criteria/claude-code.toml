@@ -19,6 +19,11 @@ started_by_client_variable = "CLAUDE_CODE_CHILD_SESSION"
 # The file that keeps a session's record, beside the records of the project's other sessions.
 session_record = "{session}.jsonl"
 
+# The most characters of a hook's added text that the client puts in front of the model; it saves a
+# longer text to a file and shows its path and a short preview instead. Read in the client's hooks
+# reference and in the session records of client 2.1.355.
+context_limit = 10000
+
 # Values of `turnOrigin` that mark a generated turn when a record has no `origin`. `peer` states a
 # sender, not a generated turn; a record from a peer without an origin is left pending.
 generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "task_notification"]
