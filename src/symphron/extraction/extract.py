@@ -210,6 +210,13 @@ class ClaudeCodeWords:
             tool = self.asked.get(call) if call else None
             if call:
                 self.asked.pop(call, None)
+            # a multi-select answer is a list of the chosen texts
+            answers = {
+                question: "; ".join(item for item in answer if item.strip())
+                if isinstance(answer, list) and all(isinstance(item, str) for item in answer)
+                else answer
+                for question, answer in answers.items()
+            }
             for question, answer in answers.items():
                 if not isinstance(answer, str):
                     raise UnknownFormat(

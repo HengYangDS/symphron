@@ -1,13 +1,13 @@
 ## 1. Tests
 
-- [ ] 1.1 Expect a list of texts as one joined control reply, an empty or blank list as left out, and
+- [x] 1.1 Expect a list of texts as one joined control reply, an empty or blank list as left out, and
       a list holding anything else, nested or mixed, to stop the run; done when the tests fail before
       2.1 and pass after.
 
 ## 2. Implementation
 
-- [ ] 2.1 Join a list of texts where the form's answers are read.
-- [ ] 2.2 Read the real session records that hold list answers with the change; done when none is
+- [x] 2.1 Join a list of texts where the form's answers are read.
+- [x] 2.2 Read the real session records that hold list answers with the change; done when none is
       refused for a list answer.
 
 ## 3. Verification

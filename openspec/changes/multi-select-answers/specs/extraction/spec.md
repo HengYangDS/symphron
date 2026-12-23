@@ -39,7 +39,7 @@ The extraction SHALL identify a returned message by its session, its record id, 
 ### Requirement: A form answer is a text or a list of texts
 
 The extraction SHALL return a Claude Code form answer that is a list of texts as one control reply:
-the texts in the order the record states them, joined by `"; "`. A form answer that is neither a text
+the texts that are not blank, in the order the record states them, joined by `"; "`. A form answer that is neither a text
 nor a list of texts SHALL stop the run.
 
 #### Scenario: A multi-select answer
