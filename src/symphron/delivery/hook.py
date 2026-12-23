@@ -9,6 +9,7 @@ naming the failure and the body."""
 from __future__ import annotations
 
 import os
+import sqlite3
 import time
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -342,9 +343,16 @@ def handle_hermes(
     projects = event == HERMES_PROJECTS
     day = date.fromisoformat(today) if today else date.today()
     store = store or _hermes_store()
-    # the payload names the directory of the process that runs every conversation's hooks
-    cwd = hermes_directory(store, session, payload.get("cwd"))
-    declared, record, fault = _served(home, session, cwd, day)
+    declared, record, fault = _served(home, session, None, day)
+    scoped, cwd = any(each["scope"] for each in declared), None
+    if record is not None or scoped:
+        try:
+            # the payload names the directory of the process that runs every conversation's hooks
+            cwd = hermes_directory(store, session, payload.get("cwd"))
+        except sqlite3.Error:
+            if record is None:
+                raise  # a scope may hold the conversation, and nothing tells
+        declared, record, fault = _served(home, session, cwd, day)
     if fault is not None:
         return (
             {
@@ -362,7 +370,7 @@ def handle_hermes(
         # `extra.is_first_turn` is how the client states that this is it.
         first = isinstance(extra, dict) and extra.get("is_first_turn") is True
         line = outside(declared, cwd) if projects and first else None
-        if projects and first and _text(cwd) is None and any(r["scope"] for r in declared):
+        if projects and first and _text(cwd) is None and scoped:
             line = (
                 "symphron: Hermes states no directory for this conversation, so no record that "
                 "serves by directory serves it, and nothing said in it is stored."

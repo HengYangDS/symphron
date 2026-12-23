@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import test_extract_claude_code as claude_code
+
 from symphron.delivery import handle
 from symphron.extraction import (
     extract_claude_code,
@@ -252,6 +254,20 @@ class Incremental(Reach):
         self.assertEqual(
             self.words(), ["Keep the public API unchanged.", "Ship on Friday.", "After it."]
         )
+
+    def test_a_repeat_that_lacks_its_offer_stops_a_later_read_until_the_cursor_goes(self):
+        asks = {"ask": "Go?", "actions": [{"label": "Yes"}]}
+        offer = claude_code.assistant_tool_use("mcp__ccd_turn__wrap_up", "t-1", asks)
+        history = [offer | {"sessionId": FIRST}, said("Yes", "u-1")]
+        self.write(FIRST, history)
+        self.run_hook("Stop")
+        self.write(FIRST, [*history, history[1], said("After it.", "u-2")])
+        self.run_hook("Stop")
+        self.assertEqual(self.status()["state"], "failed")
+        for kept in (self.ledgers / "cursors").glob("*.json"):
+            kept.unlink()
+        self.run_hook("Stop")
+        self.assertEqual((self.status()["state"], self.words()), ("done", ["Yes", "After it."]))
 
     def cursor(self, session=FIRST):
         kept = [json.loads(p.read_text()) for p in (self.ledgers / "cursors").glob("*.json")]

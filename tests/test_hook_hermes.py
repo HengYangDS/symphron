@@ -140,6 +140,32 @@ class HermesHook(unittest.TestCase):
         self.store.write_bytes(b"not a database, and long enough to be read as one" * 20)
         with self.assertRaises(sqlite3.Error):
             handle_hermes(self.payload(cwd=work), self.home, store=self.store)
+        self.store.chmod(0)
+        with self.assertRaises(sqlite3.Error):
+            handle_hermes(self.payload(cwd=work), self.home, store=self.store)
+        self.store.chmod(0o600)
+
+    def test_a_locked_store_is_named(self):
+        self.by_directory(session(cwd="/another/place"))
+        holder = sqlite3.connect(self.store, isolation_level=None)
+        self.addCleanup(holder.close)
+        holder.execute("BEGIN EXCLUSIVE")
+        with self.assertRaises(sqlite3.Error):
+            handle_hermes(self.payload(), self.home, store=self.store)
+
+    def test_a_store_that_cannot_be_read_concerns_no_one_it_does_not_decide_for(self):
+        self.store.write_bytes(b"not a database, and long enough to be read as one" * 20)
+        output = handle_hermes(self.payload(), self.home, store=self.store)
+        self.assertIn("- D-1 ", output["context"])  # the record names the session
+        (self.home / "config.toml").unlink()
+        self.assertIsNone(handle_hermes(self.payload(), self.home, store=self.store))
+
+    def test_the_line_on_no_directory_comes_once_and_only_beside_a_scope(self):
+        self.by_directory(session(cwd=None))
+        self.assertIsNone(handle_hermes(self.payload(), self.home, store=self.store))
+        self.configure(sessions=("another",))
+        first = self.payload(extra={"is_first_turn": True})
+        self.assertIsNone(handle_hermes(first, self.home, store=self.store))
 
     def test_the_payload_decides_where_the_store_states_nothing(self):
         work = str(Path(self.folder.name).resolve() / "work")

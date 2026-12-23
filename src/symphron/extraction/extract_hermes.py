@@ -60,9 +60,10 @@ def hermes_directory(store: Path, session: str, stated: object) -> object:
         ) as db:
             row = db.execute("SELECT cwd FROM sessions WHERE id = ?", (session,)).fetchone()
     except sqlite3.OperationalError as error:
-        if getattr(error, "sqlite_errorname", None) not in ("SQLITE_CANTOPEN", "SQLITE_ERROR"):
-            raise
-        return stated
+        name = getattr(error, "sqlite_errorname", None)
+        if name == "SQLITE_ERROR" or name == "SQLITE_CANTOPEN" and not store.exists():
+            return stated
+        raise
     return (row[0] or None) if row else stated
 
 
@@ -221,7 +222,6 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                     "question": None,
                     "content": stored,
                     "steer": steered,
-                    "refused": kind == criteria["refused_display_kind"],
                     "timestamp": _when(row, message_id),
                     "source": "pending",
                     "standing": bool(row["active"] or row["compacted"]),
@@ -376,8 +376,6 @@ def _said(
             evidence = f"session source={sessions[holder]['source']}"
             if steered:
                 evidence += "; mid-turn steer"
-            if any(copy.get("refused") for copy in copies):
-                evidence += "; refused by the model's safety filter"
             if not_text:
                 evidence += f"; {not_text} content part(s) that are not text"
             if not standing:

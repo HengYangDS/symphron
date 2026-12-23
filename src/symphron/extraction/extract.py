@@ -34,6 +34,10 @@ __all__ = [
 DECIDING = ("origin", "promptSource", "isMeta", "isCompactSummary", "turnOrigin")
 
 
+def _identity(record: dict) -> tuple:
+    return tuple(record.get(name) for name in ("sessionId", "uuid", "timestamp"))
+
+
 def _typed_text(content, reminder: re.Pattern) -> tuple[str, bool, int]:
     """Of a record's content: the text apart from blocks the client added, whether a tool result is
     among its blocks, and how many blocks are neither."""
@@ -61,7 +65,7 @@ class ClaudeCodeWords:
         criteria = _criteria("claude-code")
         tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
         self.criteria, self.result = criteria, result
-        self.met: dict[tuple, bytes] = {}  # each user record's identity -> the hash of what decides
+        self.met: dict[tuple, bytes] = {}  # each record's identity -> the hash of what decides
         self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.S)
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.generated = set(criteria["generated_turn_origins"])
@@ -96,7 +100,7 @@ class ClaudeCodeWords:
     def _stated_before(self, record: dict, content: object) -> bool:
         """Whether this read met the same record, as when the client writes a history into the file
         again. What decides on a message is compared; one that differs there is not the same."""
-        identity = tuple(record.get(name) for name in ("sessionId", "uuid", "timestamp"))
+        identity = _identity(record)
         if not all(isinstance(value, str) and value for value in identity):
             return False
         result = record.get("toolUseResult")
@@ -131,6 +135,8 @@ class ClaudeCodeWords:
         content = message.get("content")
 
         if record.get("type") == "assistant":
+            if self._stated_before(record, content):
+                return  # what it asked was answered or withdrawn since
             for block in content if isinstance(content, list) else []:
                 control = (
                     controls.get(block.get("name")) if block.get("type") == "tool_use" else None
@@ -249,6 +255,8 @@ class ClaudeCodeWords:
                         f"{type(answer).__name__}, not text"
                     )
             answers = {question: answer for question, answer in answers.items() if answer.strip()}
+            if tool is None:
+                self.met.pop(_identity(record), None)  # a copy after its question can still answer
             if tool is None or not answers:
                 _leave_out(
                     result,
