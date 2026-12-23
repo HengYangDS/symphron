@@ -280,13 +280,19 @@ def section(
     compact: bool,
     words: Iterable[dict] | None = None,
     session: str | None = None,
+    others: bool = True,
 ) -> list[str]:
-    """The projection's lines for the person's own typed messages that still have no destination;
-    with a session, only for the new ones typed in it."""
+    """The projection's lines for the person's own typed messages that still have no destination.
+    With a session, only what was typed in it is quoted; the rest is counted, or left out without
+    `others`."""
     fresh, older = awaiting(ledgers, words=words)
+    elsewhere = 0
     if session is not None:
-        fresh, older = [word for word in fresh if word.get("session") == session], 0
-    total = len(fresh) + older
+        mine = [word for word in fresh if word.get("session") == session]
+        fresh, elsewhere = mine, len(fresh) - len(mine)
+    if not others:
+        older = elsewhere = 0
+    total = len(fresh) + older + elsewhere
     if not total:
         return []
     rules = conventions()["destinations"]
@@ -308,11 +314,12 @@ def section(
                 f"- {word['message_id']} ({word.get('agent')}, {_local(word.get('timestamp'))}): "
                 f"{_excerpt(word.get('text'), rules['excerpt_limit'])}"
             )
-    if older:
-        lines.append(
-            f"{older} older messages have no destination; list them with: "
-            f"symphron destination list --record {name}"
-        )
+    for count, which in ((older, "older messages"), (elsewhere, "messages of other sessions")):
+        if count:
+            lines.append(
+                f"{count} {which} have no destination; list them with: "
+                f"symphron destination list --record {name}"
+            )
     return lines
 
 

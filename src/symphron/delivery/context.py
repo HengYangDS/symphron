@@ -135,6 +135,7 @@ def context_of(
                     words=words,
                     name=record["name"],
                     ledgers=ledgers,
+                    session=session,
                     **here,
                 )
                 over = _units(projection.text) - room if limit else 0

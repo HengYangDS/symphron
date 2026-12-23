@@ -14,6 +14,7 @@ then goals.
   nothing new it adds nothing.
 - Over its budget the projection gives up decisions first, then goals, tasks and constraints, and the
   older before the newer within a level. Only questions are never cut.
+- The projection quotes only the session's own messages without a destination and counts the others.
 - `symphron install` registers `clear` among Claude Code's session starts.
 
 Out of scope: Hermes, whose hook text lasts one turn, keeps its projection on every turn; a path named

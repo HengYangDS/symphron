@@ -163,6 +163,19 @@ class LaterPrompt(HookCase):
         self.assertNotIn("typed elsewhere", news)
         self.assertIn("typed here", self.ask())  # it waits until it is filed
 
+    def test_the_projection_quotes_only_the_sessions_own_waiting_messages(self):
+        self.ask()
+        self.settle()
+        self.configure(sessions=(SESSION, "s-other"))
+        self.type_message("A private matter elsewhere.", "u-2", session="s-other")
+        self.type_message("Another private matter.", "u-4", session="s-other")
+        self.type_message("A request typed here.", "u-3")
+        text = self.ask("SessionStart", source="compact")
+        self.assertIn("A request typed here.", text)
+        self.assertNotIn("private matter", text)
+        self.assertIn("2 messages of other sessions have no destination;", text)
+        self.assertIn("symphron destination list --record invented", text)
+
     def test_changes_that_do_not_fit_become_the_projection(self):
         config = self.home / "config.toml"
         config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
