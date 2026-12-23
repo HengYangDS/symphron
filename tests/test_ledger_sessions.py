@@ -13,9 +13,33 @@ from unittest import mock
 from test_ledger_reach import BODY, CONVERSATION, FIRST, SECOND, Reach, lines, said
 
 from symphron.cli import main
+from symphron.record import entries
 
 
 class OtherSessions(Reach):
+    def test_a_session_that_another_record_names_is_stored_by_that_record_alone(self):
+        """The wider record read the session before the other named it, and reads it no more."""
+        wide = f'[[record]]\nname = "invented"\nbody = "{self.body}"\nscope = ["/tmp"]\n'
+        config = self.home / "config.toml"
+        config.write_text(wide + 'until = "2099-12-31"\n', encoding="utf-8")
+        for session, ident in ((FIRST, "u-1"), (SECOND, "u-2")):
+            self.write(session, [said("Keep the public API unchanged.", ident, session=session)])
+            self.run_hook("Stop", session=session)
+        for until, stored in (("2031-01-01", 3), ("2099-12-31", 3)):
+            config.write_text(
+                f'{wide}until = "2099-12-31"\n\n[[record]]\nname = "narrow"\n'
+                f'body = "{self.body}"\nsessions = ["{SECOND}"]\nuntil = "{until}"\n',
+                encoding="utf-8",
+            )
+            self.append(SECOND, [said("Ship on Friday.", f"u-{until}", session=SECOND)])
+            self.run_hook("Stop")
+            with self.subTest(until=until):
+                self.assertEqual(len(self.words()), stored)
+        narrow = self.home / "records" / "narrow"
+        self.run_hook("Stop", session=SECOND)
+        self.assertEqual(len(self.words()), 3)
+        self.assertEqual(len([*entries(narrow / "words.jsonl")]), 3)
+
     def test_a_record_that_cannot_be_read_stops_only_itself(self):
         third = "cccccccc-1111-2222-3333-444444444444"
         self.configure(sessions=(FIRST, SECOND, third))

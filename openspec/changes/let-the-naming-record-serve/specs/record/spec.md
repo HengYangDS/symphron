@@ -2,14 +2,19 @@
 
 ### Requirement: The record that names a session serves it
 
-When one record in force names a session, by its session id or its conversation id, and the session's
-directory lies in the scope of another that does not name it, the first SHALL serve the session. Two
-records in force that both name it SHALL be a fault.
+When two records in force would serve one session and one of them alone names it, by its session id or its
+conversation id, that one SHALL serve it. Two that both name it SHALL be a fault. An update of a record that
+names no session SHALL NOT continue a session whose id another record in force names.
 
 #### Scenario: A session named by one record inside the scope of another
 
 - **WHEN** a record without a scope names the session, and the session works inside another record's scope
 - **THEN** the naming record is projected there and stores what is said, and the other does neither
+
+#### Scenario: A session read before another record named it
+
+- **WHEN** a record read a session, another record then names the session's id, and a turn ends in a third session that the first record serves
+- **THEN** the first record stores nothing that was said in the named session since
 
 #### Scenario: The naming record has ended
 

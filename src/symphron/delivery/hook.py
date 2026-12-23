@@ -157,13 +157,14 @@ def _update(record: dict, session: str, now: str, work, *, deadline: float | Non
         pass  # the status still says `running`, which the next projection reports as unfinished
 
 
-def _claude_code_work(record: dict, transcript: Path):
+def _claude_code_work(record: dict, transcript: Path, elsewhere: set[str]):
     """An update over the Claude Code session records the record serves: this turn's own first,
     then the others it has read before whose files have grown, then the sessions it names and has
-    not read yet, found beside this one. A record that names sessions continues only those. Each is
-    read from where the last update stopped, for at most half the time left, and its cursor moves
-    only once what was read is stored. A record that cannot be read is named in `faults` and the
-    others are still read. The status counts in `behind` the bytes not yet stored, lists in
+    not read yet, found beside this one. A record that names sessions continues only those; one
+    that names none leaves those in `elsewhere`, which other records in force name, to them. Each
+    is read from where the last update stopped, for at most half the time left, and its cursor
+    moves only once what was read is stored. A record that cannot be read is named in `faults` and
+    the others are still read. The status counts in `behind` the bytes not yet stored, lists in
     `missing` the named sessions whose record is not there, and counts in `waiting` the agent
     records whose control calls have no result yet."""
     ledgers = record["ledgers"]
@@ -204,7 +205,11 @@ def _claude_code_work(record: dict, transcript: Path):
         for session in names:
             beside = claude_code_record_beside(transcript, session)
             named[beside if beside.exists() else read_before.get(session, beside)] = session
-        continued = [file for file in cursors if not names or file.stem in names]
+        continued = [
+            file
+            for file in cursors
+            if (file.stem in names if names else file.stem not in elsewhere)
+        ]
         behind, waiting, missing, faults = 0, 0, [], []
         for file in dict.fromkeys([transcript, *continued, *named]):
             try:
@@ -293,11 +298,12 @@ def handle(
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             update_deadline = time.monotonic() + _update_limit()
+            elsewhere = {name for r in declared if r["until"] >= day for name in r["sessions"]}
             _update(
                 record,
                 session,
                 now,
-                _claude_code_work(record, Path(transcript)),
+                _claude_code_work(record, Path(transcript), elsewhere),
                 deadline=update_deadline,
             )
         return None
