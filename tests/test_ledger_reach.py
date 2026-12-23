@@ -253,6 +253,19 @@ class Incremental(Reach):
             self.words(), ["Keep the public API unchanged.", "Ship on Friday.", "After it."]
         )
 
+    def test_what_an_agent_said_is_logged_once_when_one_read_holds_it_twice(self):
+        history = [
+            said("Go on.", "u-1"),
+            replied("a-1", {"type": "text", "text": "Shall I start?"}),
+            replied("a-2", buttons("call-1", "Ship now?", {"label": "Yes"})),
+            result("u-2", "call-1"),
+        ]
+        self.write(FIRST, [*history, *history, said("Yes", "u-3", at="2031-01-02T03:04:09.000Z")])
+        self.run_hook("Stop")
+        self.assertEqual(self.status()["state"], "done")
+        self.assertEqual(self.shown(), [("Shall I start?", 0), ("Ship now?", 0)])
+        self.assertEqual(self.words(), ["Go on.", "Yes"])
+
     def cursor(self, session=FIRST):
         kept = [json.loads(p.read_text()) for p in (self.ledgers / "cursors").glob("*.json")]
         return next((c for c in kept if Path(c["path"]).stem == session), None)

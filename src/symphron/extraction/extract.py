@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +17,6 @@ from .extraction import (
     _criteria,
     _keep,
     _leave_out,
-    _mark,
     _records,
     _stops_on_an_unexpected_shape,
     _tool_results,
@@ -103,9 +104,11 @@ class ClaudeCodeWords:
             "seen": list(self.seen),
         }
 
-    def _again(self, record: dict, content) -> bool:
-        """Whether the record was judged before; from now on it was."""
-        mark = _mark(record, content)
+    def _again(self, record: dict, held) -> bool:
+        """Whether the record, known by its id, its time and what it held, was judged before; from
+        now on it was. The id alone does not tell: one message may stand there at two times."""
+        told = json.dumps([record.get("uuid"), record.get("timestamp"), held], sort_keys=True)
+        mark = hashlib.sha256(told.encode("utf-8")).hexdigest()[:16]
         again = mark in self.seen
         self.seen[mark] = None
         return again
@@ -123,7 +126,8 @@ class ClaudeCodeWords:
             **more,
         )
 
-    def feed(self, record: dict) -> None:
+    def feed(self, record: dict) -> bool | None:
+        """Judge one record; True when it was judged before and is left out."""
         criteria, result, reminder = self.criteria, self.result, self.reminder
         controls, generated, prefixes = self.controls, self.generated, self.prefixes
         carriers, checked = self.carriers, self.checked
@@ -138,8 +142,10 @@ class ClaudeCodeWords:
                 for block in (content if isinstance(content, list) else [])
                 if block.get("type") == "tool_use" and block.get("name") in controls
             ]
-            if not calls or self._again(record, content):
+            if not calls:
                 return
+            if self._again(record, [block.get("id") for _, block in calls]):
+                return True
             for control, block in calls:
                 asks = block.get("input") or {}
                 if control["shape"] == "form":
@@ -215,7 +221,7 @@ class ClaudeCodeWords:
             return
         if self._again(record, content):
             _leave_out(result, "written again")
-            return
+            return True
         live, self.offered = (
             self.offered,
             None,

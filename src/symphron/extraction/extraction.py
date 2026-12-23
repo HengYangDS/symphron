@@ -205,13 +205,6 @@ def _keep(
     )
 
 
-def _mark(record: dict, content) -> str:
-    """What tells a record that the client wrote again: the same id, time and content. The id alone
-    does not, for one message may stand in a record at two times."""
-    told = json.dumps([record.get("uuid"), record.get("timestamp"), content], sort_keys=True)
-    return hashlib.sha256(told.encode("utf-8")).hexdigest()[:16]
-
-
 def _leave_out(result: Extraction, reason: str) -> None:
     """Count a user-role record that is not returned, under its reason; `counts["other"]` is
     their total."""

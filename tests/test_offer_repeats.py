@@ -27,10 +27,22 @@ def offer(call, question, minute):
     return at(assistant_tool_use("mcp__ccd_turn__wrap_up", call, asks), minute)
 
 
-def refusal(call, minute):
-    error = "Input validation error: Invalid arguments"
-    block = {"type": "tool_result", "tool_use_id": call, "content": error, "is_error": True}
+def result(call, minute, content="shown", **more):
+    block = {"type": "tool_result", "tool_use_id": call, "content": content} | more
     return at(user([block], f"r-{call}"), minute)
+
+
+def refusal(call, minute):
+    return result(call, minute, "Input validation error: Invalid arguments", is_error=True)
+
+
+def pair(first, second, minute):
+    """One record that calls both, of which the first is refused."""
+    record = offer(first, f"Question {first}?", minute)
+    record["message"]["content"] += offer(second, f"Question {second}?", minute)["message"][
+        "content"
+    ]
+    return [record, refusal(first, minute), result(second, minute)]
 
 
 def form(call, minute):
@@ -56,7 +68,8 @@ class Reads:
     as it is kept on disk, and what is stored of them."""
 
     def __init__(self, folder):
-        self.path, self.cursor, self.stored = Path(folder) / "session.jsonl", None, {}
+        self.path, self.cursor = Path(folder) / "session.jsonl", None
+        self.stored, self.shown = {}, {}
         self.path.write_text("", encoding="utf-8")
 
     def read(self, *records, deadline=None):
@@ -67,6 +80,10 @@ class Reads:
             said = (message.source, message.text, message.question)
             if self.stored.setdefault(message.message_id, said) != said:
                 raise AssertionError(f"{message.message_id} is stored otherwise")
+        for question in found.questions:
+            place = (question.message_id, question.position)
+            if self.shown.setdefault(place, question.text) != question.text:
+                raise AssertionError(f"{place} is logged otherwise")
         self.cursor = Cursor.from_dict(json.loads(json.dumps(found.cursor.as_dict())))
         return found
 
@@ -113,6 +130,34 @@ class OfferRepeats(unittest.TestCase):
                 told = self.told(first, [DELETE, LATER])
                 self.assertEqual(told["n-9"], ("own", None))
 
+    def test_an_offer_written_again_otherwise_stays_closed(self):
+        """The call is the same, whatever else the client writes of it."""
+        block = DELETE["message"]["content"][0]
+        turned = block["input"] | {"actions": block["input"]["actions"][::-1]}
+        for name, written in {
+            "one more field": block | {"caller": {"type": "direct"}},
+            "the labels turned": block | {"input": turned},
+        }.items():
+            with self.subTest(written=name):
+                message = DELETE["message"] | {"content": [written]}
+                told = self.told([DELETE, REFUSED], [DELETE | {"message": message}, LATER])
+                self.assertEqual(told["n-9"], ("own", None))
+
+    def test_a_question_refused_before_it_was_shown_is_not_logged_by_a_repeat(self):
+        told, two = said("Go on.", "n-2", 3), pair("t-1", "t-2", 1)
+        before = said("Hello.", "n-0", 0)
+        for name, reads in {
+            "without its refusal": [[DELETE, refusal("t-1", 2), told], [DELETE, LATER]],
+            "a prompt before its refusal": [[before, DELETE, before, refusal("t-1", 2), told]],
+            "beside one that was shown": [[*two, told], [two[0], LATER]],
+        }.items():
+            with self.subTest(repeated=name):
+                session = Reads(self.folder)
+                for records in reads:
+                    session.read(*records)
+                shown = ["Question t-2?"] if name.startswith("beside") else []
+                self.assertEqual([*session.shown.values()], shown)
+
     def test_an_open_offer_is_answered_after_a_repeated_history(self):
         pending = offer("t-3", "Publish it?", 5)
         plain = said("Yes", "n-3", 4)  # typed when nothing was asked
@@ -146,7 +191,7 @@ class OfferRepeats(unittest.TestCase):
 
     def test_times_are_compared_as_times(self):
         for stamp, source in {
-            "2031-01-02T03:01:01Z": "control",
+            "2031-01-02T03:01:00Z": "control",
             "2031-01-01T19:02:00.000-08:00": "control",
             "2031-01-02T11:00:30.000+08:00": "own",
             "2031-01-02T03:00:59Z": "own",
@@ -194,16 +239,37 @@ class OfferRepeats(unittest.TestCase):
         self.assertEqual([m.message_id for m in session.read().messages], ["n-9"])
         self.assertEqual(session.stored["n-9"], ("own", "Yes", None))
 
+    def test_a_record_replaced_while_it_is_learned_is_read_from_its_start(self):
+        for name, kept in {
+            "cut": [],
+            "replaced": [said("More.", f"n-{n}", 3) for n in "5678"],
+        }.items():
+            with self.subTest(record=name):
+                session = Reads(self.folder)
+                session.read(DELETE, REFUSED, said("Go on.", "n-2", 3))
+                session.upgraded()
+                with mock.patch("symphron.extraction.incremental.time.monotonic", return_value=2.0):
+                    session.read(deadline=1.0)
+                first = session.path.read_text(encoding="utf-8").splitlines(keepends=True)[0]
+                session.path.write_text(first, encoding="utf-8")
+                session.read(*kept, LATER)
+                self.assertEqual(
+                    {"n-1", "n-2", "n-9", *(m["uuid"] for m in kept)}, {*session.stored}
+                )
+
     def history(self, chance):
         """An invented conversation: offers, refused or withdrawn ones among them, and messages."""
         records, minute = [], 0
         for number in range(chance.randint(4, 12)):
             minute += 1
-            kind = chance.choice((*["offer"] * 3, "refused", "form", *["message"] * 4, "generated"))
+            kinds = (*["offer"] * 3, "refused", "pair", "form", *["message"] * 4, "generated")
+            kind = chance.choice(kinds)
             if kind in ("offer", "refused"):
                 records.append(offer(f"c-{number}", f"Question {number}?", minute))
-                if kind == "refused":
-                    records.append(refusal(f"c-{number}", minute))
+                told = refusal if kind == "refused" else result
+                records.append(told(f"c-{number}", minute))
+            elif kind == "pair":
+                records += pair(f"c-{number}", f"d-{number}", minute)
             elif kind == "form":
                 records += form(f"f-{number}", minute)
             elif kind == "message":
@@ -232,7 +298,7 @@ class OfferRepeats(unittest.TestCase):
                     batch = batch[size:]
                     if chance.random() < 0.05:
                         session.upgraded()
-            self.assertEqual(session.stored, once.stored)
+            self.assertEqual((session.stored, session.shown), (once.stored, once.shown))
             bound += sum(source == "control" for source, _, _ in once.stored.values())
         self.assertGreater(bound, 100)
 

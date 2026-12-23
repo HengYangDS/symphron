@@ -148,8 +148,10 @@ class EnvironmentNames(unittest.TestCase):
             time.sleep(0.02)
         if names is None:
             self.skipTest("this system does not show the interpreter's environment")
-        # exactly the environment it was given; an argument shaped NAME=1 is not an environment name
-        self.assertEqual(names, {"PATH", "INVENTED_PROBE"})
+        # the interpreter's launcher adds names of its own when it starts the interpreter; an
+        # argument shaped NAME=1 is not an environment name
+        self.assertLessEqual({"PATH", "INVENTED_PROBE"}, names)
+        self.assertNotIn(MARKER, names)
 
     def test_a_process_that_does_not_exist_reads_as_unknown(self):
         self.assertIsNone(incremental._environment_names(2**22 + 1))

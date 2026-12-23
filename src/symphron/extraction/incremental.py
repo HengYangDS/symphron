@@ -32,15 +32,15 @@ from .questions import ClaudeCodeQuestions, QuestionLog, Shown
 class Cursor:
     """Where a read stopped in one session record: the byte after the last whole line, that line's
     length and hash, so that a rewritten record is noticed, and what the walkers carry across.
-    What lies before `stored` was stored by a version that kept no marks: it is read once more for
-    the marks alone."""
+    `stored` is such a place too: what lies before it was stored by a version that kept no marks,
+    and is read once more for the marks alone."""
 
     offset: int = 0
     last_length: int = 0
     last_sha256: str = ""
     words: dict = field(default_factory=dict)
     questions: dict = field(default_factory=dict)
-    stored: int = 0
+    stored: tuple[int, int, str] = (0, 0, "")
 
     def as_dict(self) -> dict:
         return {
@@ -60,7 +60,7 @@ class Cursor:
             str(kept["last_sha256"]),
             dict(kept.get("words") or {}),
             dict(kept.get("questions") or {}),
-            int(kept.get("stored") or 0),
+            tuple(kept.get("stored") or cls.stored),
         )
 
 
@@ -146,7 +146,8 @@ def claude_code_record_beside(transcript: Path, session: str) -> Path:
 
 def still_there(path: Path, cursor: Cursor, size: int) -> bool:
     """Whether the record still holds, where the cursor stopped, the line it read last."""
-    return _still_there_from(path, cursor.offset, cursor.last_length, cursor.last_sha256, size)
+    place = (cursor.offset, cursor.last_length, cursor.last_sha256)
+    return all(_still_there_from(path, *known, size) for known in (place, cursor.stored))
 
 
 @_stops_on_an_unexpected_shape
@@ -161,7 +162,8 @@ def read_claude_code(
     size = path.stat().st_size
     start = cursor if cursor is not None and still_there(path, cursor, size) else Cursor()
     if start.offset and "seen" not in start.words:
-        start = Cursor(questions=start.questions, stored=start.offset)
+        place = (start.offset, start.last_length, start.last_sha256)
+        start = Cursor(questions=start.questions, stored=place)
     after = Cursor(start.offset, start.last_length, start.last_sha256, stored=start.stored)
     extraction, log = Extraction(), QuestionLog()
     words = ClaudeCodeWords(extraction, start.words)
@@ -185,14 +187,14 @@ def read_claude_code(
                     found = reading.loads(line.decode("utf-8"))
                 except ValueError, RecursionError:
                     found = None
-                if after.offset < start.stored:
+                if after.offset < start.stored[0]:
                     if isinstance(found, dict):
                         words.result = Extraction()  # stored already: dropped
                         words.feed(found)
                         words.result = extraction
                 elif isinstance(found, dict):
-                    words.feed(found)
-                    questions.feed(found)
+                    if not words.feed(found):
+                        questions.feed(found)
                 else:
                     unreadable += 1
             after.offset += len(line)

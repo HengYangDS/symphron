@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   cannot approve what was refused; and a message sent before a question was asked does not answer it.
 - Claude Code: a session's record that holds a part of its history twice no longer stops the update.
 - When two records would serve one session, the one that names it does. Before, the hook told a fault there
-  and served neither. The other record no longer stores what is said in that session.
+  and served neither. The other record reads on in it no more, when the session's id is named.
 - `symphron install --check` says to trust a new entry in a folder that Codex already trusts.
 
 ## [0.10.0] - 2026-12-23

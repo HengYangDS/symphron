@@ -6,8 +6,8 @@ record, and two things disturb that order. A client may write a history into the
 ends at a question opens it again, and the next "Yes", typed about anything, passes for its answer, even
 when the person had refused. And a message sent while the agent works stands after a question that the
 agent asked meanwhile: a "Yes" typed before the question was seen was taken for its answer. The first was
-shown on invented records; the second was found twice among
-2,020 real answers.
+shown on invented records; the second was found twice
+among 2,020 real answers.
 
 ## What Changes
 
