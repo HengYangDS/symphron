@@ -19,7 +19,6 @@ record to restore it.
   before. It leaves out those that another record in force names, so what is said there is stored once. A
   session that works outside the naming record's own scope is still stored by the record that serves it, at
   its own turns.
-- **No new check.** With the rule there is nothing left to warn of.
 
 ## Risks / Trade-offs
 
@@ -27,3 +26,6 @@ record to restore it.
   there. Whoever wants the wider record takes the id out of the narrower one, or ends it.
 - A session that the narrower record names only by its conversation cannot be told from its file. If the wider
   record read it before, it goes on reading it. Naming the session id as well ends that, as the guide advises.
+- A client that another session of the client started inherits that session's conversation id. On macOS the
+  hook tells such a client apart; elsewhere it cannot, and a record that names the conversation serves it, as
+  it already did outside every scope.
