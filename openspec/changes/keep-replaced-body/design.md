@@ -25,6 +25,8 @@ the right way to change an item where it already looks.
 
 ## Risks / Trade-offs
 
+- An edit saved in the moment between the comparison and the replacement is still lost: an editor
+  does not take the ledger's lock.
 - The header grows by one sentence, which counts against every record's budget.
 - Kept files stay until the person removes them. They hold the person's words, in the folder that
   already holds them.

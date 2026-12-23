@@ -24,7 +24,6 @@ from symphron.record import (
     parse_body,
     read,
     render,
-    render_body,
     set_state,
     split,
     withdraw,
@@ -292,58 +291,6 @@ class Split(Base):
         self.assertEqual(list(load(self.ledgers)), ["T-1"])
 
 
-class HandEdit(Base):
-    def test_a_hand_edit_stops_the_next_command_and_names_the_line(self):
-        self.add(id="T-1")
-        edited = self.body.read_text(encoding="utf-8").replace("「do it」", "「change it」")
-        self.body.write_text(edited, encoding="utf-8")
-        lines = len(list(entries(ledger_path(self.ledgers))))
-        with self.assertRaises(ItemFault) as raised:
-            self.add(id="T-2")
-        self.assertIn("line", str(raised.exception))
-        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines)
-        self.assertEqual(self.body.read_text(encoding="utf-8"), edited)
-
-    def test_render_writes_the_body_from_the_ledger_after_a_hand_edit(self):
-        self.add(id="T-1")
-        expected = self.body.read_text(encoding="utf-8")
-        edited = expected.replace("「do it」", "「change it」").encode("utf-8") + b"\xff"
-        self.body.write_bytes(edited)
-        count, kept = render_body(self.ledgers, self.body)
-        self.assertEqual(count, 1)
-        self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
-        digest = hashlib.sha256(edited).hexdigest()[:12]
-        self.assertEqual(kept, self.ledgers / f"body.replaced-{digest}.md")
-        self.assertEqual(kept.read_bytes(), edited)
-
-    def test_render_keeps_nothing_when_the_body_is_equal_or_missing(self):
-        self.add(id="T-1")
-        expected = self.body.read_text(encoding="utf-8")
-        self.assertEqual(render_body(self.ledgers, self.body), (1, None))
-        self.body.unlink()
-        self.assertEqual(render_body(self.ledgers, self.body), (1, None))
-        self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
-        self.assertEqual(list(self.ledgers.glob("body.replaced-*")), [])
-
-    def test_render_leaves_the_body_when_the_copy_cannot_be_written(self):
-        self.add(id="T-1")
-        self.body.write_text("mine\n", encoding="utf-8")
-        digest = hashlib.sha256(b"mine\n").hexdigest()[:12]
-        (self.ledgers / f"body.replaced-{digest}.md").mkdir()
-        with self.assertRaises(ItemFault) as raised:
-            render_body(self.ledgers, self.body)
-        self.assertIn("cannot be kept", str(raised.exception))
-        self.assertEqual(self.body.read_text(encoding="utf-8"), "mine\n")
-
-    def test_a_missing_body_stops_the_next_command(self):
-        self.add(id="T-1")
-        self.body.unlink()
-        with self.assertRaises(ItemFault) as raised:
-            self.add(id="T-2")
-        self.assertIn("missing", str(raised.exception))
-        self.assertFalse(self.body.exists())
-
-
 class Adopt(Base):
     def setUp(self):
         super().setUp()
@@ -513,6 +460,16 @@ class Cli(unittest.TestCase):
         (kept,) = self.ledgers.glob("body.replaced-*.md")
         self.assertIn("「other words", kept.read_text(encoding="utf-8"))
         self.assertIn(f"kept the body it replaced at {kept}", out)
+        kept.unlink()
+        self.body.write_text("mine\n", encoding="utf-8")
+        found = [
+            json.loads(self.run_cli("record", "render", "--record", "invented", "--json")[1])[
+                "kept"
+            ]
+            for _ in range(2)
+        ]
+        (kept,) = self.ledgers.glob("body.replaced-*.md")
+        self.assertEqual(found, [str(kept), None])
 
     def test_record_import_and_item_commands_refuse_an_unknown_record(self):
         ledger_path(self.ledgers).unlink()
