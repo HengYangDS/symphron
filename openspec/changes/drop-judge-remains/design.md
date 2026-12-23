@@ -14,9 +14,8 @@ a leftover `[judge]` table in a person's configuration is ignored.
 ## Decisions
 
 - Both sentences are corrected where they stand, and no check is added that searches for the word:
-  the scenario names the complete set of texts read.
-- No independent review is asked for: the parsed module is the same with docstrings left out, which
-  task 1.1 checks.
+  the requirement covers every JSON text, and the scenario lists examples of them.
+- The parsed module is the same with docstrings left out, which task 1.1 checks.
 
 ## Risks / Trade-offs
 
