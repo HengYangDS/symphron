@@ -1,8 +1,10 @@
 ## Why
 
-Since `0.8.0` one Change that a person notices has landed in this lane, `lean-projection`: each item is
-one line, words that do not tell keep their reading, and one item can be printed in full. A person who
-installs from a tag still receives every item on two lines, and loses items to the client's limit.
+Since `0.8.0` two Changes that a person notices have landed in this lane. `lean-projection` puts each item
+on one line, keeps the reading of words that do not tell, and prints one item in full.
+`records-as-clients-write-them` serves the conversations of Hermes 1.0 and reads four forms that kept
+whole conversations out. A person who installs from a tag still loses items to the client's limit, and
+receives and stores nothing in Hermes 1.0.
 
 ## What Changes
 
