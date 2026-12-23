@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-24
+
 ### Changed
 
 - After the upgrade, each session of Claude Code that goes on is read once more from its start, to learn which
