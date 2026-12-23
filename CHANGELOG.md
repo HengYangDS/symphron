@@ -4,14 +4,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- After the upgrade, each session of Claude Code that goes on is read once more from its start, to learn which
+  questions were answered. Nothing is stored twice. A session of more than a gigabyte takes the ends of a few
+  turns, and what is said meanwhile is stored after that.
+
 ### Fixed
 
-- Claude Code: a message is no longer taken for the answer to a question that it did not answer. A question
-  with buttons that a history written again holds once more is answered only by the message that answered
-  it then, so a later "Yes" cannot approve what was refused; and what was sent before the question was
-  asked neither answers nor closes it.
-- A session that one record names is served by it, also inside the scope of another record. Before, the hook
-  told a fault there and served neither.
+- Claude Code: a message is no longer taken for the answer to a question that it did not answer. A history
+  that the client writes into a session's record again no longer opens its questions again, so a later "Yes"
+  cannot approve what was refused; and a message sent before a question was asked does not answer it.
+- Claude Code: a session's record that holds a part of its history twice no longer stops the update.
+- When two records would serve one session, the one that names it does. Before, the hook told a fault there
+  and served neither. The other record no longer stores what is said in that session.
 - `symphron install --check` says to trust a new entry in a folder that Codex already trusts.
 
 ## [0.10.0] - 2026-12-23

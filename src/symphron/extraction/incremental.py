@@ -31,13 +31,16 @@ from .questions import ClaudeCodeQuestions, QuestionLog, Shown
 @dataclass
 class Cursor:
     """Where a read stopped in one session record: the byte after the last whole line, that line's
-    length and hash, so that a rewritten record is noticed, and what the walkers carry across."""
+    length and hash, so that a rewritten record is noticed, and what the walkers carry across.
+    What lies before `stored` was stored by a version that kept no marks: it is read once more for
+    the marks alone."""
 
     offset: int = 0
     last_length: int = 0
     last_sha256: str = ""
     words: dict = field(default_factory=dict)
     questions: dict = field(default_factory=dict)
+    stored: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -46,6 +49,7 @@ class Cursor:
             "last_sha256": self.last_sha256,
             "words": self.words,
             "questions": self.questions,
+            "stored": self.stored,
         }
 
     @classmethod
@@ -56,6 +60,7 @@ class Cursor:
             str(kept["last_sha256"]),
             dict(kept.get("words") or {}),
             dict(kept.get("questions") or {}),
+            int(kept.get("stored") or 0),
         )
 
 
@@ -155,7 +160,9 @@ def read_claude_code(
     the returned cursor, not logged. A shape the criteria do not know stops the read."""
     size = path.stat().st_size
     start = cursor if cursor is not None and still_there(path, cursor, size) else Cursor()
-    after = Cursor(start.offset, start.last_length, start.last_sha256)
+    if start.offset and "seen" not in start.words:
+        start = Cursor(questions=start.questions, stored=start.offset)
+    after = Cursor(start.offset, start.last_length, start.last_sha256, stored=start.stored)
     extraction, log = Extraction(), QuestionLog()
     words = ClaudeCodeWords(extraction, start.words)
     questions = ClaudeCodeQuestions(log, start.questions)
@@ -178,7 +185,12 @@ def read_claude_code(
                     found = reading.loads(line.decode("utf-8"))
                 except ValueError, RecursionError:
                     found = None
-                if isinstance(found, dict):
+                if after.offset < start.stored:
+                    if isinstance(found, dict):
+                        words.result = Extraction()  # stored already: dropped
+                        words.feed(found)
+                        words.result = extraction
+                elif isinstance(found, dict):
                     words.feed(found)
                     questions.feed(found)
                 else:

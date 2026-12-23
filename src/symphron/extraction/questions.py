@@ -17,6 +17,7 @@ from pathlib import Path
 from .extract import (
     UnknownFormat,
     _criteria,
+    _mark,
     _records,
     _stops_on_an_unexpected_shape,
 )
@@ -123,8 +124,8 @@ class ClaudeCodeQuestions:
     record whose control calls have no result yet is held, and its pieces are numbered and logged
     once every call has a result; a call refused before it was shown adds nothing and takes no
     position, so the positions are the ones a whole read gives. The held records are the only
-    state a record boundary carries; the check that no assistant record is read twice holds within
-    one read."""
+    state a record boundary carries; what the client wrote again is left out within one read, and by
+    the store across reads."""
 
     def __init__(self, log: QuestionLog, state: dict | None = None):
         criteria, rules = _criteria("claude-code"), conventions()
@@ -139,7 +140,7 @@ class ClaudeCodeQuestions:
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
         self.phrases = tuple(rules["restatement_phrases"])
-        self.read: set[tuple] = set()
+        self.read: dict[tuple, str] = {}
         # copied, so that feeding never changes the state the caller passed in
         self.held: list[dict] = copy.deepcopy(list((state or {}).get("held") or []))
 
@@ -276,12 +277,16 @@ class ClaudeCodeQuestions:
             self.log.counts["not shown"] += 1
             return
         identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
-        if identity in self.read:
+        mark, before = _mark(record, blocks), self.read.get(identity)
+        if before == mark:
+            self.log.counts["written again"] += 1
+            return
+        if before is not None:
             raise UnknownFormat(
-                f"assistant record {record.get('uuid')!r} appears twice, "
-                "so what it showed would be logged twice"
+                f"assistant record {record.get('uuid')!r} appears twice with other content, "
+                "so what it showed is not known"
             )
-        self.read.add(identity)
+        self.read[identity] = mark
         items, awaits = [], []
         for block in blocks:
             if block.get("type") == "text":

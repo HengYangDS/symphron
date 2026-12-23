@@ -1,5 +1,5 @@
-"""A history that the client writes into the record again, wholly or in part: an offer is answered
-by the message that answered it and by none later. Invented records only."""
+"""A history that the client writes into the record again, wholly or in part: what was read is not
+read again, so an offer is answered once. Invented records only."""
 
 import json
 import random
@@ -7,10 +7,11 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from test_extract_claude_code import assistant_tool_use, user
 
-from symphron.extraction import Cursor, UnknownFormat, read_claude_code
+from symphron.extraction import Cursor, read_claude_code
 
 START = datetime(2031, 1, 2, 3, 0, tzinfo=UTC)
 HUMAN = {"origin": {"kind": "human"}}
@@ -58,16 +59,20 @@ class Reads:
         self.path, self.cursor, self.stored = Path(folder) / "session.jsonl", None, {}
         self.path.write_text("", encoding="utf-8")
 
-    def read(self, *records):
+    def read(self, *records, deadline=None):
         with self.path.open("a", encoding="utf-8") as log:
             log.writelines(json.dumps(record) + "\n" for record in records)
-        found = read_claude_code(self.path, self.cursor)
+        found = read_claude_code(self.path, self.cursor, deadline=deadline)
         for message in found.messages:
             said = (message.source, message.text, message.question)
             if self.stored.setdefault(message.message_id, said) != said:
-                raise UnknownFormat(f"{message.message_id} is stored otherwise")
+                raise AssertionError(f"{message.message_id} is stored otherwise")
         self.cursor = Cursor.from_dict(json.loads(json.dumps(found.cursor.as_dict())))
-        return self
+        return found
+
+    def upgraded(self, offered=None):
+        """The cursor as 0.10.0 left it: it knew the open offer and nothing of the ones before."""
+        self.cursor.words = {"asked": self.cursor.words["asked"], "offered": offered}
 
 
 class OfferRepeats(unittest.TestCase):
@@ -125,7 +130,7 @@ class OfferRepeats(unittest.TestCase):
                 self.assertEqual(told["n-3"], ("own", None))
                 self.assertEqual(told["n-9"], ("control", "Publish it?"))
 
-    def test_what_was_sent_before_the_offer_was_made_neither_answers_nor_closes_it(self):
+    def test_a_message_sent_before_the_offer_does_not_answer_it_and_closes_it(self):
         """A message sent while the agent works stands in the record after the offer that the agent
         made meanwhile, with the time at which it was sent."""
         for name, sent in {
@@ -137,14 +142,57 @@ class OfferRepeats(unittest.TestCase):
                 queued["attachment"] = {"type": "queued_command"} | sent
                 told = self.told([DELETE, at(queued, 0), LATER])
                 self.assertEqual(told.get("n-4", ("own", None)), ("own", None))
-                self.assertEqual(told["n-9"][0], "control")
+                self.assertEqual(told["n-9"], ("own", None))
 
-    def test_a_state_that_an_earlier_version_kept_is_read(self):
+    def test_times_are_compared_as_times(self):
+        for stamp, source in {
+            "2031-01-02T03:01:01Z": "control",
+            "2031-01-01T19:02:00.000-08:00": "control",
+            "2031-01-02T11:00:30.000+08:00": "own",
+            "2031-01-02T03:00:59Z": "own",
+            "some time": "own",
+        }.items():
+            with self.subTest(sent=stamp):
+                told = self.told([DELETE, LATER | {"timestamp": stamp}])
+                self.assertEqual(told["n-9"][0], source)
+
+    def test_a_cursor_of_an_earlier_version_learns_what_was_read_before_it(self):
+        asked = DELETE["message"]["content"][0]["input"]["ask"]
+        open_offer = ["mcp__ccd_turn__wrap_up", asked, ["No", "Yes"], "t-1"]
+        for name, first, offered, later, expected in (
+            ("a refused approval", [DELETE, REFUSED], None, [DELETE, LATER], ("own", None)),
+            ("the whole", [DELETE, REFUSED], None, [DELETE, REFUSED, LATER], ("own", None)),
+            ("an offer left open wrongly", [DELETE, REFUSED], open_offer, [LATER], ("own", None)),
+            ("an open offer", [DELETE], open_offer, [LATER], ("control", asked)),
+        ):
+            with self.subTest(case=name):
+                session = Reads(self.folder)
+                session.read(*first)
+                session.upgraded(offered)
+                found = session.read(*later)
+                self.assertEqual([m.message_id for m in found.messages], ["n-9"])
+                source, _, question = session.stored["n-9"]
+                self.assertEqual((source, question), expected)
+
+    def test_a_question_that_waits_during_the_upgrade_is_logged(self):
         session = Reads(self.folder)
-        kept = {"asked": {}, "offered": ["mcp__ccd_turn__wrap_up", "Go?", ["Yes"], "t-7"]}
-        session.cursor = Cursor(words=kept)
-        session.read(LATER)
-        self.assertEqual(session.stored["n-9"], ("control", "Yes", "Go?"))
+        self.assertEqual(session.read(DELETE).questions, [])  # its call has no result yet
+        session.upgraded()
+        asked = DELETE["message"]["content"][0]["input"]["ask"]
+        self.assertEqual([q.text for q in session.read(LATER).questions], [asked])
+
+    def test_a_long_record_is_learned_over_several_reads(self):
+        session = Reads(self.folder)
+        session.read(DELETE, REFUSED)
+        end = session.cursor.offset
+        session.upgraded()
+        with mock.patch("symphron.extraction.incremental.time.monotonic", return_value=2.0):
+            found = session.read(DELETE, LATER, deadline=1.0)
+            self.assertEqual((found.messages, found.reached_end), ([], False))
+            self.assertLess(session.cursor.offset, end)
+            self.assertEqual(session.read(deadline=1.0).messages, [])
+        self.assertEqual([m.message_id for m in session.read().messages], ["n-9"])
+        self.assertEqual(session.stored["n-9"], ("own", "Yes", None))
 
     def history(self, chance):
         """An invented conversation: offers, refused or withdrawn ones among them, and messages."""
@@ -166,39 +214,27 @@ class OfferRepeats(unittest.TestCase):
                 records.append(at(user("[a job ended]", f"g-{number}", isMeta=True), minute))
         return records
 
-    def test_random_histories_repeated_at_random_bind_no_message_to_another_question(self):
-        chance, stopped, bound, reads_made = random.Random(20261224), 0, 0, 0
-        for _ in range(1500):
+    def test_a_history_repeated_at_random_gives_what_it_gives_once(self):
+        chance, bound = random.Random(20261224), 0
+        for _ in range(300):
             history = self.history(chance)
-            truth = Reads(self.folder).read(*history).stored
-            written, whole = [], chance.random() < 0.3
+            once = Reads(self.folder)
+            once.read(*history)
+            session = Reads(self.folder)
             for index, record in enumerate(history, 1):
-                written.append([record])
+                batch = [record]
                 if chance.random() < 0.3:
-                    begin = 0 if whole else chance.randrange(index)
-                    end = index if whole else chance.randint(begin + 1, index)
-                    written.append(history[begin:end])
-            session, batch = Reads(self.folder), []
-            try:
-                for part in written:
-                    parted = whole or chance.random() < 0.6
-                    if parted and batch:
-                        session.read(*batch)
-                        batch, reads_made = [], reads_made + 1
-                    batch += part
-                session.read(*batch)
-            except UnknownFormat:
-                stopped += 1
-                self.assertFalse(whole, "a whole repeat, read by itself, stops nothing")
-                continue
-            for ident, (source, text, question) in session.stored.items():
-                if source == "control":
-                    self.assertEqual((source, text, question), truth[ident])
-                    bound += 1
-            if whole:
-                self.assertEqual(session.stored, truth)
-        self.assertGreater(bound, 500)
-        self.assertGreater(1500 - stopped, 700)
+                    begin = chance.randrange(index)
+                    batch += history[begin : chance.randint(begin + 1, index)]
+                while batch:
+                    size = chance.randint(1, len(batch))
+                    session.read(*batch[:size])
+                    batch = batch[size:]
+                    if chance.random() < 0.05:
+                        session.upgraded()
+            self.assertEqual(session.stored, once.stored)
+            bound += sum(source == "control" for source, _, _ in once.stored.values())
+        self.assertGreater(bound, 100)
 
 
 if __name__ == "__main__":

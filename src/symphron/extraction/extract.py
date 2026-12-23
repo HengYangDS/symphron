@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 
 from .extract_codex import extract_codex
@@ -14,6 +15,7 @@ from .extraction import (
     _criteria,
     _keep,
     _leave_out,
+    _mark,
     _records,
     _stops_on_an_unexpected_shape,
     _tool_results,
@@ -45,19 +47,20 @@ def _typed_text(content, reminder: re.Pattern) -> tuple[str, bool, int]:
     )
 
 
-def _offer(kept: list | None) -> tuple | None:
-    """An offer as a cursor keeps it; one kept by an earlier version has no time."""
-    if not kept:
-        return None
-    tool, question, labels, call, *stamp = kept
-    return tool, question, None if labels is None else set(labels), call, (stamp or [""])[0]
+def _sent_before(stamp: object, offered: object) -> bool:
+    """Whether a message was sent before the offer it follows was made. Times that cannot be
+    compared show no order, and what is not shown to follow an offer does not answer it."""
+    try:
+        return datetime.fromisoformat(stamp) < datetime.fromisoformat(offered)
+    except TypeError, ValueError:
+        return True
 
 
 class ClaudeCodeWords:
     """The words of a Claude Code session record, fed one record at a time. What crosses a record
-    boundary is its state: the form calls asked and not yet answered, and the buttons offered just
-    before the next reply. A whole read feeds it every record; a read from a cursor feeds it the
-    new ones with the state the previous read left."""
+    boundary is its state: the form calls asked and not yet answered, the buttons offered just
+    before the next reply, and the marks of what was judged. A whole read feeds it every record; a
+    read from a cursor feeds it the new ones with the state the previous read left."""
 
     def __init__(self, result: Extraction, state: dict | None = None):
         criteria = _criteria("claude-code")
@@ -73,54 +76,39 @@ class ClaudeCodeWords:
         self.refused_markers = criteria["assistant"]["refused_before_shown"]
         state = state or {}
         self.asked: dict[str, str] = dict(state.get("asked") or {})  # form call id -> control
-        # buttons shown just before the next reply: control, question, labels, call id, time; the
+        # buttons shown just before the next reply, with the id and the time of the call;
         # labels are None when the options are not objects, which the call's result must explain
-        self.offered = _offer(state.get("offered"))
-        # A client may write a history into the record again. By the id of its call, each offer that
-        # is no longer open, with the id of the message that closed it, or "" when it was withdrawn
-        # or never shown: an offer opens once, and a repeat of it is answered by that message alone.
-        self.closed: dict[str, str] = dict(state.get("closed") or {})
-        self.again = _offer(state.get("again"))
+        kept = state.get("offered")
+        self.offered: tuple[str, str, set[str] | None, str, str] | None = (
+            (*kept[:2], None if kept[2] is None else set(kept[2]), *kept[3:]) if kept else None
+        )
+        # The client may write a part of the history into the record again. A question and a
+        # user-role record are judged once, so an offer that was answered, withdrawn or never shown
+        # does not open again.
+        self.seen: dict[str, None] = dict.fromkeys(state.get("seen") or ())
 
     def state(self) -> dict:
         """What the next record needs from the ones before it, as JSON values."""
-        kept = {
-            name: offer and [*offer[:2], offer[2] and sorted(offer[2]), *offer[3:]]
-            for name, offer in (("offered", self.offered), ("again", self.again))
+        offered = self.offered
+        return {
+            "asked": dict(self.asked),
+            "offered": [
+                offered[0],
+                offered[1],
+                None if offered[2] is None else sorted(offered[2]),
+                *offered[3:],
+            ]
+            if offered
+            else None,
+            "seen": list(self.seen),
         }
-        return {"asked": dict(self.asked), "closed": dict(self.closed), **kept}
 
-    def _older(self, record: dict) -> bool:
-        """Whether the record is older than the offer that is open. It was written again, or sent
-        before the offer was made, and neither answers nor withdraws it."""
-        stamp = record.get("timestamp")
-        return bool(self.offered and isinstance(stamp, str) and stamp < self.offered[4])
-
-    def _withdraw(self) -> None:
-        if self.offered and self.offered[3]:
-            self.closed.setdefault(self.offered[3], "")
-        self.offered = None
-
-    def _open(self, offer: tuple, record: dict) -> None:
-        by = self.closed.get(offer[3])
-        if by:
-            self.again = offer
-        elif by is None and not self._older(record):
-            self._withdraw()
-            self.offered = offer
-
-    def _answered(self, record: dict) -> tuple | None:
-        """The offer this message answers, if its text does. An offer is answered only by the
-        user-role record that directly follows it."""
-        ident = record.get("uuid") or ""
-        if self.again and ident and self.closed.get(self.again[3]) == ident:
-            return self.again
-        if self._older(record):
-            return None
-        live, self.offered = self.offered, None
-        if live and live[3]:
-            self.closed[live[3]] = ident
-        return live
+    def _again(self, record: dict, content) -> bool:
+        """Whether the record was judged before; from now on it was."""
+        mark = _mark(record, content)
+        again = mark in self.seen
+        self.seen[mark] = None
+        return again
 
     def keep(self, record: dict, source: str, text: str, evidence: str, **more) -> None:
         _keep(
@@ -145,12 +133,14 @@ class ClaudeCodeWords:
         content = message.get("content")
 
         if record.get("type") == "assistant":
-            for block in content if isinstance(content, list) else []:
-                control = (
-                    controls.get(block.get("name")) if block.get("type") == "tool_use" else None
-                )
-                if control is None:
-                    continue
+            calls = [
+                (controls[block["name"]], block)
+                for block in (content if isinstance(content, list) else [])
+                if block.get("type") == "tool_use" and block.get("name") in controls
+            ]
+            if not calls or self._again(record, content):
+                return
+            for control, block in calls:
                 asks = block.get("input") or {}
                 if control["shape"] == "form":
                     call_id = block.get("id")
@@ -160,8 +150,7 @@ class ClaudeCodeWords:
                             "an id, so its answer could not be tied to it"
                         )
                     self.asked[call_id] = control["tool"]
-                    if not self._older(record):
-                        self._withdraw()  # a newer question withdraws buttons offered before it
+                    self.offered = None  # a newer question withdraws buttons offered before it
                 else:
                     options = asks.get(control["options"]) or []
                     labels = (
@@ -173,9 +162,13 @@ class ClaudeCodeWords:
                         if all(isinstance(o, dict) for o in options)
                         else None
                     )
-                    question, call_id = asks.get(control["question"], ""), block.get("id") or ""
-                    stamp = record.get("timestamp") or ""
-                    self._open((control["tool"], question, labels, call_id, stamp), record)
+                    self.offered = (
+                        control["tool"],
+                        asks.get(control["question"], ""),
+                        labels,
+                        block.get("id") or "",
+                        record.get("timestamp") or "",
+                    )
             return
         queued = record.get("attachment") if record.get("type") == "attachment" else None
         if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:
@@ -211,7 +204,7 @@ class ClaudeCodeWords:
         form = isinstance(answers, dict) and isinstance(content, list)
         if tool_result and self.offered:
             if _tool_results(record, self.refused_markers).get(self.offered[3]):
-                self._withdraw()  # refused before it ran: the buttons were never shown
+                self.offered = None  # refused before it ran: the buttons were never shown
         if tool_result and not form:
             for block in content:
                 if isinstance(block, dict) and block.get("type") == "tool_result":
@@ -220,7 +213,15 @@ class ClaudeCodeWords:
                 result, "tool result"
             )  # part of the agent's own turn: an offer made in it stays open
             return
-        live = self._answered(record)
+        if self._again(record, content):
+            _leave_out(result, "written again")
+            return
+        live, self.offered = (
+            self.offered,
+            None,
+        )  # an offer is answered only by the user-role record that directly follows it
+        if live and _sent_before(record.get("timestamp"), live[4]):
+            live = None
         if form:
             stated = record.get("origin")
             if stated is not None and not (
