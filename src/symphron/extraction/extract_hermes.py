@@ -96,17 +96,18 @@ def hermes_chat(store: Path, session: str) -> str | None:
 
 
 def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
-    """Every such chat in which a message was typed, how many were, and whether it has the id of
-    the person in it, without which it is not served."""
+    """Every such chat in which a message was typed, how many were, and whether its session in use
+    has the id of the person in it, without which it is not served."""
     rows = _ask(
         store,
         "SELECT s.source || ':' || s.chat_id, COUNT(DISTINCT m.message_uid), "
-        "MAX(COALESCE(s.chat_id = s.user_id, 0)) FROM sessions s "
+        # beside MAX, SQLite takes a bare column from the row of the maximum: the newest message's
+        "COALESCE(s.chat_id = s.user_id, 0), MAX(m.id) FROM sessions s "
         f"JOIN messages m ON m.session_id = s.id WHERE {_direct()} AND m.role = 'user' "
         "AND m.display_kind IS NULL AND m.observed = 0 AND m._compressed_summary = 0 "
         "GROUP BY 1 ORDER BY 1",
     )
-    return [(chat, typed, bool(own)) for chat, typed, own in rows]
+    return [(chat, typed, bool(own)) for chat, typed, own, _ in rows]
 
 
 def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:

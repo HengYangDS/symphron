@@ -196,9 +196,13 @@ class HermesChats(unittest.TestCase):
             chat("3", cwd="/x", session_id="d"),
         ]
         rows += [chat("4", chat_type="group", session_id="e"), chat("5", session_id="f")]
-        rows += [chat("6", user_id="system:handoff", session_id="g")]
+        rows += [
+            chat("6", session_id="old"),
+            chat("6", user_id="system:handoff", session_id="g"),
+        ]
         said = [
-            {"content": "One.", "session_id": ident} for ident in (SESSION, "b", "c", "d", "e", "g")
+            {"content": "One.", "session_id": ident}
+            for ident in (SESSION, "b", "c", "d", "e", "old", "g")
         ]
         said += [
             {"content": "[a job ended]", "session_id": "b", "display_kind": "hidden"},
@@ -211,7 +215,7 @@ class HermesChats(unittest.TestCase):
         store(hermes, rows, said)
         self.assertEqual(
             check(self.root, self.home)["chats"],
-            [("weixin:peer-2", 3, True), ("weixin:peer-6", 1, False)],
+            [("weixin:peer-2", 3, True), ("weixin:peer-6", 2, False)],
         )
         out = io.StringIO()
         with (
@@ -224,8 +228,8 @@ class HermesChats(unittest.TestCase):
             main(["record", "status"])
         self.assertIn("weixin:peer-2: 3 messages, served by no record", out.getvalue())
         self.assertIn(f"chats: {CHAT}", out.getvalue())
-        self.assertIn("weixin:peer-6: 1 message; no record can serve it", out.getvalue())
-        self.declare(chats=(CHAT, "weixin:peer-2"))
+        self.assertIn("weixin:peer-6: 2 messages; no record can serve it", out.getvalue())
+        self.declare(chats=(CHAT, "weixin:peer-2", "weixin:peer-6"))
         self.assertEqual(len(check(self.root, self.home)["chats"]), 1)
         self.declare(until="2020-12-31")
         self.assertEqual(len(check(self.root, self.home)["chats"]), 3)
