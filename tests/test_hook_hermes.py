@@ -157,6 +157,11 @@ class HermesHook(unittest.TestCase):
         self.store.write_bytes(b"not a database, and long enough to be read as one" * 20)
         output = handle_hermes(self.payload(), self.home, store=self.store)
         self.assertIn("- D-1 ", output["context"])  # the record names the session
+        self.by_directory(session(cwd=None))
+        self.store.write_bytes(b"not a database, and long enough to be read as one" * 20)
+        config = (self.home / "config.toml").read_text(encoding="utf-8")
+        (self.home / "config.toml").write_text(config.replace("2099", "2020"), encoding="utf-8")
+        self.assertIsNone(handle_hermes(self.payload(), self.home, store=self.store))
         (self.home / "config.toml").unlink()
         self.assertIsNone(handle_hermes(self.payload(), self.home, store=self.store))
 

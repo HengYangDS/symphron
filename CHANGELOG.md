@@ -40,9 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   the end of its next turn. A conversation for which Hermes states no directory, as on a messaging
   channel or after `/new` in the terminal, is served only by a record that names its session and
   declares no scope; otherwise its first turn says so.
-- Four forms that clients write no longer keep a whole conversation out: a Claude Code file that holds
-  its history twice (a record stated again unchanged is taken once), Hermes's injected notices and its
-  row of a message that the safety filter refused, which is kept, Hermes's sub-agent sessions, and
+- Three forms that clients write no longer keep a whole conversation out: Hermes's injected notices and
+  its row of a message that the safety filter refused, which is kept; Hermes's sub-agent sessions; and
   Codex's notice of a sub-agent.
 - An item that was put off, or taken up again, is told to the sessions that hold it.
 - A changed note on when words were said no longer sends the item again.

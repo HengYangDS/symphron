@@ -344,7 +344,7 @@ def handle_hermes(
     day = date.fromisoformat(today) if today else date.today()
     store = store or _hermes_store()
     declared, record, fault = _served(home, session, None, day)
-    scoped, cwd = any(each["scope"] for each in declared), None
+    scoped, cwd = any(each["scope"] and each["until"] >= day for each in declared), None
     if record is not None or scoped:
         try:
             # the payload names the directory of the process that runs every conversation's hooks

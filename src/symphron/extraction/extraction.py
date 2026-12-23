@@ -195,11 +195,11 @@ def _keep(
             "so it cannot be cited"
         )
     identity = unique or (session, message_id, timestamp, more.get("question"))
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     if identity in result.returned:
         raise UnknownFormat(f"{agent} message {message_id!r} would be returned twice")
     result.returned.add(identity)
     result.counts[source] += 1
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result.messages.append(
         Message(source, text, digest, agent, session, message_id, timestamp, evidence, **more)
     )
