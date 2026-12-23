@@ -1,10 +1,10 @@
 """The hook entry: at the end of each turn it updates the ledgers from the session's own record;
-when a session's conversation holds no projection that stands it puts one in front of the model, and
-on later prompts only what is new. It acts only for sessions a record in the person's configuration lists, until
-that record's end date. It never blocks a turn, and a failure is shown, never hidden: a
-configuration that cannot be used is named to the person; a failed or unfinished update is stated
-at the next prompt of that session; a failed projection is replaced by a line naming the
-failure and the body."""
+when a session's conversation holds no projection that stands it puts one in front of the model,
+and on later prompts only what is new. It acts only for sessions a record in the person's
+configuration lists, until that record's end date. It never blocks a turn, and a failure is shown,
+never hidden: a configuration that cannot be used is named to the person; a failed or unfinished
+update is stated at the next prompt of that session; a failed projection is replaced by a line
+naming the failure and the body."""
 
 from __future__ import annotations
 
