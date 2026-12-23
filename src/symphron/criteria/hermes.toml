@@ -38,7 +38,8 @@ generated_display_kinds = [
 ]
 
 # The row of a message that the model's safety filter refused: the client takes it out of the model's
-# context and keeps it in the transcript. The person typed it like any other.
+# context and keeps it in the transcript. The value replaces the one the row had, so nothing tells a
+# typed message from another there; like every message of this client it is returned as pending.
 refused_display_kind = "content_refused"
 
 # A mid-turn steer on a user row: the person's text wrapped in the client's out-of-band marker.
@@ -48,6 +49,9 @@ steer_close = "[/OUT-OF-BAND USER MESSAGE]"
 
 # Key in `sessions.model_config` that marks a session delegated from another one.
 delegate_marker = "_delegate_from"
+# Keys that mark such a session as a chat's own since: the person switched a chat onto it, or it goes on
+# from a `/new`. The first marker stays as lineage.
+chat_owned_markers = ["_chat_adopted", "_reset_from"]
 
 # Key in `sessions.model_config` that marks a session branched from another one; the client copies
 # the parent's rows into it, keeping each message's uid.

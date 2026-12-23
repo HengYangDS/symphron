@@ -212,7 +212,7 @@ class QuestionControl(CodexCase):
     def test_two_answers_that_state_the_same_question_stop_the_run(self):
         reply = wrapper(("Update all ten?", "One at a time."), ("Update all ten?", "All at once."))
 
-        self.stops([meta(), turn("composer"), *said(reply, "i-62")], "is stated twice and differs")
+        self.stops([meta(), turn("composer"), *said(reply, "i-62")], "would be returned twice")
 
     def test_a_reply_with_one_blank_answer_returns_the_answered_one(self):
         reply = wrapper(("Update all ten?", "   "), ("May I delete?", "Yes."))

@@ -14,20 +14,33 @@ that would let unknown forms pass.
 ## Decisions
 
 - **The store states the directory.** A payload's directory is that of the process that runs the hook.
-  It counts only when the store cannot be read or holds no row, as for a client older than the column.
-  A row without a directory, as a messaging channel's, means that there is none: the gateway's own would
-  be a false one.
+  It counts only without a store, a column or a row, as for a client older than the column. A store that
+  is there and cannot be read stops the hook with a line instead: the gateway's directory may lie in a
+  scope, and its items would reach a foreign conversation. A row without a directory, as a messaging
+  channel's or a terminal's after `/new`, means that there is none, and the first turn says so.
 - **The same record twice is one record.** One Claude Code file of 85,537 lines held 1,640 records twice:
   they differed in fields the client keeps for itself, not in text, source or time. Taking the later one
   as a repeat loses nothing, while stopping kept the whole conversation out. Two texts under one identity
-  still stop the read, because then it cannot be told which was said.
+  still stop the read, because then it cannot be told which was said. The repeat is recognized before the
+  record is classified, because an answer is told by the offer before it, which a repeat may lack.
 - **A refused message is the person's.** Hermes keeps the row of a message that the model's safety filter
-  refused, out of the model's context and in the transcript. The person typed it all the same.
+  refused, out of the model's context and in the transcript. The kind it had is overwritten, so an injected
+  notice that was refused cannot be told from a typed message. It is returned as pending, as every
+  message of this client is, and its evidence names the refusal.
+- **A sub-agent's session that a chat took over is the chat's.** The client marks it and keeps the mark of
+  the delegation as lineage. The task the agent wrote there first is then returned as pending too.
 - **Kinds are added one by one.** Only those that were seen in a store or a log and whose origin the
   client's source or the wrapper of the text shows.
 
 ## Risks / Trade-offs
 
-- A record that names Hermes sessions by id is served as before.
-- Should Hermes write the row later than the hook runs, the payload's directory would be used again for
-  the first turn, and the line on an uncovered directory would show it.
+- A record that names a Hermes session and also declares a scope served it by the gateway's directory
+  before, when that lay in the scope. Without a directory in the store it no longer does.
+- When Hermes fails to write a new conversation's row, which it logs and tries again at the next turn,
+  the payload's directory decides for that turn.
+- A repeat that a later read meets is compared with the stored entry. One that lacks its offer differs
+  there and still stops the update, which says so.
+- A question that a form showed and the client then refused is logged as shown when a repeated history
+  stands between the two.
+- A conversation that moves to another directory has its earlier words stored in the record that serves it
+  then as well.

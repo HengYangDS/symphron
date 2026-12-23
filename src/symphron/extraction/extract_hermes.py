@@ -52,13 +52,16 @@ def _config(session: sqlite3.Row) -> dict:
 
 def hermes_directory(store: Path, session: str, stated: object) -> object:
     """The working directory of a session as its store states it, None when it has none. Without a
-    row, a column or a store that can be read, `stated`: what the hook's payload says."""
+    store, a column or a row it is `stated`, what the hook's payload says. A store that is there and
+    cannot be read raises: the payload's directory may be another conversation's."""
     try:
         with contextlib.closing(
             sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
         ) as db:
             row = db.execute("SELECT cwd FROM sessions WHERE id = ?", (session,)).fetchone()
-    except sqlite3.Error:
+    except sqlite3.OperationalError as error:
+        if getattr(error, "sqlite_errorname", None) not in ("SQLITE_CANTOPEN", "SQLITE_ERROR"):
+            raise
         return stated
     return (row[0] or None) if row else stated
 
@@ -77,7 +80,8 @@ def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
             )
         found[session["id"]] = {
             "source": session["source"],
-            "delegated": criteria["delegate_marker"] in config,
+            "delegated": criteria["delegate_marker"] in config
+            and not any(config.get(marker) for marker in criteria["chat_owned_markers"]),
             "parent": parent,
         }
     for sid, session in found.items():
@@ -217,6 +221,7 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                     "question": None,
                     "content": stored,
                     "steer": steered,
+                    "refused": kind == criteria["refused_display_kind"],
                     "timestamp": _when(row, message_id),
                     "source": "pending",
                     "standing": bool(row["active"] or row["compacted"]),
@@ -371,6 +376,8 @@ def _said(
             evidence = f"session source={sessions[holder]['source']}"
             if steered:
                 evidence += "; mid-turn steer"
+            if any(copy.get("refused") for copy in copies):
+                evidence += "; refused by the model's safety filter"
             if not_text:
                 evidence += f"; {not_text} content part(s) that are not text"
             if not standing:

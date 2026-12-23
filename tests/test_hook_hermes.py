@@ -120,8 +120,26 @@ class HermesHook(unittest.TestCase):
     def test_a_conversation_without_a_directory_is_in_none(self):
         work = str(Path(self.folder.name).resolve() / "work")
         for empty in (None, ""):
-            self.assertIsNone(self.by_directory(session(cwd=empty)))
-            self.assertIsNone(self.by_directory(session(cwd=empty), cwd=work))
+            for stated in ("/the/clients/own", work):
+                line = self.by_directory(session(cwd=empty), cwd=stated)["context"]
+                self.assertIn("Hermes states no directory for this conversation", line)
+                self.assertNotIn(stated, line)
+                self.assertIsNone(
+                    self.by_directory(session(cwd=empty), cwd=stated, event="post_llm_call")
+                )
+
+    def test_a_store_that_cannot_be_read_is_named_and_never_replaced_by_the_payload(self):
+        work = str(Path(self.folder.name).resolve() / "work")
+        self.by_directory(session(cwd="/another/place"), cwd=work)
+        db = sqlite3.connect(self.store)
+        db.execute("UPDATE sessions SET cwd = CAST(x'ff' AS TEXT)")
+        db.commit()
+        db.close()
+        with self.assertRaises(sqlite3.Error):
+            handle_hermes(self.payload(cwd=work), self.home, store=self.store)
+        self.store.write_bytes(b"not a database, and long enough to be read as one" * 20)
+        with self.assertRaises(sqlite3.Error):
+            handle_hermes(self.payload(cwd=work), self.home, store=self.store)
 
     def test_the_payload_decides_where_the_store_states_nothing(self):
         work = str(Path(self.folder.name).resolve() / "work")

@@ -124,8 +124,7 @@ class ClaudeCodeQuestions:
     record whose control calls have no result yet is held, and its pieces are numbered and logged
     once every call has a result; a call refused before it was shown adds nothing and takes no
     position, so the positions are the ones a whole read gives. The held records are the only
-    state a record boundary carries; the check that no assistant record is read twice holds within
-    one read."""
+    state a record boundary carries; an assistant record stated again is told within one read."""
 
     def __init__(self, log: QuestionLog, state: dict | None = None):
         criteria, rules = _criteria("claude-code"), conventions()
@@ -277,7 +276,7 @@ class ClaudeCodeQuestions:
             self.log.counts["not shown"] += 1
             return
         identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
-        content = hashlib.sha256(json.dumps(blocks).encode("utf-8")).hexdigest()
+        content = hashlib.sha256(json.dumps(blocks, sort_keys=True).encode("utf-8")).hexdigest()
         if identity in self.read:
             if self.read[identity] == content:
                 self.log.counts["stated again"] += 1
