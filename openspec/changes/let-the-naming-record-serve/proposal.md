@@ -25,8 +25,9 @@ None.
 ### Modified Capabilities
 
 - `record`: which of two records serves a session.
+- `delivery`: which sessions an update continues.
 - `install`: where the person trusts an entry.
 
 ## Impact
 
-- `config.py`, `hook.py`, `trust.py`, their tests, both guides and `CHANGELOG.md`.
+- `config.py`, `hook.py`, `cli.py`, `trust.py`, their tests, both guides and `CHANGELOG.md`.
