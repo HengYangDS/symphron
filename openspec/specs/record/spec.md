@@ -499,22 +499,26 @@ A quote in an item's words SHALL count as the person's words only when it is a v
 
 ### Requirement: The projection separates basis from what is to be confirmed
 
-The projection SHALL show verified quotes and confirmed readings as basis, and every other reading, with its state, and every unverified quote as to be confirmed.
+The projection SHALL show each item on one line under its level: the person's words between `「` and
+`」`, then `→` and the agent's reading. All that the record states of the item SHALL stand before `→`:
+`unverified` for words not found among the stored messages, a state of the item other than active, and
+a state of the reading other than the usual one. The header SHALL say what may be acted on: the words
+before `→` and confirmed readings, and the rest only in ways that can be undone.
 
 #### Scenario: A confirmed reading
 
 - **WHEN** an item's latest reading version is confirmed
-- **THEN** the reading is shown as basis
+- **THEN** the reading is shown marked confirmed
 
 #### Scenario: A reading not yet confirmed
 
-- **WHEN** an item's latest reading version is in any state other than confirmed
-- **THEN** the reading is shown as to be confirmed, labelled with its state
+- **WHEN** an item's latest reading version waits for an answer or is not contradicted
+- **THEN** the reading is shown with that state, and one never restated is shown without a state
 
 #### Scenario: An unverified quote
 
 - **WHEN** an item's quote is not verified
-- **THEN** it is shown as to be confirmed, marked unverified, and never as basis
+- **THEN** it is shown marked `unverified`, apart from the item's verified words
 
 #### Scenario: A corrected reading
 
@@ -523,32 +527,45 @@ The projection SHALL show verified quotes and confirmed readings as basis, and e
 
 #### Scenario: A quote inside a gloss
 
-- **WHEN** the note after an item's words holds a quote
-- **THEN** the note is not shown, and the quote is shown only by its own verification
+- **WHEN** a note stands after an item's words
+- **THEN** the projection does not show the note, and the body keeps it
 
 #### Scenario: A reading cut to its first sentence
 
-- **WHEN** a reading has more than one sentence
-- **THEN** its first sentence is shown followed by a mark that the rest was cut
+- **WHEN** a reading has more than one sentence or is longer than its limit
+- **THEN** its beginning is shown, ending in `[…]`
+
+#### Scenario: A reading that claims a state
+
+- **WHEN** a reading that nobody confirmed begins with `(confirmed)` or quotes words between `「` and `」`
+- **THEN** the claim is shown as `[…]` and the quoted words between other quotation marks, after `→`
+
+#### Scenario: A deferred item
+
+- **WHEN** an item in the projection is deferred
+- **THEN** its line says so before the person's words
 
 #### Scenario: The header names its source
 
 - **WHEN** a projection is made
-- **THEN** its first line names the body and the hash of its text
+- **THEN** its header names the record, and the command that prints one item in full with the times of its words
 
 ### Requirement: The projection keeps within its budget without losing what must not be cut
 
-The projection SHALL keep within its character budget, SHALL never cut an item of a never-cut class, and SHALL say in its header how many items were shortened and cut.
+The projection SHALL keep within its character budget, SHALL never cut an item of a never-cut class,
+and SHALL say in its header how many items are shown without their reading and how many are left out.
+The reading of an item whose words are shorter than the conventions' `telling_words` SHALL not be given
+up.
 
 #### Scenario: Within budget
 
 - **WHEN** the full projection fits the budget
-- **THEN** nothing is shortened or cut
+- **THEN** nothing is given up, and the header counts nothing as given up
 
 #### Scenario: Over budget
 
 - **WHEN** the full projection is over the budget
-- **THEN** lines are shortened to their quotes before any item is cut, items are cut from the lowest class first, and the header gives both counts
+- **THEN** readings of items whose words tell are given up before any item is left out, both from the lowest class first, and the header gives both counts
 
 #### Scenario: An item with no words
 
@@ -558,7 +575,12 @@ The projection SHALL keep within its character budget, SHALL never cut an item o
 #### Scenario: Never-cut classes over budget
 
 - **WHEN** the items of the never-cut classes alone exceed the budget
-- **THEN** all of them are kept, shortened to their quotes, and the header says the budget was exceeded
+- **THEN** all of them are kept, without the readings of those whose words tell, and the header says the budget was exceeded
+
+#### Scenario: Words that do not tell
+
+- **WHEN** an item's words are "go on" and the budget has room for its line
+- **THEN** its reading is shown, though readings of items with telling words were given up
 
 ### Requirement: Evidence of a confirmation holds what was shown
 
@@ -1015,16 +1037,16 @@ SHALL stay undestined, and a destined message SHALL not get another entry.
 
 ### Requirement: The projection lists the person's messages without a destination
 
-The projection SHALL carry a section for own typed messages without a destination: those typed in the
-session it is made for since destinations were enabled, the most recent up to the conventions' limit
-with id, client, local time and excerpt, the command that sets one, and only the count of older,
-over-limit and other sessions' messages with `destination list`. With none the section is absent. It
-is shortened, then omitted, rather than shorten or cut an item.
+The projection SHALL be preceded, where the budget leaves room, by a section for own typed messages
+without a destination: those of the session it is made for since destinations were enabled, the most
+recent up to the conventions' limit with id, local time and excerpt; the command that sets one, with
+the agent and session filled in; and the count of all others with `destination list`. With none the
+section is absent.
 
 #### Scenario: A new message without a destination
 
 - **WHEN** a prompt brings a projection and the person's message stored after the record's mark has no destination
-- **THEN** the section lists it with its id, client, local time and excerpt, and names the `destination set` command
+- **THEN** the section lists it with its id, local time and excerpt, and names the `destination set` command
 
 #### Scenario: Messages the rule or an agent destined
 
@@ -1049,7 +1071,7 @@ is shortened, then omitted, rather than shorten or cut an item.
 #### Scenario: The budget leaves no room
 
 - **WHEN** the body's projection fills the budget
-- **THEN** the items are shortened and cut by the body's own rules and the section is shortened or omitted instead of displacing an item
+- **THEN** the items are shortened and cut by the body's own rules and the section is omitted instead of displacing an item
 
 #### Scenario: Messages typed in other sessions
 
@@ -1308,9 +1330,7 @@ SHALL NOT store a reading version.
 ### Requirement: The projection reads items from the ledger
 
 The projection SHALL build its items from the items ledger and each item's latest reading
-version, and SHALL NOT read or write the body file. Its header's digest SHALL be the hash of the
-generated body text. The same separation of basis and to-confirm, budget, shortening and cutting
-rules SHALL apply.
+version, and SHALL NOT read or write the body file. The same marks, budget and order of giving up SHALL apply.
 
 #### Scenario: The body deleted
 
@@ -1511,7 +1531,7 @@ with neither a directory nor a prompt, every item SHALL be selected.
 Paths named in the prompt SHALL be the whitespace- or punctuation-delimited tokens that hold `/`
 and no `://`, with surrounding punctuation dropped. A relative path SHALL resolve against the
 session's directory; a token without `/` SHALL NOT be taken as a path, and neither SHALL a token
-resolving to the filesystem root.
+resolving to the filesystem root or to a directory above the session's own.
 
 #### Scenario: A token that is not a path
 
@@ -1522,6 +1542,11 @@ resolving to the filesystem root.
 
 - **WHEN** the prompt holds `/` as a token
 - **THEN** it is not taken as a path named in the prompt
+
+#### Scenario: A directory above the session's own
+
+- **WHEN** a session works in one project and the prompt names the directory that holds all projects
+- **THEN** the items of the other projects are not selected
 
 #### Scenario: A relative path in the prompt
 
@@ -1602,8 +1627,7 @@ path, also when a later step fails.
 
 ### Requirement: The projection says how an item is changed
 
-The projection's header SHALL state that the body is generated and that items are changed only with
-`symphron item`.
+The projection's header SHALL state that items are changed only with `symphron item`.
 
 #### Scenario: Any projection
 
@@ -1624,3 +1648,50 @@ constraints, and within a level the older item before the newer. A question SHAL
 
 - **WHEN** the budget leaves room for one of two decisions
 - **THEN** the later one is shown
+
+### Requirement: The projection says only what an agent can use
+
+The projection SHALL not show notes on when or where words were said, nor a relation to an item that it
+does not show. A goal that an item serves and an item that limits it SHALL be named on its line when they
+are shown. The header SHALL say that the order of the lines is not the order in time.
+
+#### Scenario: A limit that is not shown
+
+- **WHEN** an item is limited by one item that the projection shows and one that it does not
+- **THEN** its line names the first and not the second
+
+#### Scenario: A goal that is shown
+
+- **WHEN** a task serves a goal that the projection shows
+- **THEN** the task's line names the goal
+
+### Requirement: One item can be printed whole
+
+`symphron item show --record NAME --id ID` SHALL print the item as the generated body writes it, then the
+state of its reading, when each of its words was said as the stored messages state it, and the words
+that were not found among them. It SHALL refuse an id that the record does not hold.
+
+#### Scenario: An item in the record
+
+- **WHEN** `item show` names an item of the record
+- **THEN** it prints the item's heading and every field, uncut, and with `--json` the same text
+
+#### Scenario: A reading that no longer stands
+
+- **WHEN** `item show` names an item whose latest reading was corrected
+- **THEN** the reading is printed, and the line after the item says that it was corrected
+
+#### Scenario: Words that stand in several messages
+
+- **WHEN** a quote of the item is found in more than one stored message
+- **THEN** their number and the times of the first and the last are printed
+
+#### Scenario: A ledger that cannot be judged
+
+- **WHEN** the agreement ledgers hold an entry that cannot be read safely
+- **THEN** the item is printed all the same, and the line after it says why its standing cannot be told
+
+#### Scenario: An unknown item
+
+- **WHEN** `item show` names an id that the record does not hold
+- **THEN** it refuses and names the id
