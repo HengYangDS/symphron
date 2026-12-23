@@ -45,8 +45,8 @@ payload's directory SHALL count only when there is no store, no such column or n
 #### Scenario: A session without a directory
 
 - **WHEN** the store holds the session's row and states no directory, as for a messaging channel
-- **THEN** only a record that names the session and declares no scope serves it, and otherwise the first
-  turn says that no directory is known and nothing said is stored
+- **THEN** only a record that names the session and declares no scope serves it; when there is none and a
+  record declares a scope, the first turn says that no directory is known and nothing said is stored
 
 #### Scenario: No row or no store
 
@@ -56,5 +56,5 @@ payload's directory SHALL count only when there is no store, no such column or n
 #### Scenario: A store that cannot be read
 
 - **WHEN** the store is there and is locked, damaged or holds a value that is not text
-- **THEN** the turn begins with a line naming the failure, and no record is projected by the payload's
-  directory
+- **THEN** a record that names the session and declares no scope still serves it; otherwise, when a record
+  declares a scope, the turn begins with a line naming the failure and nothing is projected

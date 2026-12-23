@@ -72,6 +72,35 @@ class ExtractClaudeCodeRecords(unittest.TestCase):
         )
         self.assertEqual(result.left_out, {"stated again": 2})
 
+    def test_a_history_written_again_opens_no_offer_and_no_form(self):
+        asks = {
+            "ask": "Delete the old branches now?",
+            "actions": [{"label": "Yes"}, {"label": "No"}],
+        }
+        offer = assistant_tool_use("mcp__ccd_turn__wrap_up", "t-1", asks)
+        refused = user("No", "n-15", origin={"kind": "human"})
+        later = user("Yes", "n-16", origin={"kind": "human"})
+
+        result = self.run_on([offer, refused, offer, refused, later])
+
+        self.assertEqual(
+            [(m.text, m.source) for m in result.messages], [("No", "control"), ("Yes", "own")]
+        )
+
+    def test_a_form_answer_is_compared_with_its_answers(self):
+        ask = assistant_tool_use("AskUserQuestion", "t-1", {"questions": [{"question": "Which?"}]})
+        told = [{"type": "tool_result", "tool_use_id": "t-1", "content": "answered"}]
+        first, other = (
+            user(told, "n-17", toolUseResult={"answers": {"Which?": x}}) for x in ("One.", "Two.")
+        )
+        result = self.run_on([ask, first, ask, first])
+        self.assertEqual([m.text for m in result.messages], ["One."])
+        with self.assertRaises(UnknownFormat):
+            self.run_on([ask, first, ask, other, ask | {"uuid": "a-2"}, other])
+        # a copy whose question is not there yet does not hide the one that has it
+        result = self.run_on([first, ask, first])
+        self.assertEqual([m.text for m in result.messages], ["One."])
+
     def test_a_record_stated_again_with_another_text_or_source_stops_the_run(self):
         record = user("Once.", "n-12", origin={"kind": "human"})
         for other in (user("Twice.", "n-12", origin={"kind": "human"}), user("Once.", "n-12")):

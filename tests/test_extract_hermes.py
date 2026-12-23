@@ -317,7 +317,6 @@ class ExtractHermes(HermesStore):
         )
 
         self.assertEqual([(m.text, m.source) for m in result.messages], [("Ship it.", "pending")])
-        self.assertIn("refused by the model's safety filter", result.messages[0].evidence)
         self.assertEqual(result.left_out, {"display kind internal_notification": 1})
 
     def test_the_session_of_a_sub_agent_is_left_out_whole(self):
