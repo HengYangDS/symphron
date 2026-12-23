@@ -13,5 +13,5 @@ SHALL read the store only.
 
 #### Scenario: A store that cannot be read
 
-- **WHEN** there is no store, or it cannot be read or lacks the columns
-- **THEN** the check says nothing of chats when there is no store, and otherwise names the failure
+- **WHEN** the store is there and is locked or damaged
+- **THEN** the check names the failure; without a store or its columns it says nothing of chats
