@@ -7,9 +7,7 @@
 
 ## 2. The forms
 
-- [x] 2.1 Expect a Claude Code record that is stated again to be taken once, in the words and in the
-      question log, and one that differs to stop the read; done when the tests fail before and pass after.
-- [x] 2.2 Expect the two Hermes kinds, the sub-agent source and the Codex kind to be read as designed; done
+- [x] 2.1 Expect the two Hermes kinds, the sub-agent source and the Codex kind to be read as designed; done
       when the tests fail before and pass after.
 
 ## 3. Documents

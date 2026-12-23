@@ -7,7 +7,6 @@ from __future__ import annotations
 import copy
 import functools
 import hashlib
-import json
 import re
 import tomllib
 from collections import Counter
@@ -124,7 +123,8 @@ class ClaudeCodeQuestions:
     record whose control calls have no result yet is held, and its pieces are numbered and logged
     once every call has a result; a call refused before it was shown adds nothing and takes no
     position, so the positions are the ones a whole read gives. The held records are the only
-    state a record boundary carries; an assistant record stated again is told within one read."""
+    state a record boundary carries; the check that no assistant record is read twice holds within
+    one read."""
 
     def __init__(self, log: QuestionLog, state: dict | None = None):
         criteria, rules = _criteria("claude-code"), conventions()
@@ -139,7 +139,7 @@ class ClaudeCodeQuestions:
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
         self.phrases = tuple(rules["restatement_phrases"])
-        self.read: dict[tuple, str] = {}  # each record's identity -> the hash of its content
+        self.read: set[tuple] = set()
         # copied, so that feeding never changes the state the caller passed in
         self.held: list[dict] = copy.deepcopy(list((state or {}).get("held") or []))
 
@@ -276,16 +276,12 @@ class ClaudeCodeQuestions:
             self.log.counts["not shown"] += 1
             return
         identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
-        content = hashlib.sha256(json.dumps(blocks, sort_keys=True).encode("utf-8")).hexdigest()
         if identity in self.read:
-            if self.read[identity] == content:
-                self.log.counts["stated again"] += 1
-                return
             raise UnknownFormat(
-                f"assistant record {record.get('uuid')!r} appears twice and differs, "
-                "so what it showed cannot be told"
+                f"assistant record {record.get('uuid')!r} appears twice, "
+                "so what it showed would be logged twice"
             )
-        self.read[identity] = content
+        self.read.add(identity)
         items, awaits = [], []
         for block in blocks:
             if block.get("type") == "text":

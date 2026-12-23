@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from pathlib import Path
 
@@ -28,14 +26,6 @@ __all__ = [
     "extract_codex",
     "extract_hermes",
 ]
-
-
-# The fields of a user record, beside its content, from which its origin is told.
-DECIDING = ("origin", "promptSource", "isMeta", "isCompactSummary", "turnOrigin")
-
-
-def _identity(record: dict) -> tuple:
-    return tuple(record.get(name) for name in ("sessionId", "uuid", "timestamp"))
 
 
 def _typed_text(content, reminder: re.Pattern) -> tuple[str, bool, int]:
@@ -65,7 +55,6 @@ class ClaudeCodeWords:
         criteria = _criteria("claude-code")
         tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
         self.criteria, self.result = criteria, result
-        self.met: dict[tuple, bytes] = {}  # each record's identity -> the hash of what decides
         self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.S)
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.generated = set(criteria["generated_turn_origins"])
@@ -97,21 +86,6 @@ class ClaudeCodeWords:
             else None,
         }
 
-    def _stated_before(self, record: dict, content: object) -> bool:
-        """Whether this read met the same record, as when the client writes a history into the file
-        again. What decides on a message is compared; one that differs there is not the same."""
-        identity = _identity(record)
-        if not all(isinstance(value, str) and value for value in identity):
-            return False
-        result = record.get("toolUseResult")
-        answers = result.get("answers") if isinstance(result, dict) else None
-        decides = [content, answers, *(record.get(name) for name in DECIDING)]
-        said = hashlib.sha256(json.dumps(decides, sort_keys=True).encode("utf-8")).digest()
-        if self.met.get(identity) == said:
-            return True
-        self.met.setdefault(identity, said)
-        return False
-
     def keep(self, record: dict, source: str, text: str, evidence: str, **more) -> None:
         _keep(
             self.result,
@@ -135,8 +109,6 @@ class ClaudeCodeWords:
         content = message.get("content")
 
         if record.get("type") == "assistant":
-            if self._stated_before(record, content):
-                return  # what it asked was answered or withdrawn since
             for block in content if isinstance(content, list) else []:
                 control = (
                     controls.get(block.get("name")) if block.get("type") == "tool_use" else None
@@ -192,9 +164,6 @@ class ClaudeCodeWords:
                 f"record {record.get('uuid')!r} holds content that is neither "
                 "text nor a list of blocks"
             )
-        if self._stated_before(record, content):
-            _leave_out(result, "stated again")  # it answers nothing that was offered since
-            return
         text, tool_result, others = _typed_text(content, reminder)
         if tool_result and text.strip():
             raise UnknownFormat(
@@ -255,8 +224,6 @@ class ClaudeCodeWords:
                         f"{type(answer).__name__}, not text"
                     )
             answers = {question: answer for question, answer in answers.items() if answer.strip()}
-            if tool is None:
-                self.met.pop(_identity(record), None)  # a copy after its question can still answer
             if tool is None or not answers:
                 _leave_out(
                     result,
