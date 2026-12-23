@@ -9,8 +9,8 @@ not help, because session ids narrow a record and change with every `/new`.
 
 - A record may name chats, `chats = ["<source>:<chat id>"]`, and serves them besides what it serves already.
 - In such a chat the projection holds only the items that apply everywhere, whatever the message names.
-- What Hermes is told of a configuration that cannot be used names neither the file nor the fault, which
-  may hold a chat id and the setting, because anyone who writes to the bot reads it.
+- What Hermes is told of a configuration that cannot be used names neither the file, the fault nor the
+  command that shows it, because anyone who writes to the bot reads it.
 - `symphron install --check` lists the private Hermes chats with typed messages that no record serves, as
   they are written in the declaration.
 

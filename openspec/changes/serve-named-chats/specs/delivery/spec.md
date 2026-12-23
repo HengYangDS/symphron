@@ -1,5 +1,33 @@
 ## MODIFIED Requirements
 
+### Requirement: The Hermes hook serves only the sessions it is configured for
+
+The Hermes hook SHALL act only for a session whose working directory lies inside the scope of a
+record in the person's configuration, that a record names while it also declares a scope, or whose
+private chat a record names, and only until that record's end date.
+
+#### Scenario: A session not listed
+
+- **WHEN** the hook runs for a session id no record lists and whose working directory lies inside no
+  record's scope
+- **THEN** it prints nothing and exits successfully
+
+#### Scenario: A session inside a scope
+
+- **WHEN** `pre_llm_call` runs for a session whose working directory lies inside a record's scope
+- **THEN** the hook serves it as this capability states
+
+#### Scenario: A session outside every scope
+
+- **WHEN** the hook runs for a session whose working directory lies inside no record's scope and no
+  record names it
+- **THEN** it prints nothing and writes no delivery log
+
+#### Scenario: A record past its end date
+
+- **WHEN** the only record that would serve the session ended before today
+- **THEN** the hook prints nothing and writes no delivery log
+
 ### Requirement: A Hermes conversation has the directory its store states
 
 The Hermes hook SHALL take a conversation's working directory from the client's session store, because
@@ -61,4 +89,5 @@ the person's id as the chat's. The projection SHALL hold only the items that app
 #### Scenario: A configuration that cannot be used
 
 - **WHEN** the configuration holds a fault and a turn begins in any Hermes conversation
-- **THEN** the line there names the command that shows the fault, and neither the fault, the file nor a chat
+- **THEN** the line there says that no record is projected, and names neither the fault, the file, a chat nor
+  a command
