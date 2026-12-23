@@ -48,13 +48,23 @@ class ExtractClaudeCodeRecords(unittest.TestCase):
 
             self.assertIn("n-17", str(raised.exception))
 
-    def test_same_record_twice_stops_the_run(self):
+    def test_a_record_stated_again_is_taken_once(self):
         record = user("Once.", "n-12", origin={"kind": "human"})
+        again = record | {"slug": "a-field-of-the-client"}
+        after = user("After it.", "n-13", origin={"kind": "human"})
 
-        with self.assertRaises(UnknownFormat) as raised:
-            self.run_on([record, record])
+        result = self.run_on([record, again, after])
 
-        self.assertIn("n-12", str(raised.exception))
+        self.assertEqual([m.text for m in result.messages], ["Once.", "After it."])
+        self.assertEqual(result.left_out, {"stated again": 1})
+
+    def test_a_record_stated_again_with_another_text_or_source_stops_the_run(self):
+        record = user("Once.", "n-12", origin={"kind": "human"})
+        for other in (user("Twice.", "n-12", origin={"kind": "human"}), user("Once.", "n-12")):
+            with self.subTest(other=other), self.assertRaises(UnknownFormat) as raised:
+                self.run_on([record, other | {"timestamp": record["timestamp"]}])
+
+            self.assertIn("n-12", str(raised.exception))
 
     def test_line_separator_inside_a_record_does_not_split_it(self):
         result = self.run_on(

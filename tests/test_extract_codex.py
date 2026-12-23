@@ -178,6 +178,17 @@ class ExtractCodex(CodexCase):
         self.assertEqual(result.left_out, {"injected content": 1})
         self.assertEqual(result.counts["other"], 1)
 
+    def test_the_notice_of_a_sub_agent_is_left_out_as_injected(self):
+        notice = stated(
+            "<subagent_notification>\n{}\n</subagent_notification>",
+            "m-15",
+            kinds=("multi_agent.subagent_notification",),
+        )
+        result = self.run_on([meta(), turn("composer"), notice, said("The real one.", "i-14")])
+
+        self.assertEqual([m.text for m in result.messages], ["The real one."])
+        self.assertEqual(result.left_out, {"injected content": 1})
+
     def test_prompt_of_a_scheduled_run_is_left_out_as_injected(self):
         prompt = stated(
             "<external_automation_run><task>Check the queue.</task></external_automation_run>",

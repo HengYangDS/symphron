@@ -21,6 +21,7 @@ from ..extraction import (
     claude_code_record_beside,
     claude_code_started_by_client,
     conventions,
+    hermes_directory,
     read_claude_code,
     read_codex,
     read_hermes,
@@ -340,7 +341,10 @@ def handle_hermes(
         return None
     projects = event == HERMES_PROJECTS
     day = date.fromisoformat(today) if today else date.today()
-    declared, record, fault = _served(home, session, payload.get("cwd"), day)
+    store = store or _hermes_store()
+    # the payload names the directory of the process that runs every conversation's hooks
+    cwd = hermes_directory(store, session, payload.get("cwd"))
+    declared, record, fault = _served(home, session, cwd, day)
     if fault is not None:
         return (
             {
@@ -357,11 +361,11 @@ def handle_hermes(
         # Hermes has no session-start event: its first `pre_llm_call` is the session's start, and
         # `extra.is_first_turn` is how the client states that this is it.
         first = isinstance(extra, dict) and extra.get("is_first_turn") is True
-        line = outside(declared, payload.get("cwd")) if projects and first else None
+        line = outside(declared, cwd) if projects and first else None
         return {"context": line} if line else None
     now = now or _now()
     if event == HERMES_UPDATES:
-        _update(record, session, now, _hermes_work(record, session, store or _hermes_store()))
+        _update(record, session, now, _hermes_work(record, session, store))
         return None
     context, _ = context_of(
         home,
@@ -371,7 +375,7 @@ def handle_hermes(
         None,
         session,
         now,
-        cwd=_text(payload.get("cwd")),
+        cwd=_text(cwd),
         prompt=_text(extra.get("user_message")) if isinstance(extra, dict) else None,
         every_turn=True,  # Hermes adds a hook's text to one request and does not keep it
     )

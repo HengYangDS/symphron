@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import time
@@ -47,6 +48,19 @@ def _config(session: sqlite3.Row) -> dict:
         msg = f"session {session['id']!r} has a model_config that is not an object"
         raise UnknownFormat(msg)
     return config
+
+
+def hermes_directory(store: Path, session: str, stated: object) -> object:
+    """The working directory of a session as its store states it, None when it has none. Without a
+    row, a column or a store that can be read, `stated`: what the hook's payload says."""
+    try:
+        with contextlib.closing(
+            sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
+        ) as db:
+            row = db.execute("SELECT cwd FROM sessions WHERE id = ?", (session,)).fetchone()
+    except sqlite3.Error:
+        return stated
+    return (row[0] or None) if row else stated
 
 
 def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
@@ -155,6 +169,7 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
     generated = set(criteria["generated_display_kinds"])
     sources = set(criteria["session_sources"])
     steer_kind = criteria["steer_display_kind"]
+    typed = {None, steer_kind, criteria["refused_display_kind"]}
     controls = {control["tool"]: control for control in criteria.get("control", [])}
     events: list[dict] = []
     for row in rows:
@@ -172,7 +187,7 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
         role, kind = row["role"], row["display_kind"]
 
         if role == criteria["user_role"]:
-            if kind is not None and kind != steer_kind and kind not in generated:
+            if kind not in typed and kind not in generated:
                 msg = f"display kind {kind!r} is not in the criteria for {agent}"
                 raise UnknownFormat(msg)
             reasons = {

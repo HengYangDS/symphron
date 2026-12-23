@@ -1,7 +1,7 @@
 # What a Hermes session store states about a message.
 # Checked against a store written by the client versions listed here.
 agent = "hermes"
-checked_versions = ["0.23.2", "0.23.5"]
+checked_versions = ["0.23.2", "0.23.5", "1.0.8"]
 
 # Columns the extraction reads; a store without one of them is an unknown format.
 message_columns = [
@@ -34,7 +34,12 @@ generated_display_kinds = [
   "skill_invocation",
   "auto_continue",
   "async_delegation_complete",
+  "internal_notification",
 ]
+
+# The row of a message that the model's safety filter refused: the client takes it out of the model's
+# context and keeps it in the transcript. The person typed it like any other.
+refused_display_kind = "content_refused"
 
 # A mid-turn steer on a user row: the person's text wrapped in the client's out-of-band marker.
 steer_display_kind = "steer"
@@ -59,6 +64,7 @@ session_sources = [
   "kanban",
   "local",
   "gui",
+  "subagent",
   "wecom",
   "weixin",
 ]

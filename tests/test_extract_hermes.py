@@ -302,6 +302,29 @@ class ExtractHermes(HermesStore):
         self.assertEqual(result.messages, [])
         self.assertEqual(result.left_out, {"display kind model_switch": 1})
 
+    def test_a_notice_the_client_injects_is_left_out_and_a_refused_message_is_kept(self):
+        result = self.run_on(
+            [session("local")],
+            [
+                {"content": "[a job ended]", "display_kind": "internal_notification"},
+                {
+                    "content": "Ship it.",
+                    "display_kind": "content_refused",
+                    "active": 0,
+                    "compacted": 1,
+                },
+            ],
+        )
+
+        self.assertEqual([(m.text, m.source) for m in result.messages], [("Ship it.", "pending")])
+        self.assertEqual(result.left_out, {"display kind internal_notification": 1})
+
+    def test_the_session_of_a_sub_agent_is_left_out_whole(self):
+        child = session("subagent", model_config=json.dumps({"_delegate_from": "sess-parent"}))
+        result = self.run_on([child], [{"content": "Do this part."}])
+
+        self.assertEqual((result.messages, result.left_out), ([], {"delegate session": 1}))
+
     def test_row_the_gateway_only_observed_is_left_out(self):
         result = self.run_on([session()], [{"content": "Chatter in a group.", "observed": 1}])
 
