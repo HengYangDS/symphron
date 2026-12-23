@@ -9,11 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 ### Changed
 
 - Claude Code and Codex receive the projection on the first prompt of a session and after a resume, a
-  clear (Claude Code), a compaction or a fork, no longer on every prompt. A later prompt adds only a
-  ledger update that failed or never ran, the session's own messages without a destination, and the
-  items that are new to the session, changed, or no longer in force; with nothing new it adds nothing.
-  What each session was told is kept under `held/` beside the configuration. Hermes, which does not
-  keep a hook's text, still receives the projection on every turn.
+  clear (Claude Code), a compaction or a fork, no longer on every prompt. A later prompt adds only
+  trouble with the ledgers (an update that failed, did not finish or never ran, or a change in what is
+  left to read), the session's own messages without a destination, and the items that are new to the
+  session, changed, or no longer in force there. When the items do not fit the budget it brings the
+  projection again; with nothing new it adds nothing. Hermes, which does not keep a hook's text, still
+  receives the projection on every turn.
+- If you take a conversation back to an earlier point in the same session, resume it to have the
+  projection sent again: the agent loses what was sent after that point, and no hook is told.
+- What each session was told is kept under `held/` beside the configuration, as a digest of each item
+  and not its text.
 - Projection: over its budget it gives up decisions first, then goals, tasks and constraints, and the
   older item before the newer. Decisions were never cut, so open tasks were left out first.
 - Projection: of the messages without a destination it quotes only those typed in the same session and
