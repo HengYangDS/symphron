@@ -60,7 +60,7 @@ The extraction SHALL identify a returned message by its session, its record id, 
 
 #### Scenario: One record id and time with two contents
 
-- **WHEN** two Claude Code records share an id and a time and differ in content
+- **WHEN** two user-role Claude Code records share an id and a time and differ in content
 - **THEN** extraction stops with an error naming the record
 
 #### Scenario: One record id at two times
