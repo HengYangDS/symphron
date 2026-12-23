@@ -236,8 +236,8 @@ The package SHALL ship every data file it reads at run time, so that an installe
 ### Requirement: The Hermes hook serves only the sessions it is configured for
 
 The Hermes hook SHALL act only for a session whose working directory lies inside the scope of a
-record in the person's configuration, or that a record names while it also declares a scope, and
-only until that record's end date.
+record in the person's configuration, that a record names while it also declares a scope, or whose
+private chat a record names, and only until that record's end date.
 
 #### Scenario: A session not listed
 
@@ -650,8 +650,9 @@ payload's directory SHALL count only when there is no store, no such column or n
 #### Scenario: A session without a directory
 
 - **WHEN** the store holds the session's row and states no directory, as for a messaging channel
-- **THEN** only a record that names the session and declares no scope serves it; when there is none and a
-  record declares a scope, the first turn says that no directory is known and nothing said is stored
+- **THEN** only a record that names the session and declares no scope, or that names its chat, serves it; when
+  there is none and a record declares a scope or a chat, the first turn says that no directory is known and
+  nothing said is stored
 
 #### Scenario: No row or no store
 
@@ -700,3 +701,35 @@ for Hermes `post_llm_call` and `on_session_end`. A second event of one turn SHAL
 
 - **WHEN** a prompt arrives while the update of the interrupted turn is within its time limit
 - **THEN** the prompt says nothing of it, and a later prompt says that it did not finish if it did not
+
+### Requirement: The Hermes hook serves a named private chat
+
+For a session to which the store states no directory, the Hermes hook SHALL serve the record in force that
+names its chat, when the chat is a private one on a channel the criteria list: the store states `dm` and
+the person's id as the chat's. The projection SHALL hold only the items that apply everywhere.
+
+#### Scenario: A named private chat
+
+- **WHEN** a turn begins and ends in a private chat that a record names
+- **THEN** the projection is put in front of the model, and what the person typed is stored
+
+#### Scenario: A new session of the chat
+
+- **WHEN** the chat goes on under another session id
+- **THEN** it is served as before
+
+#### Scenario: Items of a project
+
+- **WHEN** the record holds items that apply to a project alone, whatever path the message names
+- **THEN** the projection counts them and shows none of them
+
+#### Scenario: Another chat or a group
+
+- **WHEN** the session belongs to a chat that no record names, or to a group that a record names
+- **THEN** it is not served, and nothing of it is stored
+
+#### Scenario: A configuration that cannot be used
+
+- **WHEN** the configuration holds a fault and a turn begins in any Hermes conversation
+- **THEN** the line there says that no record is projected, and names neither the fault, the file, a chat nor
+  a command
