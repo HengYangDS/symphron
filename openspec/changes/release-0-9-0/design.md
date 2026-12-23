@@ -5,7 +5,7 @@ version's tag on the accepted head without moving a branch. A tag once pushed is
 
 ## Goals / Non-Goals
 
-**Goals:** a tag that holds the lean projection, with notes that say what an agent now reads.
+**Goals:** a tag that holds both Changes, with notes that say what an agent now reads and what is stored.
 
 **Non-Goals:** any change to the package's code or tests.
 
