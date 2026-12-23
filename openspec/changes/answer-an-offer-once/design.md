@@ -18,18 +18,24 @@ read from its start, as before.
 
 ## Decisions
 
-- **A record is known by its id, its time and its content.** The state keeps a mark of 16 characters for each
-  question and each user-role record judged, and a known one is left out. Nothing has to be guessed from the
-  order of times, and no list of open and closed offers is kept. A record with a known id and time and other
-  content is not known, so it stops the run where it is returned or stored, as before.
+- **A record is known by its id and its time, and by what it held:** a question by the ids of its calls, a
+  message by its content. The state keeps a mark of 16 characters for each one judged, and a known one is left
+  out. Nothing has to be guessed from the order of times, and no list of open and closed offers is kept. A
+  question written again with other fields is still known, so it cannot open again. A message with a known id
+  and time and other content is not known, and stops the run where it is returned or stored, as before. The
+  session is not part of the mark, for a cursor belongs to one record file.
+- **One judgement serves both walkers.** What the words leave out as known, the question log is not given. A
+  second judgement there took a refused question for one that was shown when only the question was repeated.
+  Of any other record the log leaves a repeat out within one read, and the store does so across reads, as
+  before. Such a read stopped, and with it every later update of that session; it now stops only where the
+  record shows something else the second time.
 - **Every new user-role record closes the open offer,** as before, also one sent earlier. Time decides only
   whether it answers the offer it closes: not when it was sent before, or when the times cannot be compared.
 - **An earlier version's cursor is learned again.** It holds no marks, so the record is read from its start for
   the marks alone, up to where the cursor stood; then the reading goes on. What was judged there is stored and
   not returned again. A long record takes several updates, each going on where the last stopped, and the
-  status counts the bytes left. Going on without the marks would keep the fault for every session now open.
-- **The question log leaves a repeat out within one read,** and the store does so across reads, as before. It
-  stopped such a read, and with it every later update of that session.
+  status counts the bytes left. The old place is kept with its line's hash, so a record that was cut or
+  replaced meanwhile is read from its start as a new one. Going on without the marks would keep the fault for every session now open.
 
 ## Risks / Trade-offs
 

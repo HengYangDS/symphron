@@ -79,12 +79,17 @@ The extraction SHALL identify a returned message by its session, its record id, 
 
 A client may write a part of a session's history into its record again. The extraction SHALL judge each
 question and each user-role record of a Claude Code session the first time alone, in one read and across
-reads. What it returns SHALL be what it returns for the same history written once.
+reads. The words it returns and the questions it logs SHALL be those of the same history written once.
 
 #### Scenario: A refused approval
 
 - **WHEN** the person answered "No", the record then holds the history again up to the question, and the person types "Yes"
 - **THEN** "Yes" is returned as the person's own words, with no question attached
+
+#### Scenario: A question refused before it was shown
+
+- **WHEN** the record holds such a question again without its refusal
+- **THEN** the question is not logged as shown
 
 #### Scenario: A question that still waits
 
@@ -99,4 +104,4 @@ reads. What it returns SHALL be what it returns for the same history written onc
 #### Scenario: A session read before by an earlier version
 
 - **WHEN** an update continues a session whose cursor does not say what was judged
-- **THEN** what lies before the cursor is read once more, over several updates where one is too short, nothing of it is returned again, and the reading goes on from there
+- **THEN** what lies before the cursor is read once more, over several updates where one is too short, nothing of it is returned again, and the reading goes on from there; a record cut or replaced meanwhile is read from its start as a new one
