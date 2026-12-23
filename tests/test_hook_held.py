@@ -142,6 +142,16 @@ class Held(LaterPromptCase):
         self.assertIn("are replaced by this one", text)
         self.assertIsNone(self.ask())
 
+    def test_trouble_and_waiting_messages_alone_never_bring_the_projection(self):
+        config = self.home / "config.toml"
+        config.write_text(config.read_text(encoding="utf-8") + "budget = 300\n", encoding="utf-8")
+        for n in range(3):
+            self.type_message(f"A request number {n}, typed here and not filed.", f"u-{20 + n}")
+        for _ in range(2):
+            text = self.ask()
+            self.assertIn("A request number 2", text)
+            self.assertNotIn("## Basis", text)
+
     def test_every_departure_is_named_in_the_end(self):
         for n in range(10, 60):
             self.edit(add, f"T-{n}", level="task", fields=FIELDS)

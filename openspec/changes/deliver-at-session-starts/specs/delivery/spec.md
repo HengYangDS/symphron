@@ -86,7 +86,7 @@ and `extra.user_message` of `pre_llm_call`. A value that is not text SHALL be pa
 On a prompt of a Claude Code or Codex session that holds the record's projection, the hook SHALL add
 only trouble with the ledgers, the session's own messages without a destination, the items that are
 new to the session or differ from what it was told, and the held items that left force or apply
-elsewhere now. With none of these it SHALL add nothing. When they do not fit the budget it SHALL
+elsewhere now. With none of these it SHALL add nothing. When the items do not fit the budget it SHALL
 deliver the projection, saying that it replaces the earlier ones and naming what left or changed.
 
 #### Scenario: Nothing new
