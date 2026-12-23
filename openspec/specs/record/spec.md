@@ -165,7 +165,7 @@ The question log SHALL record each restatement and each question an agent showed
 #### Scenario: A record that appears twice
 
 - **WHEN** an agent's record appears twice under the same identifier and time
-- **THEN** reading stops with an error, so that nothing is logged twice
+- **THEN** what it showed is logged once; when a record that asks through no control shows something else the second time, reading stops with an error
 
 #### Scenario: Questions that are not text
 
