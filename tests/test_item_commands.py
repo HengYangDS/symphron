@@ -307,9 +307,33 @@ class HandEdit(Base):
     def test_render_writes_the_body_from_the_ledger_after_a_hand_edit(self):
         self.add(id="T-1")
         expected = self.body.read_text(encoding="utf-8")
-        self.body.write_text(expected.replace("「do it」", "「change it」"), encoding="utf-8")
-        self.assertEqual(render_body(self.ledgers, self.body), 1)
+        edited = expected.replace("「do it」", "「change it」").encode("utf-8") + b"\xff"
+        self.body.write_bytes(edited)
+        count, kept = render_body(self.ledgers, self.body)
+        self.assertEqual(count, 1)
         self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
+        digest = hashlib.sha256(edited).hexdigest()[:12]
+        self.assertEqual(kept, self.ledgers / f"body.replaced-{digest}.md")
+        self.assertEqual(kept.read_bytes(), edited)
+
+    def test_render_keeps_nothing_when_the_body_is_equal_or_missing(self):
+        self.add(id="T-1")
+        expected = self.body.read_text(encoding="utf-8")
+        self.assertEqual(render_body(self.ledgers, self.body), (1, None))
+        self.body.unlink()
+        self.assertEqual(render_body(self.ledgers, self.body), (1, None))
+        self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
+        self.assertEqual(list(self.ledgers.glob("body.replaced-*")), [])
+
+    def test_render_leaves_the_body_when_the_copy_cannot_be_written(self):
+        self.add(id="T-1")
+        self.body.write_text("mine\n", encoding="utf-8")
+        digest = hashlib.sha256(b"mine\n").hexdigest()[:12]
+        (self.ledgers / f"body.replaced-{digest}.md").mkdir()
+        with self.assertRaises(ItemFault) as raised:
+            render_body(self.ledgers, self.body)
+        self.assertIn("cannot be kept", str(raised.exception))
+        self.assertEqual(self.body.read_text(encoding="utf-8"), "mine\n")
 
     def test_a_missing_body_stops_the_next_command(self):
         self.add(id="T-1")
@@ -486,6 +510,9 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("symphron record render: ok\n"), out)
         self.assertEqual(self.body.read_text(encoding="utf-8"), generated)
+        (kept,) = self.ledgers.glob("body.replaced-*.md")
+        self.assertIn("「other words", kept.read_text(encoding="utf-8"))
+        self.assertIn(f"kept the body it replaced at {kept}", out)
 
     def test_record_import_and_item_commands_refuse_an_unknown_record(self):
         ledger_path(self.ledgers).unlink()

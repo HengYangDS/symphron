@@ -192,14 +192,18 @@ def _record(argv: list[str], as_json: bool) -> int:
                     keys=(("record", record["name"]), ("imported", count)),
                 )
             else:
-                count = render_body(record["ledgers"], record["body"])
+                count, kept = render_body(record["ledgers"], record["body"])
                 result = Result(
                     command=name,
-                    reasons=(f"wrote {count} items to {record['body']}",),
+                    reasons=(
+                        f"wrote {count} items to {record['body']}",
+                        *((f"kept the body it replaced at {kept}",) if kept else ()),
+                    ),
                     keys=(
                         ("record", record["name"]),
                         ("wrote", count),
                         ("body", str(record["body"])),
+                        ("kept", str(kept) if kept else None),
                     ),
                 )
         except (

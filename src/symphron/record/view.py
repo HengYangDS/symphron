@@ -373,7 +373,8 @@ def project(
             f"Record {body_path} (sha {digest}); {count} items, {shortened} shortened, "
             f"{cut} cut{', over budget' if exceeded else ''}. Basis is the person's verified words "
             "and confirmed readings; act on it. To confirm: act only in ways that can be undone. "
-            "Read the body for anything shortened or cut."
+            "Read the body for anything shortened or cut. The body is generated: change an item "
+            "only with `symphron item`, never by editing the body."
         ]
         if not_selected:
             noun = "item" if not_selected == 1 else "items"

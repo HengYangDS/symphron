@@ -85,7 +85,7 @@ symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGEN
 symphron item list --record NAME [--json]
 ```
 
-每条命令先持有账本目录的锁，把整个改动校验完再写，追加这个条目的一版（`item read` 则是往 `readings.jsonl` 追加理解的下一版），再从账本重写正文。早先的版本都留着。`--agent` 和 `--session` 都给了，记录人就是该 Agent 和会话；都没给，记录人是本人；只给一个，命令拒绝。`item add` 和 `item change` 碰到结果缺少所在层级要求的字段时拒绝。不要手工改正文：每次追加前，条目命令都把正文和账本生成的文字逐行比对，不一样就停下，点名最先不同的几行，什么也不写。`symphron record render --record NAME` 从账本重新写出正文，覆盖手工的改动。
+每条命令先持有账本目录的锁，把整个改动校验完再写，追加这个条目的一版（`item read` 则是往 `readings.jsonl` 追加理解的下一版），再从账本重写正文。早先的版本都留着。`--agent` 和 `--session` 都给了，记录人就是该 Agent 和会话；都没给，记录人是本人；只给一个，命令拒绝。`item add` 和 `item change` 碰到结果缺少所在层级要求的字段时拒绝。不要手工改正文：每次追加前，条目命令都把正文和账本生成的文字逐行比对，不一样就停下，点名最先不同的几行，什么也不写。`symphron record render --record NAME` 从账本重新写出正文；要覆盖的手工改动会先在账本旁留一份 `body.replaced-<哈希>.md`，命令会打印它的路径。
 
 `--applies PATTERN` 可以给多次，写明这项要求在哪里适用；`--everywhere` 把适用处清掉。路径不能为空、不能含逗号或换行、不能以 `~` 开头；存进去时会解开 `.` 和 `..`、去掉末尾斜杠，并解析符号链接和字母大小写。`Applies to` 不能用 `--field` 来给。拆分出来的子项继承父项的路径，导入正文时会把 `Applies to` 读回成路径。`symphron item list --record NAME` 为每一项打印一行：编号、层级、状态和适用处（处处适用写 `everywhere`，否则是用 `, ` 连起来的路径）。
 
