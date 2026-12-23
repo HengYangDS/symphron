@@ -7,7 +7,10 @@ import json
 
 from .view import Item, RecordRead
 
-NAMED = 40  # how many items that left are named before the rest is counted
+NAMED = 40  # how many items one line names; the next prompt names more
+# The agreement that changes what an agent may rest on. The states between, such as awaiting an
+# answer, follow from its own restatement and are no news to it.
+SETTLED = ("confirmed", "corrected", "void")
 
 
 def _digest(value: object) -> str:
@@ -15,9 +18,14 @@ def _digest(value: object) -> str:
 
 
 def _mark(record: RecordRead, item: Item) -> list[str]:
-    """What a session is told of an item: its lines with the words and the reading behind their
-    excerpts, and where the item applies."""
-    told = [record.lines(item), item.quotes, item.reading]
+    """What a session is told of an item, whole and not as excerpts, and where the item applies."""
+    state = record.latest.get(item.id)
+    told = [
+        item.level,
+        [(quote, bool(record.verified[(item.id, quote)])) for quote in item.quotes],
+        [item.gloss, item.serves, item.limited_by, item.reading],
+        state.state if state is not None and state.state in SETTLED else None,
+    ]
     return [_digest(told), _digest(record.loaded[item.id].get("applies"))]
 
 
@@ -27,28 +35,37 @@ def held_items(record: RecordRead) -> dict[str, list[str]]:
     return {item.id: _mark(record, item) for item in record.shown}
 
 
-def changes(record: RecordRead, held: dict[str, list[str]]) -> tuple[list[str], str, dict]:
-    """The lines of the items that are new to the session or differ from what it holds, a line
-    naming those it holds that left force or apply elsewhere now, and what it holds once told."""
+def _named(says: str, names: list[str]) -> list[str]:
+    more = f" and {len(names) - NAMED} more" if len(names) > NAMED else ""
+    return [f"{says}: {', '.join(names[:NAMED])}{more}."] if names else []
+
+
+def changes(
+    record: RecordRead, held: dict[str, list[str]]
+) -> tuple[list[str], list[str], list[str], dict[str, list[str]]]:
+    """What is new to a session that holds `held`: the lines of the items it does not hold or
+    holds otherwise; a line naming those it holds that left force or apply elsewhere now; a line
+    naming those it holds that changed, for when their own lines do not fit; and what it holds
+    once told, in which an item that was only counted stays, to be named next."""
     now = held_items(record)
     in_force = {item.id: item for item in record.in_force}
     changed = [item for item in record.shown if held.get(item.id, [None])[0] != now[item.id][0]]
-    left = []
+    left = {}
     for ident, before in held.items():
         if ident in now:
             continue
         if ident not in in_force:
-            state = record.loaded[ident]["state"] if ident in record.loaded else "not in the record"
-            left.append(f"{ident} ({state})")
+            left[ident] = record.loaded.get(ident, {}).get("state", "not in the record")
             continue
         # it came with another directory or a path a prompt named, and the session still holds it
         mark = _mark(record, in_force[ident])
         if mark[1] != before[1]:
-            left.append(f"{ident} (applies elsewhere)")
+            left[ident] = "applies elsewhere"
             continue
         if mark[0] != before[0]:
             changed.append(in_force[ident])
         now[ident] = mark
+    now |= {ident: held[ident] for ident in list(left)[NAMED:]}
     lines = []
     if changed:
         shown = [record.lines(item) for item in changed]
@@ -58,6 +75,6 @@ def changes(record: RecordRead, held: dict[str, list[str]]) -> tuple[list[str], 
             "## To confirm",
             *(line for _, confirm in shown for line in confirm),
         ]
-    more = f" and {len(left) - NAMED} more" if len(left) > NAMED else ""
-    gone = f"No longer in force: {', '.join(left[:NAMED])}{more}." if left else ""
-    return lines, gone, now
+    gone = _named("No longer in force here", [f"{ident} ({why})" for ident, why in left.items()])
+    known = [item.id for item in changed if item.id in held]
+    return lines, gone, _named("Changed since it was shown", known), now

@@ -32,7 +32,7 @@ None.
 
 ## Impact
 
-`src/symphron/delivery/`, `src/symphron/record/view.py`, `src/symphron/record/destinations.py`,
+`src/symphron/delivery/`, `src/symphron/record/` (`changes.py`, `view.py`, `destinations.py`),
 `src/symphron/conventions.toml`, `src/symphron/install/install.py`, their tests, the guides and
 `CHANGELOG.md`. After installing, `symphron install --apply` updates Claude Code's one matcher;
 Codex's entries do not change, so its trust stands.

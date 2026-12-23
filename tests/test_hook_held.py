@@ -61,13 +61,13 @@ class Held(LaterPromptCase):
         self.assertIsNone(self.ask())
 
     def test_a_reading_corrected_elsewhere_is_told(self):
-        with mock.patch("symphron.record.view.compute", side_effect=self.corrected("D-1")):
+        with mock.patch("symphron.record.view.compute", side_effect=self.agreed("corrected")):
             news = self.ask()
             self.assertIn("- D-1 decision: 「Keep the public API unchanged.」", news)
             self.assertNotIn("The public API stays", news)
             self.assertIsNone(self.ask())
 
-    def corrected(self, ident):
+    def agreed(self, becomes):
         from dataclasses import replace
 
         from symphron.record import view
@@ -76,7 +76,7 @@ class Held(LaterPromptCase):
 
         def compute(*args, **more):
             return {
-                key: replace(state, state="corrected") if key[0] == ident else state
+                key: replace(state, state=becomes) if key[0] == "D-1" else state
                 for key, state in real(*args, **more).items()
             }
 
@@ -86,7 +86,7 @@ class Held(LaterPromptCase):
         early = "2031-01-02T02:00:00Z"
         person = {"person": True}
         set_state(self.ledgers, self.body, id="T-1", state="done", by=person, now=early)
-        self.assertIn("No longer in force: T-1 (done)", self.ask())
+        self.assertIn("No longer in force here: T-1 (done)", self.ask())
         self.assertIsNone(self.ask())
 
     def test_an_item_behind_the_excerpt_changed(self):
@@ -124,7 +124,7 @@ class Held(LaterPromptCase):
         self.edit(change, "T-5", applies=["docs"])
         news = self.ask()
         self.assertIn("another matter", news)
-        self.assertIn("No longer in force: T-4 (done), T-5 (applies elsewhere)", news)
+        self.assertIn("No longer in force here: T-4 (done), T-5 (applies elsewhere)", news)
         self.assertIsNone(self.ask())
 
     def test_a_projection_in_place_of_news_names_what_left_and_replaces_the_earlier(self):
@@ -133,11 +133,70 @@ class Held(LaterPromptCase):
         for n in range(10, 40):
             self.edit(add, f"T-{n}", level="task", fields=FIELDS)
         self.edit(set_state, "T-1", state="done")
+        self.edit(change, "D-1", fields=["Words=「it may break now」"])
         text = self.ask()
         self.assertIn(" cut", text)
-        self.assertIn("No longer in force: T-1 (done)", text)
+        self.assertNotIn("- D-1 ", text)
+        self.assertIn("Changed since it was shown: D-1.", text)
+        self.assertIn("No longer in force here: T-1 (done).", text)
         self.assertIn("are replaced by this one", text)
         self.assertIsNone(self.ask())
+
+    def test_every_departure_is_named_in_the_end(self):
+        for n in range(10, 60):
+            self.edit(add, f"T-{n}", level="task", fields=FIELDS)
+        self.ask()
+        for n in range(10, 60):
+            self.edit(set_state, f"T-{n}", state="done")
+        first, second = self.ask(), self.ask()
+        self.assertIn("and 10 more", first)
+        named = [n for n in range(10, 60) if f"T-{n} (done)" in first + second]
+        self.assertEqual(len(named), 50)
+        self.assertIsNone(self.ask())
+
+    def test_what_is_held_and_cannot_be_kept_up_to_date_is_dropped(self):
+        folder = self.home / "held" / "claude-code"
+        self.edit(change, "T-1", fields=["Words=「another matter」"])
+        folder.chmod(0o500)
+        try:
+            self.assertIn("another matter", self.ask())
+            self.edit(change, "T-1", fields=["Words=「finish the thing」"])
+            self.assertIn("finish the thing", self.ask())
+            with mock.patch("symphron.delivery.context.project", side_effect=ValueError("odd")):
+                self.ask("SessionStart", source="compact")
+            self.assertIn("- D-1 ", self.ask())
+        finally:
+            folder.chmod(0o700)
+
+    def test_a_projection_on_a_prompt_says_that_it_replaces_earlier_ones(self):
+        (self.home / "held" / "claude-code" / f"{SESSION}.json").write_text("", encoding="utf-8")
+        self.assertIn("Earlier projections in the conversation are replaced", self.ask())
+
+    def test_a_restatement_alone_is_not_news(self):
+        with mock.patch("symphron.record.view.compute", side_effect=self.agreed("awaiting")):
+            self.assertIsNone(self.ask())
+
+    def test_an_item_the_record_no_longer_holds_is_named(self):
+        path = self.home / "held" / "claude-code" / f"{SESSION}.json"
+        held = json.loads(path.read_text(encoding="utf-8"))
+        held["items"]["Z-9"] = ["a", "b"]
+        path.write_text(json.dumps(held), encoding="utf-8")
+        self.assertIn("No longer in force here: Z-9 (not in the record)", self.ask())
+
+    def test_codex_starts_anew_too(self):
+        self.ask(handler=handle_codex)
+        self.fire("SessionStart", handler=handle_codex, source="startup")
+        self.assertIn("- T-1 ", self.ask(handler=handle_codex))
+
+    def test_news_is_measured_as_the_client_counts_it(self):
+        config = self.home / "config.toml"
+        config.write_text(config.read_text(encoding="utf-8") + "budget = 90000\n", encoding="utf-8")
+        for n in range(10, 85):
+            words = f"Words=「{'🚀' * 55} {n}」"
+            self.edit(add, f"T-{n}", level="task", fields=[words, *FIELDS[1:]])
+        text = self.ask()
+        self.assertLess(len(text), 10000)
+        self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 10000)
 
     def test_a_turn_whose_end_stored_nothing_is_told(self):
         status = self.ledgers / "status" / f"{SESSION}.json"

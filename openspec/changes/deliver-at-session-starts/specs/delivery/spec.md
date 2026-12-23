@@ -87,7 +87,7 @@ On a prompt of a Claude Code or Codex session that holds the record's projection
 only trouble with the ledgers, the session's own messages without a destination, the items that are
 new to the session or differ from what it was told, and the held items that left force or apply
 elsewhere now. With none of these it SHALL add nothing. When they do not fit the budget it SHALL
-deliver the projection, saying that it replaces the earlier ones and naming what left.
+deliver the projection, saying that it replaces the earlier ones and naming what left or changed.
 
 #### Scenario: Nothing new
 
@@ -119,13 +119,20 @@ deliver the projection, saying that it replaces the earlier ones and naming what
 #### Scenario: More changes than fit
 
 - **WHEN** the changed items exceed the budget
-- **THEN** the prompt brings the projection, with its counts and the items that left
+- **THEN** the prompt brings the projection, with its counts, the items that left and the held items
+  that changed
+
+#### Scenario: More departures than one line names
+
+- **WHEN** more items left than one line names
+- **THEN** the line counts the rest, and the next prompt names them
 
 ### Requirement: What a session holds is known or delivered again
 
 The hook SHALL keep, for each session and agent, what the session was told of its record, and SHALL
 clear it at every session start before anything else can fail. On a prompt of a session for which
-nothing readable is kept, or what is kept names another record, it SHALL deliver the projection.
+nothing readable is kept, or what is kept names another record, it SHALL deliver the projection. What
+cannot be brought up to date SHALL be dropped.
 
 #### Scenario: A start that delivered nothing
 

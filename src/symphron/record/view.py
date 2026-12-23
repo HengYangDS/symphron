@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -288,7 +288,6 @@ class RecordRead:
     loaded: dict[str, dict]
     in_force: list[Item]
     shown: list[Item]
-    applies_here: Callable[[str], bool]
     verified: dict[tuple[str, str], object]  # where a quote was found, or None
     latest: dict[str, State]
 
@@ -372,7 +371,6 @@ def read_record(
         loaded=loaded,
         in_force=in_force,
         shown=[item for item in in_force if applies_here(item.id)],
-        applies_here=applies_here,
         verified=verify_quotes(items, words_path, words=rows),
         latest=latest,
     )

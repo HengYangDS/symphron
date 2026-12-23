@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - Projection: over its budget it gives up decisions first, then goals, tasks and constraints, and the
   older item before the newer. Decisions were never cut, so open tasks were left out first.
 - Projection: of the messages without a destination it quotes only those typed in the same session and
-  counts the others, so a record that spans projects does not show one project's words in another.
+  counts the others, so in a record that spans projects this section shows no words typed elsewhere.
 - Install: Claude Code's session-start entry answers `clear` too; run `symphron install --apply` after
   upgrading. Codex's entries do not change.
 - Delivery log: each entry states its `kind`, `projection` or `changes`.
