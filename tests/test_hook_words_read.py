@@ -23,4 +23,4 @@ class WordsRead(test_hook.HookCase):
         with mock.patch.object(record_module, "committed_entries", side_effect=counted):
             output = self.run_hook("UserPromptSubmit")
         self.assertEqual(len(read), 1)
-        self.assertIn("Ledgers updated", output["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("Record invented", output["hookSpecificOutput"]["additionalContext"])

@@ -19,7 +19,7 @@ class HookApplicability(HookCase):
         output = self.run_hook("UserPromptSubmit", cwd=str(root / "docs"), prompt="nothing here")
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertNotIn("- T-1 ", context)
-        self.assertIn("Not selected for this directory or prompt: 1 item;", context)
+        self.assertIn(" 1 more applies elsewhere: ", context)
 
     def test_a_session_start_gives_the_directory_without_a_prompt(self):
         self.add_task("T-1", ["src"])
@@ -31,7 +31,7 @@ class HookApplicability(HookCase):
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- T-1 ", context)
         self.assertNotIn("- T-2 ", context)
-        self.assertIn("Not selected for this directory or prompt: 1 item;", context)
+        self.assertIn(" 1 more applies elsewhere: ", context)
 
     def test_a_payload_value_that_is_not_text_is_passed_as_none(self):
         self.add_task("T-1", ["src"])
@@ -39,9 +39,9 @@ class HookApplicability(HookCase):
         output = self.run_hook("UserPromptSubmit", cwd=5)
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- T-1 ", context)
-        self.assertNotIn("Not selected", context)
+        self.assertNotIn("elsewhere", context)
         shutil.rmtree(self.home / "held")  # the next prompt is a session's first
         output = self.run_hook("UserPromptSubmit", cwd=str(root / "docs"), prompt=5)
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertNotIn("- T-1 ", context)
-        self.assertIn("Not selected for this directory or prompt: 1 item;", context)
+        self.assertIn(" 1 more applies elsewhere: ", context)

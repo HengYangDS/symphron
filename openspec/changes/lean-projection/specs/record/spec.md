@@ -41,7 +41,7 @@ ways that can be undone.
 #### Scenario: The header names its source
 
 - **WHEN** a projection is made
-- **THEN** its header names the record, and the body's path when anything was shortened or left out
+- **THEN** its header names the record, and the command that prints one item in full when anything was given up
 
 ### Requirement: The projection keeps within its budget without losing what must not be cut
 
@@ -145,3 +145,18 @@ does not show. A limiting item that is shown SHALL be named on the line of the i
 
 - **WHEN** an item is limited by one item that the projection shows and one that it does not
 - **THEN** its line names the first and not the second
+
+### Requirement: One item can be printed whole
+
+`symphron item show --record NAME --id ID` SHALL print the item as the generated body writes it, and
+SHALL refuse an id that the record does not hold.
+
+#### Scenario: An item in the record
+
+- **WHEN** `item show` names an item of the record
+- **THEN** it prints the item's heading and every field, uncut, and with `--json` the same text
+
+#### Scenario: An unknown item
+
+- **WHEN** `item show` names an id that the record does not hold
+- **THEN** it refuses and names the id

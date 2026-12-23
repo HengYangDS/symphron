@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from ..extraction import context_limit, conventions
+from ..extraction import context_limit, conventions, turn_ended
 from ..record import Projection, RecordRead, changes, destinations, held_items, project, read_record
 from ..record.registry import local_time
 from . import session_state
@@ -25,7 +25,6 @@ PROJECTED_STARTS = {
 # The events that bring the person's message of a turn: the text they carry says when it arrived.
 # Hermes runs `pre_llm_call` once per user turn.
 PROMPTS = frozenset({"UserPromptSubmit", "pre_llm_call"})
-REPLACES = "earlier projections in the conversation are replaced by this one.\n"
 LOG_NOTE_ROOM = 100  # what a client's limit keeps free for the note on a delivery not logged
 
 
@@ -45,65 +44,31 @@ def _log(ledgers: Path, entry: dict) -> str:
     return ""
 
 
-def _frame(event: str, source: str | None, now: str) -> str:
-    asked = event in PROMPTS
-    made = "The person's message of this turn arrived" if asked else "This projection was made"
-    line = f"{made} at {local_time(now)}, this host's local time.\n"
-    if source in PROJECTED_STARTS:
-        return f"The session was {PROJECTED_STARTS[source]}; {REPLACES}{line}"
-    return line
+def _said(*parts: str | list[str] | None) -> str:
+    """The parts that say something, one to a line."""
+    return "\n".join("\n".join(p) if isinstance(p, list) else p for p in parts if p)
 
 
-def _news(
-    record: dict, read: RecordRead, session: str, trouble: str | None, items: dict
-) -> tuple[str, str, list[str], dict]:
-    """What a later prompt says of the ledgers and the messages that wait; what it says of the
-    items; the lines that stand in for the items' own when these do not fit; and what the session
-    holds once told. The first two are empty when nothing is new."""
-    lines, gone, known, held = changes(read, items)
-    said = [trouble] if trouble else []
-    said += destinations.section(
-        record["ledgers"],
-        record["name"],
-        compact=False,
-        words=read.rows,
-        session=session,
-        others=False,
-    )
-    items_said = [*gone, *lines]
-    if items_said:
-        items_said = [
-            f"## Changed in the record {record['body']}",
-            "These lines replace what this conversation showed of the same items; others stand.",
-            *items_said,
-        ]
-    return "\n".join(said), "\n".join(items_said), [*known, *gone], held
-
-
-def _fitted(
-    record: dict, read: RecordRead, session: str, now: str, budget: int, room: int
-) -> Projection:
+def _fitted(record: dict, read: RecordRead, budget: int, room: int) -> Projection:
     """The projection within the budget and within the client's room, which the client counts in
     UTF-16 units: characters it counts twice, such as emoji, make a second fit necessary."""
-    ledgers = record["ledgers"]
     budget = min(budget, room)
     while True:
         projection = project(
             record["body"],
-            ledgers / "words.jsonl",
-            ledgers / "questions.jsonl",
-            ledgers / "readings.jsonl",
+            *_ledgers(record),
             budget=budget,
-            now=now,
             name=record["name"],
-            ledgers=ledgers,
-            session=session,
             record=read,
         )
         over = _units(projection.text) - room
         if over <= 0 or projection.exceeded:
             return projection
         budget -= over
+
+
+def _ledgers(record: dict) -> list[Path]:
+    return [record["ledgers"] / f"{kind}.jsonl" for kind in ("words", "questions", "readings")]
 
 
 def context_of(
@@ -117,6 +82,7 @@ def context_of(
     *,
     cwd: str | None = None,
     prompt: str | None = None,
+    transcript: Path | None = None,
     every_turn: bool = False,
 ) -> tuple[str | None, Projection | None]:
     """The context for one delivery, None when there is nothing to say, and the projection it
@@ -125,48 +91,59 @@ def context_of(
     it holds is written last, so a delivery that fails is made up at the next prompt. A client that
     does not keep a hook's text asks for the projection on `every_turn`. The delivery is logged,
     under the agent that reads it, so the record's own state can name the agents it reaches."""
-    ledgers, body = record["ledgers"], record["body"]
-    frame, asked = _frame(event, source, now), event in PROMPTS
-    projection = before = None
+    ledgers, name, asked = record["ledgers"], record["name"], event in PROMPTS
+    frame = f"{'This message arrived' if asked else 'Made'} {local_time(now)}, local time."
+    if source in PROJECTED_STARTS:
+        frame += (
+            f" The session was {PROJECTED_STARTS[source]}: this replaces every earlier projection."
+        )
+    before = None
     if asked and not every_turn:
-        before = session_state.held(home, agent, session, record["name"])
+        before = session_state.held(home, agent, session, name)
+    told = before or {}
+    projection = None
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
-        read = read_record(
-            body,
-            ledgers / "words.jsonl",
-            ledgers / "questions.jsonl",
-            ledgers / "readings.jsonl",
-            cwd=cwd,
-            prompt=prompt,
-        )
+        read = read_record(record["body"], *_ledgers(record), cwd=cwd, prompt=prompt)
         budget = record["budget"] or conventions()["projection"]["budget"]
         limit = context_limit(agent)
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
-        held = held_items(read)
-        trouble, unread = session_state.trouble(record, session, before or {})
-        news, names, fits = "", [], False
+        ended = turn_ended(agent, transcript, told["prompt"]) if told.get("prompt") else None
+        trouble, unread = session_state.trouble(record, session, told, ended)
+        waiting, listed = destinations.section(
+            ledgers,
+            name,
+            agent=agent,
+            session=session,
+            words=read.rows,
+            told=told.get("waiting", []) if before is not None else None,
+        )
+        news, names, held = [], [], held_items(read)
         if before is not None:
-            waiting, changed, names, held = _news(record, read, session, trouble, before["items"])
-            news = "\n".join(filter(None, (waiting, changed)))
-            # the budget is the items'; the rest is short and has nothing to fall back on
-            fits = _units(changed) <= budget and _units(news) <= most - _units(frame)
-        if not fits:
-            head = [frame, session_state.status_line(record, session), "\n"]
-            head += [REPLACES.capitalize()] if asked and not every_turn else []
-            head += [f"{line}\n" for line in names]
-            top = "".join(head)
-            projection = _fitted(record, read, session, now, budget, most - _units(top))
-            frame = top
-            news = projection.text
+            lines, gone, known, held = changes(read, before["items"])
+            news, names = [*gone, *lines], [*known, *gone]
+            if news:
+                news.insert(0, f"## Changed in record {name}: this is how these items stand now")
+        said = _said(trouble, waiting, news)
+        # the budget is the items'; the rest is short and has nothing to fall back on
+        fits = _units(_said(news)) <= budget and _units(said) <= most - _units(frame) - 1
+        if before is None or not fits:
+            if asked and not every_turn:
+                frame += " This replaces any earlier projection."
+            top = _said(frame, trouble, names)
+            projection = _fitted(record, read, budget, most - _units(top) - 1)
+            left = min(budget, most - _units(top) - 1) - _units(projection.text) - 1
+            if _units(_said(waiting)) > left:
+                waiting, listed = [], told.get("waiting", [])  # the next prompt lists them
+            context = _said(top, waiting, projection.text)
+        else:
+            context = _said(frame, said) if said else None
     except Exception as error:  # shown to the agent in place of the projection
         return (
-            f"{frame}symphron: the projection failed ({type(error).__name__}: {error}); "
-            f"read the record body at {body} before acting."
+            f"{frame}\nsymphron: the projection failed ({type(error).__name__}: {error}); "
+            f"read the record body at {record['body']} before acting."
         ), None
-    context = None
-    if news:
-        context = frame + news
+    if context is not None:
         entry = {
             "at": now,
             "event": event,
@@ -181,7 +158,7 @@ def context_of(
         }
         context += _log(ledgers, entry)
     if not every_turn:
-        kept = {"record": record["name"], "items": held, "unread": unread}
+        kept = {"record": name, "items": held, "unread": unread, "waiting": listed}
         session_state.hold(home, agent, session, kept | ({"prompt": now} if asked else {}))
     return context, projection
 
@@ -197,18 +174,27 @@ def deliver(
     *,
     cwd: str | None = None,
     prompt: str | None = None,
+    transcript: Path | None = None,
 ) -> dict | None:
     """The Claude Code or Codex hook output for one delivery, or None when nothing is new."""
     context, projection = context_of(
-        home, record, agent, event, source, session, now, cwd=cwd, prompt=prompt
+        home,
+        record,
+        agent,
+        event,
+        source,
+        session,
+        now,
+        cwd=cwd,
+        prompt=prompt,
+        transcript=transcript,
     )
     if context is None:
         return None
     output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
-    if projection and (projection.shortened or projection.cut or projection.exceeded):
+    if projection and (projection.cut or projection.exceeded):
+        over = ", over budget" if projection.exceeded else ""
         output["systemMessage"] = (
-            f"symphron: {projection.shortened} items shortened to their quotes, "
-            f"{projection.cut} items cut{', over budget' if projection.exceeded else ''}; "
-            f"the body is {record['body']}."
+            f"symphron: {projection.cut} items of record {record['name']} did not fit{over}."
         )
     return output

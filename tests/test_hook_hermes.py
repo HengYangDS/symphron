@@ -89,14 +89,14 @@ class HermesHook(unittest.TestCase):
             store=self.store,
         )
         self.assertNotIn("- T-1 ", output["context"])
-        self.assertIn("Not selected for this directory or prompt: 1 item;", output["context"])
+        self.assertIn(" 1 more applies elsewhere: ", output["context"])
 
     def test_a_payload_value_that_is_not_text_is_passed_as_none(self):
         self.add_task("T-1", ["src"])
         root = Path(self.folder.name)
         output = handle_hermes(self.payload(cwd=5), self.home, store=self.store)
         self.assertIn("- T-1 ", output["context"])
-        self.assertNotIn("Not selected", output["context"])
+        self.assertNotIn("elsewhere", output["context"])
         for extra in ("x", {"user_message": 5}):
             with self.subTest(extra=extra):
                 output = handle_hermes(
@@ -105,9 +105,7 @@ class HermesHook(unittest.TestCase):
                     store=self.store,
                 )
                 self.assertNotIn("- T-1 ", output["context"])
-                self.assertIn(
-                    "Not selected for this directory or prompt: 1 item;", output["context"]
-                )
+                self.assertIn(" 1 more applies elsewhere: ", output["context"])
 
     def test_a_turn_says_when_its_message_arrived(self):
         with local_zone():
@@ -115,8 +113,7 @@ class HermesHook(unittest.TestCase):
                 self.payload(), self.home, store=self.store, now="2031-01-01T18:15:00Z"
             )
         self.assertIn(
-            f"The person's message of this turn arrived at 2031-01-02 00:00:00{OFFSET}, "
-            "this host's local time.",
+            f"This message arrived 2031-01-02 00:00:00{OFFSET}, local time.",
             output["context"],
         )
 

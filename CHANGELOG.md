@@ -4,6 +4,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- `symphron item show --record NAME --id ID` prints one item in full, so that nobody reads a long body
+  for it. The projection names the command when it gave anything up.
+
+### Changed
+
+- Projection: each item is one line under its level, with the person's words between `「` and `」` and the
+  agent's reading after `→`. "Basis" and "To confirm" are gone; the header says once what may be acted
+  on, words not found among the stored messages are marked `unverified`, and only a reading that waits
+  for an answer or is confirmed names its state.
+- Projection: words too short to tell what they mean keep their reading, and readings of other items
+  are given up before any item is left out. The notes on when and where words were said, the body's
+  hash and links to items that are not shown are no longer delivered.
+- A message without a destination is listed once until the next projection, with the agent and the
+  session filled into the command.
+- The time of a ledger update is stated only when something is wrong, and the message to the person
+  appears only when items did not fit.
+
+### Fixed
+
+- A message that arrives while a turn still runs no longer brings the line that words are not stored.
+  For Claude Code the end of a turn is read from the session's record.
+
 ## [0.8.0] - 2026-12-23
 
 ### Changed

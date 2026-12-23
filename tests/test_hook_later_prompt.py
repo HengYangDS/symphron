@@ -69,7 +69,7 @@ class LaterPrompt(LaterPromptCase):
     def test_the_first_prompt_brings_the_projection_and_the_next_nothing(self):
         self.type_message("ok", "u-9")  # an acknowledgement, which the rule files
         first = self.ask()
-        self.assertIn("## Basis", first)
+        self.assertIn("Record invented", first)
         self.assertIn("- T-1 ", first)
         self.settle()
         before = len(self.log())
@@ -160,7 +160,8 @@ class LaterPrompt(LaterPromptCase):
         news = self.ask()
         self.assertIn("A request typed here.", news)
         self.assertNotIn("typed elsewhere", news)
-        self.assertIn("typed here", self.ask())  # it waits until it is filed
+        self.assertIsNone(self.ask())  # it was told once, and the next projection lists it again
+        self.assertIn("typed here", self.ask("SessionStart", source="compact"))
 
     def test_the_projection_quotes_only_the_sessions_own_waiting_messages(self):
         self.ask()
@@ -172,8 +173,7 @@ class LaterPrompt(LaterPromptCase):
         text = self.ask("SessionStart", source="compact")
         self.assertIn("A request typed here.", text)
         self.assertNotIn("private matter", text)
-        self.assertIn("3 of the person's messages have no destination yet.", text)
-        self.assertIn("2 messages of other sessions have no destination;", text)
+        self.assertIn("2 more messages have none: ", text)
         self.assertIn("symphron destination list --record invented", text)
 
     def test_changes_that_do_not_fit_become_the_projection(self):
@@ -181,11 +181,11 @@ class LaterPrompt(LaterPromptCase):
         config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
         self.ask()
         self.settle()
-        for n in range(10, 40):
+        for n in range(10, 70):
             fields = [f"Words=「the task {n}」", "Carrier=a", "Plan=none (no plan file)"]
             self.edit(add, f"T-{n}", level="task", fields=fields)
         news = self.ask()
-        self.assertIn(" cut", news)
+        self.assertIn(" left out;", news)
         self.assertEqual(self.log()[-1]["kind"], "projection")
 
     def test_what_cannot_be_kept_is_told_each_time(self):

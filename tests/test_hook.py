@@ -140,7 +140,7 @@ class Hook(HookCase):
         output = self.run_hook("UserPromptSubmit")
         self.assertEqual(output["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
         context = output["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Ledgers updated", context)
+        self.assertIn("Record invented: 1 item.", context)
         self.assertIn("「Keep the public API unchanged.」", context.split("## To confirm")[0])
         logged = [
             json.loads(line)
@@ -158,7 +158,7 @@ class Hook(HookCase):
                 context = self.run_hook("SessionStart", source=source)["hookSpecificOutput"][
                     "additionalContext"
                 ]
-                self.assertIn("replaced", context.splitlines()[0])
+                self.assertIn("this replaces every earlier projection", context.splitlines()[0])
         self.assertIsNone(self.run_hook("SessionStart", source="startup"))
 
     def test_a_projection_that_cut_items(self):
@@ -166,7 +166,7 @@ class Hook(HookCase):
             (self.home / "config.toml").read_text() + "budget = 200\n", encoding="utf-8"
         )
         output = self.run_hook("UserPromptSubmit")
-        self.assertIn("shortened to their quotes", output["systemMessage"])
+        self.assertIn("items of record invented did not fit", output["systemMessage"])
 
     def test_the_record_cannot_be_read(self):
         self.write_transcript(
@@ -423,8 +423,7 @@ class Update(HookCase):
         context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertEqual(
             context.splitlines()[1],
-            f"The ledger status at {self.ledgers / 'status' / f'{SESSION}.json'} cannot be "
-            "read; quotes are checked against the words stored so far.",
+            f"The ledger status at {self.ledgers / 'status' / f'{SESSION}.json'} cannot be read.",
         )
 
     def test_a_session_record_that_cannot_be_read(self):
@@ -467,7 +466,7 @@ class Update(HookCase):
         self.run_hook("Stop", session_id=other, transcript_path=str(broken))
         self.run_hook("Stop")
         self.assertIn(
-            "Ledgers updated",
+            "Record invented",
             self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"],
         )
         self.assertIn(
@@ -540,7 +539,7 @@ class Destinations(HookCase):
         self.assertIsNone(self.run_hook("Stop"))
         context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("## No destination yet", context)
-        self.assertIn("1 of the person's messages have no destination yet.", context)
+        self.assertIn("Each needs one: `symphron destination set --record invented ", context)
         self.assertIn("把导出格式改成 CSV", context)
 
     def test_a_judge_table_in_the_config_is_ignored(self):

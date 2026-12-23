@@ -66,15 +66,7 @@ def changes(
             changed.append(in_force[ident])
         now[ident] = mark
     now |= {ident: held[ident] for ident in list(left)[NAMED:]}
-    lines = []
-    if changed:
-        shown = [record.lines(item) for item in changed]
-        lines = [
-            "## Basis",
-            *(line for basis, _ in shown for line in basis),
-            "## To confirm",
-            *(line for _, confirm in shown for line in confirm),
-        ]
+    lines = [record.line(item, level=True) for item in changed]
     gone = _named("No longer in force here", [f"{ident} ({why})" for ident, why in left.items()])
     known = [item.id for item in changed if item.id in held]
     return lines, gone, _named("Changed since it was shown", known), now

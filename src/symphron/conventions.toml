@@ -101,14 +101,19 @@ task = ["Carrier", "Plan"]
 constraint = ["Held by"]
 question = ["Answered by"]
 
-# The projection for an agent (product form 3.1): two columns, within a budget of characters.
+# The projection for an agent: one line for each item, within a budget of characters.
 [projection]
 budget = 4000
-show_order = ["goal", "task", "question", "constraint", "decision"]
-# Over the budget the last level of `keep_order` is shortened and cut first, and within a level the
-# older item: open work and boundaries may stand nowhere else, while a decision usually has a file.
+# Levels as they are shown. Over the budget the last level gives up its readings and then its items
+# first, and within a level the older item: open work and boundaries may stand nowhere else, while a
+# decision usually has a file.
 keep_order = ["question", "constraint", "task", "goal", "decision"]
 never_cut = ["question"]
 quote_limit = 60
 reading_limit = 110
-precedence = "Precedence when items conflict: an item the person has explicitly withdrawn or replaced no longer counts; among the rest, a decision not to reopen and any safety or credential boundary come first, then the later of two of the person's words, then goals over tasks."
+# Words shorter than this, such as "go on", do not tell what they mean: their reading stays.
+telling_words = 12
+# The state of a reading that nobody was asked about; only the others are named.
+usual_state = "not restated"
+legend = "「」 holds the person's own words: act on them. → begins an agent's reading of them, unconfirmed unless marked: act on it only in ways that can be undone, and so with unverified words, which were not found among the stored messages. Change items only with `symphron item`."
+precedence = "In conflict: an item withdrawn or replaced does not count; then a decision not to reopen and any safety or credential boundary come first, then the later of the person's words, then goals over tasks."

@@ -45,8 +45,8 @@ class HookLimit(HookCase):
         self.declare(50000)
         context = self.context()
         shown = len(set(re.findall(r"(?m)^- (T-\d+) ", context)))
-        self.assertIn(f"; {shown} items, ", context)
-        self.assertIn(f", {200 - shown} cut", context)
+        self.assertIn(f"Record invented: {shown} items, ", context)
+        self.assertIn(f", {200 - shown} left out;", context)
         last = (self.ledgers / "deliveries.jsonl").read_text(encoding="utf-8").splitlines()[-1]
         self.assertGreater(200 - shown, 0)
         self.assertEqual(json.loads(last)["cut"], 200 - shown)

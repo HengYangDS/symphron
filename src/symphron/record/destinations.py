@@ -277,50 +277,43 @@ def section(
     ledgers: Path,
     name: str,
     *,
-    compact: bool,
+    agent: str,
+    session: str,
     words: Iterable[dict] | None = None,
-    session: str | None = None,
-    others: bool = True,
-) -> list[str]:
-    """The projection's lines for the person's own typed messages that still have no destination.
-    With a session, only what was typed in it is quoted; the rest is counted, or left out without
-    `others`."""
-    fresh, older = awaiting(ledgers, words=words)
-    elsewhere = 0
-    if session is not None:
-        mine = [word for word in fresh if word.get("session") == session]
-        fresh, elsewhere = mine, len(fresh) - len(mine)
-    if not others:
-        older = elsewhere = 0
-    total = len(fresh) + older + elsewhere
-    if not total:
-        return []
+    told: Iterable[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """The lines on the person's own typed messages that still have no destination, and the ids the
+    session has been told of. Only what was typed in the session is quoted. For a session that was
+    told of some, only its other messages are listed; otherwise the rest of the record's count."""
+    fresh, others = awaiting(ledgers, words=words)
+    mine = [word for word in fresh if word.get("session") == session]
+    known = [word["message_id"] for word in mine]
+    if told is None:
+        others += len(fresh) - len(mine)
+    else:
+        before = set(told)
+        mine, others = [word for word in mine if word["message_id"] not in before], 0
     rules = conventions()["destinations"]
-    lines = [
-        "## No destination yet",
-        f"{total} of the person's messages have no destination yet. Set one with: symphron "
-        f"destination set --record {name} --message <id> (--item <ITEM> | --none <REASON>) "
-        "--agent <agent> --session <session>",
-    ]
-    if not compact:
-        limit = rules["projection_limit"]
-        if len(fresh) > limit:
-            lines.append(
-                f"{len(fresh) - limit} earlier messages are not listed; list them with: "
-                f"symphron destination list --record {name}"
-            )
-        for word in fresh[-limit:]:
-            lines.append(
-                f"- {word['message_id']} ({word.get('agent')}, {_local(word.get('timestamp'))}): "
-                f"{_excerpt(word.get('text'), rules['excerpt_limit'])}"
-            )
-    for count, which in ((older, "older messages"), (elsewhere, "messages of other sessions")):
-        if count:
-            lines.append(
-                f"{count} {which} have no destination; list them with: "
-                f"symphron destination list --record {name}"
-            )
-    return lines
+    listed = mine[-rules["projection_limit"] :]
+    others += len(mine) - len(listed)
+    lines = []
+    if listed:
+        lines.append(
+            f"Each needs one: `symphron destination set --record {name} --agent {agent} --session "
+            f"{session} --message ID` with `--item ITEM` or `--none {'|'.join(rules['reasons'])}`."
+        )
+        lines += [
+            f"- {word['message_id']} {_local(word.get('timestamp'))[:16]} "
+            f"{_excerpt(word.get('text'), rules['excerpt_limit'])}"
+            for word in listed
+        ]
+    if others:
+        noun, verb = ("message", "has") if others == 1 else ("messages", "have")
+        more = "more " if listed else ""
+        lines.append(
+            f"{others} {more}{noun} {verb} none: `symphron destination list --record {name}`."
+        )
+    return ["## No destination yet", *lines] if lines else [], known
 
 
 def command(argv: list[str], home: Path, as_json: bool, out) -> int:

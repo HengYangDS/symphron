@@ -152,53 +152,29 @@ def _status(record: dict, session: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
-def trouble(record: dict, session: str, before: dict) -> tuple[str | None, str]:
-    """What a later prompt says of the ledgers, and what is left to read as last told: a turn that
-    ended without an update, an update that failed or did not finish, or a change in what is left
-    to read since `before`, which is what the session was told."""
+def trouble(
+    record: dict, session: str, before: dict, ended: bool | None = None
+) -> tuple[str | None, str]:
+    """What there is to say of the ledgers, None when they are in order, and what is left to read
+    as last told: an update that failed, did not finish or cannot be read; a turn that ended
+    without one; or a change in what is left to read since `before`, which the session was told.
+    `ended` says whether a turn ended since the session's previous prompt, None when unknown."""
     status = _status(record, session)
-    left = reach(status) if status else ""
-    asked = before.get("prompt")
-    if status == {}:
-        return (status_line(record, session) if asked else None), left
-    if status is None or status.get("state") != "done":
-        return status_line(record, session), before.get("unread", "")
-    updated = status.get("updated_at")
-    if isinstance(asked, str) and isinstance(updated, str) and updated < asked:
-        return (
-            f"Ledgers last updated {local_time(updated)}, before this session's previous prompt: "
-            "what was said after that is not stored yet."
-        ), left
-    return (status_line(record, session) if left != before.get("unread", "") else None), left
-
-
-def status_line(record: dict, session: str) -> str:
-    path = status_path(record, session)
-    try:
-        status = reading.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return (
-            "Ledgers not updated yet for this session: quotes are checked against the words "
-            "stored so far."
-        )
-    except OSError, ValueError:
-        status = None
-    state = status.get("state") if isinstance(status, dict) else None
-    if state == "done":
-        return f"Ledgers updated {local_time(status.get('updated_at'))}.{reach(status)}"
+    if status is None:
+        where = status_path(record, session)
+        return f"The ledger status at {where} cannot be read.", before.get("unread", "")
+    state, asked = status.get("state"), before.get("prompt")
     if state == "failed":
-        return (
-            f"Ledger update failed at {local_time(status.get('failed_at'))}: "
-            f"{status.get('error')}. Quotes are checked against the words stored so far."
-            f"{reach(status)}"
-        )
+        when = local_time(status.get("failed_at"))
+        said = f"Ledger update failed at {when}: {status.get('error')}.{reach(status)}"
+        return said, before.get("unread", "")
     if state == "running":
-        return (
-            f"A ledger update started at {local_time(status.get('started_at'))} and has not "
-            "finished (it may have been stopped); quotes are checked against the words stored "
-            "before it."
-        )
-    return (
-        f"The ledger status at {path} cannot be read; quotes are checked against the words "
-        "stored so far."
-    )
+        when = local_time(status.get("started_at"))
+        said = f"The ledger update started at {when} has not finished."
+        return said, before.get("unread", "")
+    updated, unread = status.get("updated_at"), reach(status).strip()
+    late = not isinstance(updated, str) or (isinstance(asked, str) and updated < asked)
+    if asked and late and ended is not False:
+        since = f"since {local_time(updated)}" if isinstance(updated, str) else "yet"
+        return f"A turn ended, and what was said in it is not stored: no update {since}.", unread
+    return (unread if unread and unread != before.get("unread", "") else None), unread

@@ -14,6 +14,8 @@ from pathlib import Path
 
 from .. import reading
 
+TAIL_BYTES = 262_144  # how much of a record's end is searched for the end of a turn
+
 
 class UnknownFormat(Exception):
     """A record states something the criteria do not know."""
@@ -93,6 +95,30 @@ def _criteria(name: str) -> dict:
 def context_limit(agent: str) -> int | None:
     """The most characters a hook can put in front of the client's model, when one is known."""
     return _criteria(agent).get("context_limit")
+
+
+def turn_ended(agent: str, record: Path | None, since: str) -> bool | None:
+    """Whether the session's record states that a turn ended after `since`, by the last such entry
+    near its end; None when the client's criteria name no entry for it or there is no record."""
+    mark = _criteria(agent).get("turn_end")
+    if mark is None or record is None:
+        return None
+    try:
+        with open(record, "rb") as source:
+            source.seek(max(0, record.stat().st_size - TAIL_BYTES))
+            lines = source.read().splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if mark.encode() not in line:
+            continue
+        try:
+            entry = reading.loads(line.decode("utf-8"))
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("subtype") == mark:
+            return str(entry.get("timestamp"))[:19] > since[:19]
+    return False
 
 
 def _still_there(path: Path, offset: int, last_length: int, last_sha256: str, size: int) -> bool:

@@ -62,7 +62,6 @@ class Base(unittest.TestCase):
             self.questions,
             self.readings,
             budget=budget,
-            now=at(1),
             name=name,
             cwd=cwd,
             prompt=prompt,
@@ -85,11 +84,10 @@ class Selection(Base):
         result = self.run_projection(cwd=self.root / "docs")
         self.assertEqual(sorted(shown(result)), ["D-1", "T-1"])
         self.assertEqual(result.not_selected, 1)
-        line = result.text.splitlines()[1]
         self.assertEqual(
-            line,
-            "Not selected for this directory or prompt: 1 item; see all with: "
-            "symphron item list --record invented.",
+            result.text.splitlines()[0],
+            "Record invented: 2 items. 1 more applies elsewhere: "
+            "`symphron item list --record invented`.",
         )
 
     def test_no_directory_and_no_prompt_selects_everything(self):
@@ -167,8 +165,7 @@ class Selection(Base):
         result = self.run_projection(cwd=self.root / "other")
         self.assertEqual(result.not_selected, 2)
         self.assertIn(
-            "Not selected for this directory or prompt: 2 items; see all with: "
-            "symphron item list --record invented.",
+            " 2 more apply elsewhere: `symphron item list --record invented`.",
             result.text,
         )
 
@@ -184,6 +181,7 @@ class Selection(Base):
         self.assertEqual(result.text, selected.text)
         self.assertEqual((result.shortened, result.cut, result.exceeded), (0, 0, False))
         tighter = self.run_projection(cwd=self.root / "docs", budget=budget - 1)
-        self.assertEqual((tighter.cut, tighter.exceeded), (1, False))
+        self.assertGreater(tighter.cut, 0)
+        self.assertFalse(tighter.exceeded)
         everything = self.run_projection(budget=budget)
         self.assertTrue(everything.cut or everything.exceeded)

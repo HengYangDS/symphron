@@ -57,6 +57,19 @@ BODY = """# Invented record
 """
 
 
+LONG = "x" * 100  # a reading long enough to outweigh what the header says once one is given up
+TELLING = f"""### D-1 · decision · active
+
+- Words: 「keep the password manager as it is」.
+- Reading: The manager stays {LONG}.
+
+### T-1 · task · active
+
+- Words: 「finish the thing before the weekend」.
+- Reading: The thing is finished {LONG}.
+"""
+
+
 def corrected(ledgers, entry="D-1"):
     """A control answer that corrected version 1 of an entry."""
     question = f"Is this what you meant? [{entry} v1]"
@@ -93,7 +106,6 @@ class Carry(unittest.TestCase):
             self.ledgers.questions,
             self.ledgers.readings,
             budget=budget,
-            now=at(1),
         )
 
     def test_an_item_with_no_words_and_a_corrected_reading_keeps_a_line(self):
@@ -106,7 +118,7 @@ class Carry(unittest.TestCase):
         self.run_projection()
         corrected(self.ledgers)
         text = self.run_projection().text
-        self.assertIn("D-1", text.split("## To confirm", 1)[1] + "## To confirm")
+        self.assertIn("- D-1 no words recorded", text.splitlines())
 
     def test_a_byte_order_mark_does_not_drop_the_first_item(self):
         self.body.write_bytes(b"\xef\xbb\xbf" + BODY.encode("utf-8"))
@@ -133,21 +145,22 @@ class Carry(unittest.TestCase):
         self.assertEqual(items[0].quotes, ["先不换", "先不换"])
 
     def test_a_shortened_item_counts_only_when_a_reading_line_was_dropped(self):
-        # D-1's reading is corrected, so it has no reading line to shorten; T-1's does
+        # D-1's reading is corrected, so it has none to give up; T-1's does
+        imported(self.ledgers, self.body, TELLING)
         self.run_projection()
         corrected(self.ledgers, "D-1")
         full = self.run_projection()
         result = self.run_projection(budget=len(full.text) - 1)
         self.assertEqual(result.shortened, 1)
-        self.assertIn("1 shortened", result.text.splitlines()[0])
+        self.assertIn(", 1 without its reading;", result.text.splitlines()[0])
 
     def test_an_item_shortened_and_then_cut_is_counted_as_cut_only(self):
-        full = self.run_projection()
-        given_up = ("- D-1 ", "- T-1 reading")
-        lost = sum(len(x) + 1 for x in full.text.splitlines() if x.startswith(given_up))
-        result = self.run_projection(budget=len(full.text) - lost)
+        imported(self.ledgers, self.body, TELLING)
+        both = self.run_projection(budget=len(self.run_projection().text) - 130)
+        self.assertEqual((both.shortened, both.cut), (2, 0))
+        result = self.run_projection(budget=len(both.text) - 1)
         self.assertNotIn("- D-1 ", result.text)
-        self.assertEqual((result.shortened, result.cut), (1, 1))  # T-1 shortened, D-1 cut
+        self.assertEqual((result.shortened, result.cut), (1, 1))  # T-1 without reading, D-1 out
 
     def test_a_malformed_words_entry_stops_with_a_state_fault(self):
         # a whole line the chain accepts, whose entry lacks the record it was said in
@@ -157,31 +170,30 @@ class Carry(unittest.TestCase):
 
     def test_cut_order_follows_the_keep_order(self):
         body = (
-            "### G-1 · goal · active\n\n- Words: 「a goal」.\n"
+            f"### G-1 · goal · active\n\n- Words: 「a goal {LONG}」.\n"
             "### C-1 · constraint · active\n\n- Words: 「a constraint」.\n"
             "### T-1 · task · active\n\n- Words: 「a task」.\n"
         )
         imported(self.ledgers, self.body, body)
         self.ledgers.add(
             words=[
-                said("a goal", 0, "r-1"),
+                said(f"a goal {LONG}", 0, "r-1"),
                 said("a constraint", 0, "r-2"),
                 said("a task", 0, "r-3"),
             ]
         )
         full = self.run_projection()
-        goal = [line for line in full.text.splitlines() if "a goal" in line][0]
-        result = self.run_projection(budget=len(full.text) - len(goal) - 1)
+        result = self.run_projection(budget=len(full.text) - 1)
         self.assertEqual(result.cut, 1)
         self.assertEqual(
             result.text,
             projected(
                 self.body,
-                "2 items, 0 shortened, 1 cut",
-                "## Basis",
-                "- T-1 task: 「a task」",
-                "- C-1 constraint: 「a constraint」",
-                "## To confirm",
+                "2 items, 1 left out",
+                "## Constraints",
+                "- C-1 「a constraint」",
+                "## Tasks",
+                "- T-1 「a task」",
             ),
         )
 
@@ -189,6 +201,7 @@ class Carry(unittest.TestCase):
         body = BODY.replace("### D-1 · decision", "### Q-1 · question").replace(
             "- Reading: Bitwarden", "- Answered by: nobody yet\n- Reading: Bitwarden"
         )
+        body = body.replace("「先不换」", "「keep the password manager as it is」")
         imported(self.ledgers, self.body, body)
         result = self.run_projection(budget=200)
         self.assertIn("- Q-1 ", result.text)
@@ -232,16 +245,16 @@ class TheBoldFieldForm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             ledgers, body = Ledgers(folder), Path(folder) / "record.md"
             imported(ledgers, body, "### D-79b · decision · active\n\n- Reading: Keep it.\n")
-            text = project(body, ledgers.words, ledgers.questions, ledgers.readings, now=at(1)).text
-        self.assertIn("- D-79b reading (not restated): Keep it.", text)
+            text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
+        self.assertIn("- D-79b → Keep it.", text)
 
     def test_a_text_bound_restatement_shows_as_awaiting_answer(self):
         with tempfile.TemporaryDirectory() as folder:
             ledgers, body = Ledgers(folder), Path(folder) / "record.md"
             imported(ledgers, body, "### D-1 · decision · active\n\n- Reading: Keep it.\n")
             ledgers.add(questions=[shown("我这样理解：Keep it.", 2, "rec-a1", kind="restatement")])
-            text = project(body, ledgers.words, ledgers.questions, ledgers.readings, now=at(3)).text
-        self.assertIn("- D-1 reading (awaiting answer): Keep it.", text)
+            text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
+        self.assertIn("- D-1 → (awaiting answer) Keep it.", text)
 
 
 class SecondReview(unittest.TestCase):
@@ -263,7 +276,6 @@ class SecondReview(unittest.TestCase):
             self.ledgers.questions,
             self.ledgers.readings,
             budget=budget,
-            now=at(1),
         )
 
     def test_a_quote_inside_a_gloss_stays_out_of_basis(self):
@@ -280,11 +292,9 @@ class SecondReview(unittest.TestCase):
             text,
             projected(
                 self.body,
-                "1 items, 0 shortened, 0 cut",
-                "## Basis",
-                "- D-1 decision: 「alpha」",
-                "## To confirm",
-                "- D-1 decision, words unverified: 「beta」",
+                "1 item",
+                "## Decisions",
+                "- D-1 「alpha」 unverified 「beta」",
             ),
         )
 
@@ -330,19 +340,19 @@ class SecondReview(unittest.TestCase):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Reading: First part. Second part.\n"
         ).text
-        self.assertIn("- D-1 reading (not restated): First part. […]", text.splitlines())
+        self.assertIn("- D-1 → First part. […]", text.splitlines())
 
     def test_a_chinese_reading_is_cut_at_its_first_full_stop(self):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Reading: 第一句。第二句。\n"
         ).text
-        self.assertIn("- D-1 reading (not restated): 第一句。 […]", text.splitlines())
+        self.assertIn("- D-1 → 第一句。 […]", text.splitlines())
 
     def test_a_chinese_reading_with_one_sentence_is_not_marked_cut(self):
         text = self.run_projection(
             "### D-1 · decision · active\n\n- Reading: 可以加新字段。\n"
         ).text
-        self.assertIn("- D-1 reading (not restated): 可以加新字段。", text.splitlines())
+        self.assertIn("- D-1 → 可以加新字段。", text.splitlines())
 
     def test_a_full_stop_before_a_closing_quote_or_bracket_is_not_a_sentence_end(self):
         for reading in ("他说：「走。」", "（见前条。）"):
@@ -350,7 +360,7 @@ class SecondReview(unittest.TestCase):
                 text = self.run_projection(
                     f"### D-1 · decision · active\n\n- Reading: {reading}\n"
                 ).text
-                self.assertIn(f"- D-1 reading (not restated): {reading}", text.splitlines())
+                self.assertIn(f"- D-1 → {reading}", text.splitlines())
 
     def test_a_readings_entry_without_its_fields(self):
         imported(self.ledgers, self.body, "### D-1 · decision · active\n\n- Reading: Old.\n")
@@ -361,7 +371,6 @@ class SecondReview(unittest.TestCase):
                 self.ledgers.words,
                 self.ledgers.questions,
                 self.ledgers.readings,
-                now=at(1),
             )
 
     def test_a_body_of_three_thousand_items_is_projected_well_within_the_hook_limit(
@@ -381,7 +390,6 @@ class SecondReview(unittest.TestCase):
             self.ledgers.questions,
             self.ledgers.readings,
             budget=4000,
-            now=at(1),
         )
         elapsed = time.monotonic() - started
         self.assertGreater(result.cut, 2000)
@@ -403,7 +411,6 @@ class SecondReview(unittest.TestCase):
             self.ledgers.questions,
             self.ledgers.readings,
             budget=4000,
-            now=at(1),
         )
         elapsed = time.monotonic() - started
         self.assertGreater(result.cut, 0)

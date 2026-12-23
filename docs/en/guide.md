@@ -26,7 +26,7 @@ The evidence that matters is in your own sessions: how often you repeat somethin
 | ------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | An instruction from early in a long session | Survives compaction only if the summary kept it   | Delivered verbatim when a session starts, and again after compaction or resume                                                        |
 | Moving to another agent                     | It starts from its own instruction files          | A session in the same scope receives the same projection                                                                              |
-| The agent's reading of a short instruction  | Formed and acted on silently                      | Written into the record and shown as "to confirm" until you confirm it                                                                |
+| The agent's reading of a short instruction  | Formed and acted on silently                      | Written into the record and shown as unconfirmed until you confirm it                                                                 |
 | A reading you correct                       | The old reading stays in the conversation history | The next prompt replaces it in every session that holds it; only your words are shown until the agent writes a new reading            |
 | Your words                                  | Paraphrased in summaries                          | Stored once, verbatim, in an append-only ledger; text that gitleaks reports as a secret, such as a key or a password, is masked first |
 
@@ -83,6 +83,7 @@ symphron item state --record NAME --id ID --state STATE [--agent AGENT --session
 symphron item withdraw --record NAME --id ID [--agent AGENT --session ID] [--json]
 symphron item split --record NAME --id ID --into ID [--into ID]... [--agent AGENT --session ID] [--json]
 symphron item list --record NAME [--json]
+symphron item show --record NAME --id ID [--json]
 ```
 
 Each command holds the ledger folder's lock, validates the whole change before writing, appends one version of the item (or, for `item read`, the next version of the reading in `readings.jsonl`), and rewrites the body from the ledger. Earlier versions stay. With both `--agent` and `--session` the writer is the agent and session; with neither it is the person; with only one the command refuses. `item add` and `item change` refuse a result that lacks a field its level requires. Do not edit the body by hand: before appending, each item command compares the body with the text the ledger generates and, when they differ, stops naming the first differing lines and writes nothing. `symphron record render --record NAME` writes the generated body again from the ledger; a hand edit it replaces is first kept beside the ledgers as `body.replaced-<hash>.md`, and the command prints the path.
@@ -148,7 +149,7 @@ On a terminal, a frame's values wrap to the terminal width and its state is colo
 
 ## Daily use
 
-On the first prompt of a session, and after a resume, a clear, a compaction or a fork, the agent receives the projection: your verified words and confirmed readings under "Basis", everything else under "To confirm" with its state. The projection selects the items that apply everywhere, whose patterns cover the session's current directory, or whose patterns meet a path named in the prompt (a token holding `/`, a relative one resolved against the session's directory); when it leaves items out, a line under the header gives their count and points to `symphron item list --record NAME`, and the budget applies to the selected items only. Over the budget it gives up decisions first, then goals, tasks and constraints, and the older before the newer; questions are never cut. A later prompt adds only what is new for that session: a ledger update that failed, did not finish or never ran, its own messages without a destination, and the items that are new to it, that changed, or that are no longer in force; with nothing new it adds nothing. If you take a conversation back to an earlier point in the same session, the agent loses what was sent after it and Symphron is not told; resume the session to have the projection sent again. Hermes keeps no hook text from one turn to the next, so there the agent receives the projection on every turn. At the end of each turn Symphron stores your new words; for Claude Code it also stores the questions the agent showed you in the question log. A Codex or Hermes session has no question log, so only your words are stored there. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
+On the first prompt of a session, and after a resume, a clear, a compaction or a fork, the agent receives the projection: one line for each item, grouped by level, with your words between `「` and `」` and the agent's reading after `→`. Words not found among your stored messages are marked `unverified`; a reading that waits for your answer or that you confirmed says so. The projection selects the items that apply everywhere, whose patterns cover the session's current directory, or whose patterns meet a path named in the prompt (a token holding `/`, a relative one resolved against the session's directory); the header counts those that apply elsewhere and points to `symphron item list --record NAME`, and the budget applies to the selected items only. Over the budget it first gives up readings, but not of words too short to tell what they mean, and then items: decisions first, then goals, tasks and constraints, the older before the newer; questions are never cut. `symphron item show --record NAME --id ID` prints one item in full. A later prompt adds only what is new for that session: a ledger update that failed, did not finish or never ran, its own messages without a destination that it was not told of yet, and the items that are new to it, that changed, or that are no longer in force; with nothing new it adds nothing. If you take a conversation back to an earlier point in the same session, the agent loses what was sent after it and Symphron is not told; resume the session to have the projection sent again. Hermes keeps no hook text from one turn to the next, so there the agent receives the projection on every turn. At the end of each turn Symphron stores your new words; for Claude Code it also stores the questions the agent showed you in the question log. A Codex or Hermes session has no question log, so only your words are stored there. It reads each session record from where it stopped the turn before, so a turn's end costs what is new, and then the other session records the record names. A record too large to read within one turn's limit is read over several turns; until then the projection's first line says how many bytes are still to be read, and names any session the record lists whose record was not found.
 
 Symphron generates the convention it gives your agents from [`conventions.toml`](../../src/symphron/conventions.toml): how an agent restates a reading, how it names an item and version in the question control, which answers confirm, reject or skip a reading, how it asks for approval, and the habits that make the record useful. `symphron install --apply --reply-form <file>` writes it into the reply-form block after your reply form, and `symphron convention` prints it, for Claude Code's output style.
 
@@ -175,10 +176,11 @@ records a destination of none with reason `acknowledgement`. The hook also write
 `destinations.json` beside the ledgers the first time, holding the number of words already stored,
 so messages stored before that are older backlog.
 
-The projection carries a `## No destination yet` section listing the messages typed in the same
-session since the mark that still have no destination, newest last up to the list limit. Older
-messages and those of other sessions are only counted, so this section quotes nothing typed in another
-session; when the projection is at its budget the section is shortened or left out.
+A `## No destination yet` section before the projection lists the messages typed in the same session
+since the mark that still have no destination, newest last up to the list limit, with the command that
+sets one. Older messages and those of other sessions are only counted, so this section quotes nothing
+typed in another session. Each message is listed once until the next projection; when the budget has no
+room for the section, the next prompt brings it.
 
 The agent gives the remaining messages a destination with:
 
@@ -198,7 +200,7 @@ Count for a week without Symphron and a week with it:
 - how often you restate an instruction you gave earlier;
 - how often an agent acted on a reading that you then corrected.
 
-Symphron's own records show the rest. `deliveries.jsonl` in the ledgers folder has one line per delivery, with its size and what was shortened or cut, and the projection's "To confirm" list shows the readings still waiting for you. These are signals from your own use, not a controlled comparison.
+Symphron's own records show the rest. `deliveries.jsonl` in the ledgers folder has one line per delivery, with its size and what was shortened or cut, and the projection marks the readings that wait for your answer. These are signals from your own use, not a controlled comparison.
 
 ## Uninstall
 

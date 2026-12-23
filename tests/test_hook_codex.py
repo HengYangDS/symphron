@@ -101,7 +101,7 @@ class CodexHook(unittest.TestCase):
             self.payload(cwd=str(root / "docs"), prompt="nothing here"), self.home
         )
         self.assertNotIn("- T-1 ", self.context(output))
-        self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
+        self.assertIn(" 1 more applies elsewhere: ", self.context(output))
 
     def test_a_session_start_gives_the_directory_without_a_prompt(self):
         self.add_task("T-1", ["src"])
@@ -115,25 +115,24 @@ class CodexHook(unittest.TestCase):
         )
         self.assertIn("- T-1 ", self.context(output))
         self.assertNotIn("- T-2 ", self.context(output))
-        self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
+        self.assertIn(" 1 more applies elsewhere: ", self.context(output))
 
     def test_a_payload_value_that_is_not_text_is_passed_as_none(self):
         self.add_task("T-1", ["src"])
         root = Path(self.folder.name)
         output = handle_codex(self.payload(cwd=5), self.home)
         self.assertIn("- T-1 ", self.context(output))
-        self.assertNotIn("Not selected", self.context(output))
+        self.assertNotIn("elsewhere", self.context(output))
         shutil.rmtree(self.home / "held")  # the next prompt is a session's first
         output = handle_codex(self.payload(cwd=str(root / "docs"), prompt=5), self.home)
         self.assertNotIn("- T-1 ", self.context(output))
-        self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))
+        self.assertIn(" 1 more applies elsewhere: ", self.context(output))
 
     def test_a_prompt_says_when_its_message_arrived(self):
         with local_zone():
             output = handle_codex(self.payload(), self.home, now="2031-01-01T18:15:00Z")
         self.assertIn(
-            f"The person's message of this turn arrived at 2031-01-02 00:00:00{OFFSET}, "
-            "this host's local time.",
+            f"This message arrived 2031-01-02 00:00:00{OFFSET}, local time.",
             self.context(output),
         )
 
@@ -145,10 +144,10 @@ class CodexHook(unittest.TestCase):
                 now="2031-01-01T18:15:00Z",
             )
         lines = self.context(output).splitlines()
-        self.assertIn("replaced", lines[0])
         self.assertEqual(
-            lines[1],
-            f"This projection was made at 2031-01-02 00:00:00{OFFSET}, this host's local time.",
+            lines[0],
+            f"Made 2031-01-02 00:00:00{OFFSET}, local time. The session was resumed: this replaces "
+            "every earlier projection.",
         )
 
     def test_a_prompt_receives_the_projection_and_is_logged(self):

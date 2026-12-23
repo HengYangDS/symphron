@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -291,46 +292,32 @@ class RecordRead:
     verified: dict[tuple[str, str], object]  # where a quote was found, or None
     latest: dict[str, State]
 
-    def lines(self, item: Item, with_reading: bool = True) -> tuple[list[str], list[str]]:
-        """The item's lines under basis and under what is to be confirmed."""
+    def line(self, item: Item, with_reading: bool = True, *, level: bool = False) -> str:
+        """The item's one line: the person's words, those not found marked, then the reading."""
         rules = conventions()["projection"]
-        basis, to_confirm = [], []
-        good = [q for q in item.quotes if self.verified[(item.id, q)]]
-        bad = [q for q in item.quotes if not self.verified[(item.id, q)]]
-        links = (f" ↑{', '.join(item.serves)}" if item.serves else "") + (
-            f" ⊘{', '.join(item.limited_by)}" if item.limited_by else ""
-        )
-        gloss = f" ({item.gloss})" if item.gloss else ""
+        found = [q for q in item.quotes if self.verified[(item.id, q)]]
+        others = [q for q in item.quotes if not self.verified[(item.id, q)]]
+        said = [_excerpt(found, rules["quote_limit"])] if found else []
+        if others:
+            said.append(f"unverified {_excerpt(others, rules['quote_limit'])}")
         state = self.latest.get(item.id)
-        reading_shown = bool(
+        if (
             with_reading
             and item.reading
             and state is not None
             and state.sha256 == hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
+            and state.state not in ("corrected", "void")
+        ):
+            named = "" if state.state == rules["usual_state"] else f"({state.state}) "
+            said.append(f"→ {named}{_sentence(item.reading, rules['reading_limit'])}")
+        limits = [ident for ident in item.limited_by if any(i.id == ident for i in self.shown)]
+        return " ".join(
+            [
+                f"- {item.id} ({item.level})" if level else f"- {item.id}",
+                *(said or ["no words recorded"]),
+                *([f"(limited by {', '.join(limits)})"] if limits else []),
+            ]
         )
-        if good:
-            basis.append(
-                f"- {item.id} {item.level}: {_excerpt(good, rules['quote_limit'])}{gloss}{links}"
-            )
-        if bad:
-            to_confirm.append(
-                f"- {item.id} {item.level}, words unverified: "
-                f"{_excerpt(bad, rules['quote_limit'])}{gloss}{links if not good else ''}"
-            )
-        if reading_shown and state.state == "confirmed":
-            basis.append(
-                f"- {item.id} reading (confirmed): "
-                f"{_sentence(item.reading, rules['reading_limit'])}"
-            )
-        elif reading_shown and state.state not in ("corrected", "void"):
-            to_confirm.append(
-                f"- {item.id} reading ({state.state}): "
-                f"{_sentence(item.reading, rules['reading_limit'])}"
-            )
-        if not item.quotes and not (reading_shown and state.state not in ("corrected", "void")):
-            # nothing else would show this item, so say that its words are missing
-            to_confirm.append(f"- {item.id} {item.level}: no words recorded; read the body{links}")
-        return basis, to_confirm
 
 
 def read_record(
@@ -383,15 +370,14 @@ def project(
     readings_path: Path,
     *,
     budget: int | None = None,
-    now: str | None = None,
     words: Iterable[dict] | None = None,
     name: str | None = None,
-    ledgers: Path | None = None,
     cwd: str | Path | None = None,
     prompt: str | None = None,
-    session: str | None = None,
     record: RecordRead | None = None,
 ) -> Projection:
+    """The items that apply, one line each under their level, within the budget: first readings of
+    items whose words tell are given up, then items, both from the last level and the oldest."""
     rules = conventions()["projection"]
     budget = budget if budget is not None else rules["budget"]
     if record is None:
@@ -404,118 +390,69 @@ def project(
             cwd=cwd,
             prompt=prompt,
         )
-    text, rows, shown, lines_for = record.text, record.rows, record.shown, record.lines
-    not_selected = len(record.in_force) - len(shown)
-    keep_rank = {level: rank for rank, level in enumerate(rules["keep_order"])}
-    show_rank = {level: rank for rank, level in enumerate(rules["show_order"])}
+    order = rules["keep_order"]
     # the newest item of a level is kept longest: the later of two words prevails
-    by_keep = sorted(shown, key=lambda i: (keep_rank.get(i.level, len(keep_rank)), -i.line))
+    keep = sorted(record.shown, key=lambda i: (order.index(i.level), -i.line))
+    lines = {item.id: record.line(item) for item in keep}
+    held = Counter(item.level for item in keep)
+    bare: set[str] = set()
+    cut: set[str] = set()
 
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
-
-    def header(count: int, shortened: int, cut: int, exceeded: bool) -> str:
-        lines = [
-            f"Record {body_path} (sha {digest}); {count} items, {shortened} shortened, "
-            f"{cut} cut{', over budget' if exceeded else ''}. Basis is the person's verified words "
-            "and confirmed readings; act on it. To confirm: act only in ways that can be undone. "
-            "Read the body for anything shortened or cut. The body is generated: change "
-            "items only with `symphron item`."
-        ]
-        if not_selected:
-            noun = "item" if not_selected == 1 else "items"
-            lines.append(
-                f"Not selected for this directory or prompt: {not_selected} {noun}; see all with: "
-                f"symphron item list --record {name or 'NAME'}."
+    def header(exceeded: bool = False) -> str:
+        count = len(keep) - len(cut)
+        first = f"Record {name or body_path}: {count} item{'' if count == 1 else 's'}"
+        if bare:
+            first += f", {len(bare)} without {'its' if len(bare) == 1 else 'their'} reading"
+        if cut:
+            first += f", {len(cut)} left out"
+        first += ", over budget" if exceeded else ""
+        if bare or cut:
+            first += f"; one in full: `symphron item show --record {name or 'NAME'} --id ID`"
+        first += "."
+        elsewhere = len(record.in_force) - len(record.shown)
+        if elsewhere:
+            first += (
+                f" {elsewhere} more appl{'ies' if elsewhere == 1 else 'y'} elsewhere: "
+                f"`symphron item list --record {name or 'NAME'}`."
             )
-        return "\n".join(lines)
+        return "\n".join([first, rules["legend"], rules["precedence"]])
 
-    weights: dict[tuple[str, bool], int] = {}
-    for item in by_keep:
-        for with_reading in (True, False):
-            basis, to_confirm = lines_for(item, with_reading)
-            weights[(item.id, with_reading)] = sum(len(line) + 1 for line in basis + to_confirm)
+    def heading(level: str) -> str:
+        return f"## {level.capitalize()}s"
 
-    def size(count: int, lines: int, shortened: int, cut: int) -> int:
-        # render joins its fixed lines and the items with one newline, so each item line costs its
-        # length plus one; the frame is measured each time because its digits change with the fit
-        frame = "\n".join(
-            [
-                header(count, shortened, cut, False),
-                rules["precedence"],
-                "## Basis",
-                "## To confirm",
-            ]
-        )
-        return len(frame) + lines
+    # each item line costs its length plus one line feed; the header is measured each time,
+    # because its counts change with the fit
+    total = sum(len(line) + 1 for line in lines.values())
 
-    def render(
-        kept: list[Item], no_reading: set[str], shortened: int, cut: int, exceeded: bool
-    ) -> str:
-        basis, to_confirm = [], []
-        for item in sorted(kept, key=lambda i: (show_rank.get(i.level, len(show_rank)), i.line)):
-            b, t = lines_for(item, item.id not in no_reading)
-            basis += b
-            to_confirm += t
-        return "\n".join(
-            [
-                header(len(kept), shortened, cut, exceeded),
-                rules["precedence"],
-                "## Basis",
-                *basis,
-                "## To confirm",
-                *to_confirm,
-            ]
-        )
+    def size() -> int:
+        return len(header()) + total + sum(len(heading(x)) + 1 for x, n in held.items() if n)
 
-    def with_destinations(output: str, exceeded: bool) -> str:
-        if ledgers is None or name is None or exceeded:
-            return output
-        from . import destinations
-
-        room = budget - len(output)
-        for compact in (False, True):
-            lines = destinations.section(
-                ledgers, name, compact=compact, words=rows, session=session
-            )
-            if lines and sum(len(line) + 1 for line in lines) <= room:
-                parts = output.split("\n")
-                at = parts.index("## Basis")
-                return "\n".join([*parts[:at], *lines, *parts[at:]])
-        return output
-
-    kept, no_reading = list(by_keep), set()
-    full = render(kept, no_reading, 0, 0, False)
-    if len(full) <= budget:
-        return Projection(with_destinations(full, False), 0, 0, False, not_selected)
-    total = sum(weights[(item.id, True)] for item in by_keep)
-    shortened = 0
-    # Shorten first, from the last item of the keep order, and only items whose reading line is
-    # shown; then cut, from the lowest class first. The header names what the output lost.
-    for item in reversed(by_keep):
-        if (
-            item.reading
-            and item.quotes
-            and item.id not in no_reading
-            and weights[(item.id, False)] < weights[(item.id, True)]
-        ):
-            no_reading.add(item.id)
-            shortened += 1
-            total -= weights[(item.id, True)] - weights[(item.id, False)]
-            if size(len(kept), total, shortened, 0) <= budget:
-                break
-    cut, remaining, cut_ids = 0, len(kept), set()
-    for item in reversed(by_keep):
-        if size(remaining, total, shortened, cut) <= budget:
+    for item in reversed(keep):
+        if size() <= budget:
+            break
+        short = record.line(item, False)
+        tells = sum(map(len, item.quotes)) >= rules["telling_words"]
+        if tells and len(short) < len(lines[item.id]):
+            total -= len(lines[item.id]) - len(short)
+            lines[item.id] = short
+            bare.add(item.id)
+    for item in reversed(keep):
+        if size() <= budget:
             break
         if item.level not in rules["never_cut"]:
-            cut_ids.add(item.id)
-            remaining -= 1
-            total -= weights[(item.id, item.id not in no_reading)]
-            cut += 1
-    kept = [item for item in kept if item.id not in cut_ids]
-    shortened = len([i for i in kept if i.id in no_reading])
-    output = render(kept, no_reading, shortened, cut, False)
-    exceeded = len(output) > budget
-    if exceeded:
-        output = render(kept, no_reading, shortened, cut, True)
-    return Projection(with_destinations(output, exceeded), shortened, cut, exceeded, not_selected)
+            total -= len(lines[item.id]) + 1
+            held[item.level] -= 1
+            bare.discard(item.id)
+            cut.add(item.id)
+    exceeded = size() > budget
+    text = [header(exceeded)]
+    for level in order:
+        here = sorted((i for i in keep if i.level == level and i.id not in cut), key=_line)
+        text += [heading(level), *(lines[item.id] for item in here)] if here else []
+    return Projection(
+        "\n".join(text), len(bare), len(cut), exceeded, len(record.in_force) - len(record.shown)
+    )
+
+
+def _line(item: Item) -> int:
+    return item.line

@@ -45,16 +45,16 @@ At the end of each turn Symphron stores the message verbatim. Ning asks the agen
 On Ning's next prompt the agent receives:
 
 ```text
-Record ~/notes/record.md (sha fe58ec91); 2 items, 0 shortened, 0 cut. Basis is the person's verified words and confirmed readings; act on it. To confirm: act only in ways that can be undone. Read the body for anything shortened or cut. The body is generated: change items only with `symphron item`.
-Precedence when items conflict: an item the person has explicitly withdrawn or replaced no longer counts; among the rest, a decision not to reopen and any safety or credential boundary come first, then the later of two of the person's words, then goals over tasks.
-## Basis
-- T-1 task: 「Add paging to the order list.」 ⊘C-1
-- C-1 constraint: 「Until 2.0, don't break the public API.」
-## To confirm
-- C-1 reading (not restated): Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
+Record ~/notes/record.md: 2 items.
+「」 holds the person's own words: act on them. → begins an agent's reading of them, unconfirmed unless marked: act on it only in ways that can be undone, and so with unverified words, which were not found among the stored messages. Change items only with `symphron item`.
+In conflict: an item withdrawn or replaced does not count; then a decision not to reopen and any safety or credential boundary come first, then the later of the person's words, then goals over tasks.
+## Constraints
+- C-1 「Until 2.0, don't break the public API.」 → Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
+## Tasks
+- T-1 「Add paging to the order list.」 (limited by C-1)
 ```
 
-Both quotes were found verbatim in Ning's stored messages, so they are basis. The reading is the agent's own and has not been shown to Ning, so it waits under "To confirm". `⊘C-1` marks T-1 as limited by C-1. The two header lines are the same in every projection and are left out below. Later prompts of the same session bring only the items that changed; the blocks below show the whole projection at each step, as a new session receives it.
+Both quotes were found verbatim in Ning's stored messages, so the agent may act on them. What follows `→` is the agent's own reading; it has not been shown to Ning, so it carries no mark. T-1 names C-1 as its limit. The three header lines are nearly the same in every projection and are left out below. Later prompts of the same session bring only the items that changed; the blocks below show the whole projection at each step, as a new session receives it.
 
 ## 3. A correction
 
@@ -69,10 +69,10 @@ Ning does not pick Confirm or Reject, and types instead:
 That answer is neither a confirmation nor a rejection, so version 1 is corrected. The next projection keeps Ning's words and drops the corrected reading:
 
 ```text
-## Basis
-- T-1 task: 「Add paging to the order list.」 ⊘C-1
-- C-1 constraint: 「Until 2.0, don't break the public API.」
-## To confirm
+## Constraints
+- C-1 「Until 2.0, don't break the public API.」
+## Tasks
+- T-1 「Add paging to the order list.」 (limited by C-1)
 ```
 
 The agent adds Ning's answer to C-1's words (it was stored as Ning's reply in the control, so the quote verifies) with `symphron item change` and rewrites the reading with `symphron item read`; Symphron appends the new versions and regenerates the body:
@@ -113,20 +113,19 @@ The command stores the new text as version 2 at once, and the agent restates it 
 Ning's next message is "Yes." It is the first message after the agent restated one item, and it begins with a confirming phrase, so version 2 is confirmed:
 
 ```text
-## Basis
-- T-1 task: 「Add paging to the order list.」 ⊘C-1
-- C-1 constraint: 「Until 2.0, don't break the public API.」「Renaming is fine […]」
-- C-1 reading (confirmed): Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name […]
-## To confirm
+## Constraints
+- C-1 「Until 2.0, don't break the public API.」「Renaming is fine […]」 → (confirmed) Until 2.0 ships, no response field is removed or changes type; a field may be renamed only if the old name […]
+## Tasks
+- T-1 「Add paging to the order list.」 (limited by C-1)
 ```
 
-The projection keeps quotes and readings short; `[…]` marks a cut, and the full text stays in the body.
+The projection keeps quotes and readings short; `[…]` marks a cut, and `symphron item show` prints an item in full.
 
 ## 4. A compaction
 
 In the afternoon the session's context fills and Claude Code compacts it. When the session starts again, Symphron returns the same projection, with a line saying that earlier projections in the conversation are replaced.
 
-Paging needs a total count. The response already has `total`, and the agent would rather call it `count`. C-1's confirmed reading is in the basis, so the agent adds `count` and keeps `total` returning the same value.
+Paging needs a total count. The response already has `total`, and the agent would rather call it `count`. C-1's reading is marked confirmed, so the agent adds `count` and keeps `total` returning the same value.
 
 ## 5. Another agent
 
@@ -137,11 +136,11 @@ Ning opens Codex to review the change, takes the new session's id from its trans
 sessions = ["<Claude Code session id>", "<Codex session id>"]
 ```
 
-On Ning's first prompt in Codex, Symphron delivers the same projection. In the diff, Codex finds a helper that drops the field `legacy_ref` from list responses. With C-1 in its basis, Codex points to C-1 and proposes keeping the field rather than passing the change.
+On Ning's first prompt in Codex, Symphron delivers the same projection. In the diff, Codex finds a helper that drops the field `legacy_ref` from list responses. With C-1 before it, Codex points to C-1 and proposes keeping the field rather than passing the change.
 
 ## What the case shows, and what it does not
 
-- Words are basis only when they are found in Ning's stored messages; a reading is basis only once Ning has confirmed it.
+- Words may be acted on only when they are found in Ning's stored messages, and a reading only once Ning has confirmed it.
 - A correction takes the old reading out of the projection at once; the new reading waits for its own confirmation.
 - A compaction or a switch of agent changes nothing in what is delivered, because both read the same record.
 - Not shown here: approving a hard-to-undo action, Hermes, and a long record cut to its budget.

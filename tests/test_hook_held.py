@@ -63,7 +63,7 @@ class Held(LaterPromptCase):
     def test_a_reading_corrected_elsewhere_is_told(self):
         with mock.patch("symphron.record.view.compute", side_effect=self.agreed("corrected")):
             news = self.ask()
-            self.assertIn("- D-1 decision: 「Keep the public API unchanged.」", news)
+            self.assertIn("- D-1 (decision) 「Keep the public API unchanged.」", news)
             self.assertNotIn("The public API stays", news)
             self.assertIsNone(self.ask())
 
@@ -130,16 +130,16 @@ class Held(LaterPromptCase):
     def test_a_projection_in_place_of_news_names_what_left_and_replaces_the_earlier(self):
         config = self.home / "config.toml"
         config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
-        for n in range(10, 40):
+        for n in range(10, 70):
             self.edit(add, f"T-{n}", level="task", fields=FIELDS)
         self.edit(set_state, "T-1", state="done")
         self.edit(change, "D-1", fields=["Words=「it may break now」"])
         text = self.ask()
-        self.assertIn(" cut", text)
+        self.assertIn(" left out;", text)
         self.assertNotIn("- D-1 ", text)
         self.assertIn("Changed since it was shown: D-1.", text)
         self.assertIn("No longer in force here: T-1 (done).", text)
-        self.assertIn("are replaced by this one", text)
+        self.assertIn("This replaces any earlier projection.", text)
         self.assertIsNone(self.ask())
 
     def test_trouble_and_waiting_messages_alone_never_bring_the_projection(self):
@@ -147,10 +147,10 @@ class Held(LaterPromptCase):
         config.write_text(config.read_text(encoding="utf-8") + "budget = 300\n", encoding="utf-8")
         for n in range(3):
             self.type_message(f"A request number {n}, typed here and not filed.", f"u-{20 + n}")
-        for _ in range(2):
-            text = self.ask()
-            self.assertIn("A request number 2", text)
-            self.assertNotIn("## Basis", text)
+        text = self.ask()
+        self.assertIn("A request number 2", text)
+        self.assertNotIn("Record invented", text)
+        self.assertIsNone(self.ask())
 
     def test_every_departure_is_named_in_the_end(self):
         for n in range(10, 60):
@@ -180,7 +180,7 @@ class Held(LaterPromptCase):
 
     def test_a_projection_on_a_prompt_says_that_it_replaces_earlier_ones(self):
         (self.home / "held" / "claude-code" / f"{SESSION}.json").write_text("", encoding="utf-8")
-        self.assertIn("Earlier projections in the conversation are replaced", self.ask())
+        self.assertIn("This replaces any earlier projection.", self.ask())
 
     def test_a_restatement_alone_is_not_news(self):
         with mock.patch("symphron.record.view.compute", side_effect=self.agreed("awaiting")):
@@ -212,13 +212,31 @@ class Held(LaterPromptCase):
         status = self.ledgers / "status" / f"{SESSION}.json"
         kept = status.read_text(encoding="utf-8")
         status.unlink()
-        self.assertIn("Ledgers not updated yet", self.ask())
+        self.assertIn("is not stored: no update yet.", self.ask())
         stale = json.loads(kept) | {"updated_at": "2031-01-01T00:00:00Z"}
         status.write_text(json.dumps(stale), encoding="utf-8")
-        self.assertIn("is not stored yet", self.ask())
+        self.assertIn("is not stored: no update since", self.ask())
         fresh = stale | {"updated_at": "2031-01-02T09:00:00Z"}
         status.write_text(json.dumps(fresh), encoding="utf-8")
         self.assertIsNone(self.ask())
+
+    def test_a_message_that_arrives_during_a_turn_is_no_lapse(self):
+        status = self.ledgers / "status" / f"{SESSION}.json"
+        old = {"state": "done", "updated_at": "2031-01-01T00:00:00Z"}
+        status.write_text(json.dumps(old), encoding="utf-8")
+
+        def record(*ends):
+            rows = [{"type": "assistant", "timestamp": "2031-01-02T03:30:00.000Z"}]
+            rows += [
+                {"type": "system", "subtype": "stop_hook_summary", "timestamp": e} for e in ends
+            ]
+            self.transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+        where = {"transcript_path": str(self.transcript)}
+        record("2031-01-01T00:00:03.000Z")  # the turn before this one ended, this one runs
+        self.assertIsNone(self.ask(**where))
+        record("2031-01-01T00:00:03.000Z", "2031-01-02T03:59:00.000Z")
+        self.assertIn("A turn ended, and what was said in it is not stored", self.ask(**where))
 
     def test_an_update_that_did_not_finish_or_cannot_be_read_is_told(self):
         status = self.ledgers / "status" / f"{SESSION}.json"

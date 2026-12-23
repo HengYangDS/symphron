@@ -3,7 +3,7 @@
 from .extract import extract_claude_code
 from .extract_codex import extract_codex, read_codex
 from .extract_hermes import extract_hermes, read_hermes
-from .extraction import Extraction, Message, Read, UnknownFormat, context_limit
+from .extraction import Extraction, Message, Read, UnknownFormat, context_limit, turn_ended
 from .incremental import (
     Cursor,
     SessionRead,
@@ -47,5 +47,6 @@ __all__ = [
     "read_codex",
     "read_hermes",
     "still_there",
+    "turn_ended",
     "store_questions",
 ]

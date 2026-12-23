@@ -141,6 +141,7 @@ class RefusedFlags(CliCase, unittest.TestCase):
             "       symphron item split --record NAME --id ID --into ID [--into ID]..."
             " [--agent AGENT --session ID] [--json]",
             "       symphron item list --record NAME [--json]",
+            "       symphron item show --record NAME --id ID [--json]",
             "       symphron --version [--json]",
         ]
         self.assertEqual(

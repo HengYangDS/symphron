@@ -16,6 +16,7 @@ from .item_commands import (
     list_items,
     read,
     set_state,
+    show_item,
     split,
     withdraw,
 )
@@ -36,6 +37,7 @@ ITEM_USAGE = (
     "       symphron item split --record NAME --id ID --into ID [--into ID]... "
     "[--agent AGENT --session ID] [--json]\n"
     "       symphron item list --record NAME [--json]\n"
+    "       symphron item show --record NAME --id ID [--json]\n"
 )
 
 
@@ -45,7 +47,7 @@ def _entry_value(entry: dict) -> str:
 
 def command(argv: list[str], home: Path, as_json: bool, out) -> int:
     """`symphron item add|change|read|state|withdraw|split`: change one record's items ledger and
-    rewrite its generated body; `list` reports the items."""
+    rewrite its generated body; `list` reports the items and `show` prints one whole."""
     import datetime as dt
 
     from symphron.record import ConfigFault, LedgerBusy, LedgerFault, RewrittenWords
@@ -69,6 +71,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         "withdraw": ("--record", "--id", "--agent", "--session"),
         "split": ("--record", "--id", "--into", "--agent", "--session"),
         "list": ("--record",),
+        "show": ("--record", "--id"),
     }
     switches = {"add": ("--everywhere",), "change": ("--everywhere",)}
     repeated = {
@@ -84,6 +87,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         "withdraw": ("--record", "--id"),
         "split": ("--record", "--id", "--into"),
         "list": ("--record",),
+        "show": ("--record", "--id"),
     }
     if not argv or argv[0] not in takes:
         return screen.refuse_usage("symphron item", argv, usage, as_json=as_json, out=out)
@@ -131,6 +135,9 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                 for item in items
             )
             result = Result(command=name, fields=item_fields, keys=(("items", items),))
+        elif action == "show":
+            text = show_item(ledgers, fields["--id"])
+            result = Result(command=name, reasons=tuple(text.split("\n")), keys=(("item", text),))
         else:
             ident = fields["--id"]
             by = writer(fields.get("--agent"), fields.get("--session"))
@@ -194,6 +201,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
     except (ItemFault, LedgerFault, RewrittenWords, LedgerBusy, OSError) as fault:
         impact = {
             "list": "no listing was produced",
+            "show": "nothing was printed",
             "read": "no reading was recorded",
         }.get(action, "no item was changed")
         return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)

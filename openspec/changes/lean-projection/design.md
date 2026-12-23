@@ -17,7 +17,10 @@ agent's stay distinct in every line; nothing is said twice.
   what may be acted on. A reading that is confirmed, or waits for an answer, says so in brackets; the
   usual state, a reading not restated, is what the header describes.
 - **Words tell by their length.** Below `telling_words` characters an item keeps its reading as one
-  without words does. A list of phrases would have to be kept for every language.
+  without words does. A list of phrases would have to be kept for every language. Twelve was chosen on
+  the record that was measured: every item still fits, and a higher value left items out.
+- **One item can be read alone.** The header names `item show` and not the body, which can be hundreds
+  of kilobytes long.
 - **The time and place of words leave the delivery, not the record.** They matter when an item is
   examined, and the body has them.
 - **The hash goes.** It let an agent notice that the record had changed; a change is now told.

@@ -66,9 +66,7 @@ def projections(language: str) -> dict[str, list[str]]:
         ledgers, body = Ledgers(folder), Path(folder) / "record.md"
 
         def run(minute: int) -> list[str]:
-            text = project(
-                body, ledgers.words, ledgers.questions, ledgers.readings, now=at(minute)
-            ).text
+            text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
             return text.replace(str(body), SHOWN_PATH).splitlines()
 
         ledgers.add(words=[said(case["first"], 1, "w1"), said(case["task"], 2, "w2")])
@@ -152,7 +150,7 @@ def blocks(case_text: str) -> list[list[str]]:
 def problems(case_text: str, steps: dict[str, list[str]]) -> list[str]:
     """What the case gets wrong: a block missing, a block out of order, or a line that differs.
 
-    Each step must be its own block: the first carries the projection's two header lines and then
+    Each step must be its own block: the first carries the projection's three header lines and then
     every line; the others carry exactly the lines after the header. A line the case adds or drops
     is named, and a step with no block of its own is named, so a stale line fails as surely as a
     missing step."""
@@ -160,7 +158,7 @@ def problems(case_text: str, steps: dict[str, list[str]]) -> list[str]:
     order = list(steps)
 
     def body(step: str) -> list[str]:
-        return steps[step] if step == "first" else steps[step][2:]
+        return steps[step] if step == "first" else steps[step][3:]
 
     gaps, cursor = [], 0
     for step in order:
@@ -322,8 +320,8 @@ class CaseProjections(unittest.TestCase):
     def test_a_changed_projection_line_is_named(self):
         steps = projections("en")
         text = (DOCS / "en" / "case.md").read_text(encoding="utf-8")
-        shown = steps["confirmed"][2:]
-        line = next(line for line in shown if line.startswith("- C-1 reading"))
+        shown = steps["confirmed"][3:]
+        line = next(line for line in shown if line.startswith("- C-1 "))
         changed = line + " (edited)"
         edited = text.replace(line, changed)
         number = shown.index(line) + 1
@@ -333,7 +331,7 @@ class CaseProjections(unittest.TestCase):
     def test_a_block_left_out_of_its_step_is_named(self):
         steps = projections("en")
         text = (DOCS / "en" / "case.md").read_text(encoding="utf-8")
-        block = "```text\n" + "\n".join(steps["corrected"][2:]) + "\n```\n"
+        block = "```text\n" + "\n".join(steps["corrected"][3:]) + "\n```\n"
         self.assertEqual(text.count(block), 1)
         found = problems(text.replace(block, ""), steps)
         self.assertEqual(found, ["corrected: no projection block"])
@@ -343,10 +341,10 @@ class CaseProjections(unittest.TestCase):
         self.assertEqual(
             blocks(text)[1],
             [
-                "## Basis",
-                "- T-1 task: 「Add paging to the order list.」 ⊘C-1",
-                "- C-1 constraint: 「Until 2.0, don't break the public API.」",
-                "## To confirm",
+                "## Constraints",
+                "- C-1 「Until 2.0, don't break the public API.」",
+                "## Tasks",
+                "- T-1 「Add paging to the order list.」 (limited by C-1)",
             ],
         )
 
