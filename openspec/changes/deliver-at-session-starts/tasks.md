@@ -13,6 +13,8 @@
       done when the tests fail before and pass after.
 - [x] 2.3 Expect Codex to follow the same rule and Hermes to receive the projection on every turn.
 - [x] 2.4 Register `clear` for Claude Code alone; done when the install tests pass.
+- [x] 2.5 Keep what each session was told and clear it at every start; done when every state that the
+      review found silent is a test that fails before and passes after.
 
 ## 3. Documents and measurement
 

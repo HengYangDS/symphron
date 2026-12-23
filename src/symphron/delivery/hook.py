@@ -1,9 +1,9 @@
 """The hook entry: at the end of each turn it updates the ledgers from the session's own record;
-on each prompt, and when a session is resumed or compacted, it puts the record's projection in
-front of the model. It acts only for sessions a record in the person's configuration lists, until
+when a session's conversation holds no projection that stands it puts one in front of the model, and
+on later prompts only what is new. It acts only for sessions a record in the person's configuration lists, until
 that record's end date. It never blocks a turn, and a failure is shown, never hidden: a
 configuration that cannot be used is named to the person; a failed or unfinished update is stated
-in the next projection of that session; a failed projection is replaced by a line naming the
+at the next prompt of that session; a failed projection is replaced by a line naming the
 failure and the body."""
 
 from __future__ import annotations
@@ -256,6 +256,8 @@ def handle(
     event, session = payload.get("hook_event_name"), payload.get("session_id")
     if not (isinstance(event, str) and isinstance(session, str) and NAME.fullmatch(session)):
         return None
+    if event == "SessionStart":
+        session_state.forget(home, "claude-code", session)
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
     projects = event == CLAUDE_PROJECTS or (event == "SessionStart" and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
@@ -292,6 +294,7 @@ def handle(
     if projects:
         prompt = payload.get("prompt") if event == CLAUDE_PROJECTS else None
         return deliver(
+            home,
             record,
             "claude-code",
             event,
@@ -356,6 +359,7 @@ def handle_hermes(
         _update(record, session, now, _hermes_work(record, session, store or _hermes_store()))
         return None
     context, _ = context_of(
+        home,
         record,
         "hermes",
         event,
@@ -385,6 +389,8 @@ def handle_codex(
         and NAME.fullmatch(session)
     ):
         return None
+    if event == CODEX_START:
+        session_state.forget(home, "codex", session)
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
     projects = event == CODEX_PROJECTS or (event == CODEX_START and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
@@ -412,6 +418,7 @@ def handle_codex(
     if projects:
         prompt = payload.get("prompt") if event == CODEX_PROJECTS else None
         return deliver(
+            home,
             record,
             "codex",
             event,

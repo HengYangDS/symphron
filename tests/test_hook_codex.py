@@ -3,6 +3,7 @@ the session's own transcript, and how failures stay visible; on invented records
 
 import io
 import json
+import shutil
 import os
 import tempfile
 import unittest
@@ -95,7 +96,7 @@ class CodexHook(unittest.TestCase):
             self.payload(cwd=str(root / "docs"), prompt="look at `../src/app.py`"), self.home
         )
         self.assertIn("- T-1 ", self.context(output))
-        (self.ledgers / "deliveries.jsonl").unlink()  # the next prompt is a session's first
+        shutil.rmtree(self.home / "held")  # the next prompt is a session's first
         output = handle_codex(
             self.payload(cwd=str(root / "docs"), prompt="nothing here"), self.home
         )
@@ -122,7 +123,7 @@ class CodexHook(unittest.TestCase):
         output = handle_codex(self.payload(cwd=5), self.home)
         self.assertIn("- T-1 ", self.context(output))
         self.assertNotIn("Not selected", self.context(output))
-        (self.ledgers / "deliveries.jsonl").unlink()  # the next prompt is a session's first
+        shutil.rmtree(self.home / "held")  # the next prompt is a session's first
         output = handle_codex(self.payload(cwd=str(root / "docs"), prompt=5), self.home)
         self.assertNotIn("- T-1 ", self.context(output))
         self.assertIn("Not selected for this directory or prompt: 1 item;", self.context(output))

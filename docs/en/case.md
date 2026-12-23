@@ -54,7 +54,7 @@ Precedence when items conflict: an item the person has explicitly withdrawn or r
 - C-1 reading (not restated): Until 2.0 ships, no response field is removed, renamed or changes type; new fields may be added.
 ```
 
-Both quotes were found verbatim in Ning's stored messages, so they are basis. The reading is the agent's own and has not been shown to Ning, so it waits under "To confirm". `⊘C-1` marks T-1 as limited by C-1. The two header lines are the same in every projection and are left out below.
+Both quotes were found verbatim in Ning's stored messages, so they are basis. The reading is the agent's own and has not been shown to Ning, so it waits under "To confirm". `⊘C-1` marks T-1 as limited by C-1. The two header lines are the same in every projection and are left out below. Later prompts of the same session bring only the items that changed; the blocks below show the whole projection at each step, as a new session receives it.
 
 ## 3. A correction
 

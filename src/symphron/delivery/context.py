@@ -3,13 +3,14 @@ none that stands, and afterwards only what is new."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sys
 from pathlib import Path
 
-from .. import reading
 from ..extraction import context_limit, conventions
-from ..record import changes, entries, project
+from ..record import Projection, RecordRead, changes, destinations, held_items, project, read_record
 from ..record.registry import local_time
 from . import session_state
 
@@ -25,35 +26,13 @@ PROJECTED_STARTS = {
 # The events that bring the person's message of a turn: the text they carry says when it arrived.
 # Hermes runs `pre_llm_call` once per user turn.
 PROMPTS = frozenset({"UserPromptSubmit", "pre_llm_call"})
+REPLACES = "earlier projections in the conversation are replaced by this one.\n"
 LOG_NOTE_ROOM = 100  # what a client's limit keeps free for the note on a delivery not logged
 
 
 def _units(text: str) -> int:
     """The length of a text as the clients count it, in UTF-16 units."""
     return len(text.encode("utf-16-le", "surrogatepass")) // 2
-
-
-def _received(ledgers: Path, agent: str, session: str) -> str | None:
-    """When the session last received the record, by the delivery log; None when the log names no
-    delivery to it or cannot be read, and the session then receives the projection."""
-    try:
-        lines = (ledgers / "deliveries.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError, UnicodeDecodeError:
-        return None
-    for line in reversed(lines):
-        if session not in line:
-            continue
-        try:
-            entry = reading.loads(line)
-        except ValueError:
-            continue
-        if (
-            isinstance(entry, dict)
-            and (entry.get("agent"), entry.get("session")) == (agent, session)
-            and isinstance(entry.get("at"), str)
-        ):
-            return entry["at"]
-    return None
 
 
 def _log(ledgers: Path, entry: dict) -> str:
@@ -67,7 +46,66 @@ def _log(ledgers: Path, entry: dict) -> str:
     return ""
 
 
+def _frame(event: str, source: str | None, now: str) -> str:
+    asked = event in PROMPTS
+    made = "The person's message of this turn arrived" if asked else "This projection was made"
+    line = f"{made} at {local_time(now)}, this host's local time.\n"
+    if source in PROJECTED_STARTS:
+        return f"The session was {PROJECTED_STARTS[source]}; {REPLACES}{line}"
+    return line
+
+
+def _news(
+    record: dict, read: RecordRead, session: str, trouble: str | None, items: dict
+) -> tuple[str, str, dict]:
+    """What a later prompt says, empty when nothing is new; the line naming what left; and what
+    the session holds once told."""
+    lines, gone, held = changes(read, items)
+    said = [trouble] if trouble else []
+    said += destinations.section(
+        record["ledgers"],
+        record["name"],
+        compact=False,
+        words=read.rows,
+        session=session,
+        others=False,
+    )
+    if lines or gone:
+        said += [
+            f"## Changed in the record {record['body']}",
+            "These lines replace what this conversation showed of the same items; others stand.",
+        ]
+    return "\n".join([*said, *([gone] if gone else []), *lines]), gone, held
+
+
+def _fitted(
+    record: dict, read: RecordRead, session: str, now: str, budget: int, room: int
+) -> Projection:
+    """The projection within the budget and within the client's room, which the client counts in
+    UTF-16 units: characters it counts twice, such as emoji, make a second fit necessary."""
+    ledgers = record["ledgers"]
+    budget = min(budget, room)
+    while True:
+        projection = project(
+            record["body"],
+            ledgers / "words.jsonl",
+            ledgers / "questions.jsonl",
+            ledgers / "readings.jsonl",
+            budget=budget,
+            now=now,
+            name=record["name"],
+            ledgers=ledgers,
+            session=session,
+            record=read,
+        )
+        over = _units(projection.text) - room
+        if over <= 0 or projection.exceeded:
+            return projection
+        budget -= over
+
+
 def context_of(
+    home: Path,
     record: dict,
     agent: str,
     event: str,
@@ -78,92 +116,75 @@ def context_of(
     cwd: str | None = None,
     prompt: str | None = None,
     every_turn: bool = False,
-):
+) -> tuple[str | None, Projection | None]:
     """The context for one delivery, None when there is nothing to say, and the projection it
-    holds, None when it holds only what is new or the projection failed. A client that does not
-    keep a hook's text asks for the projection on `every_turn`. The delivery is logged as it is
-    made, under the agent that reads it, so the record's own state can name the agents it reaches
-    and the next prompt can tell what is new."""
+    holds, None when it holds only what is new or the projection failed. On a prompt of a session
+    that holds the projection only what is new is said, by what the session was told before; what
+    it holds is written last, so a delivery that fails is made up at the next prompt. A client that
+    does not keep a hook's text asks for the projection on `every_turn`. The delivery is logged,
+    under the agent that reads it, so the record's own state can name the agents it reaches."""
     ledgers, body = record["ledgers"], record["body"]
-    made = (
-        "The person's message of this turn arrived"
-        if event in PROMPTS
-        else "This projection was made"
-    )
-    frame = f"{made} at {local_time(now)}, this host's local time.\n"
-    if source in PROJECTED_STARTS:
-        frame = (
-            f"The session was {PROJECTED_STARTS[source]}; earlier projections in the conversation "
-            f"are replaced by this one.\n{frame}"
-        )
-    here = {"cwd": cwd, "prompt": prompt}
-    projection, news = None, ""
+    frame, asked = _frame(event, source, now), event in PROMPTS
+    projection = before = None
+    if asked and not every_turn:
+        before = session_state.held(home, agent, session, record["name"])
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
-        status = session_state.status_line(record, session)
+        read = read_record(
+            body,
+            ledgers / "words.jsonl",
+            ledgers / "questions.jsonl",
+            ledgers / "readings.jsonl",
+            cwd=cwd,
+            prompt=prompt,
+        )
         budget = record["budget"] or conventions()["projection"]["budget"]
         limit = context_limit(agent)
-        room = limit - LOG_NOTE_ROOM - _units(f"{frame}{status}\n") if limit else budget
-        budget = min(budget, room)
-        words = list(entries(ledgers / "words.jsonl"))
-        since = None
-        if event in PROMPTS and not every_turn:
-            since = _received(ledgers, agent, session)
-        if since is not None:
-            new = changes(
-                body,
-                ledgers,
-                since=since,
-                session=session,
-                name=record["name"],
-                words=words,
-                **here,
-            )
-            news = "\n".join(filter(None, (session_state.trouble(record, session), new)))
-            if not news:
-                return None, None
-        if since is None or _units(news) > budget:
-            news = ""
-            while True:
-                projection = project(
-                    body,
-                    ledgers / "words.jsonl",
-                    ledgers / "questions.jsonl",
-                    ledgers / "readings.jsonl",
-                    budget=budget,
-                    now=now,
-                    words=words,
-                    name=record["name"],
-                    ledgers=ledgers,
-                    session=session,
-                    **here,
-                )
-                over = _units(projection.text) - room if limit else 0
-                if over <= 0 or projection.exceeded:
-                    break
-                budget -= over  # characters the client counts twice, such as emoji
+        most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
+        held = held_items(read)
+        trouble, unread = session_state.trouble(record, session, before or {})
+        news, gone = "", ""
+        if before is not None:
+            news, gone, held = _news(record, read, session, trouble, before["items"])
+        if before is None or _units(news) > min(budget, most - _units(frame)):
+            if before is not None:
+                frame = REPLACES.capitalize() + (f"{gone}\n" if gone else "") + frame
+            frame += session_state.status_line(record, session) + "\n"
+            projection = _fitted(record, read, session, now, budget, most - _units(frame))
+            news = projection.text
     except Exception as error:  # shown to the agent in place of the projection
         return (
             f"{frame}symphron: the projection failed ({type(error).__name__}: {error}); "
             f"read the record body at {body} before acting."
         ), None
-    context = frame + (news or f"{status}\n{projection.text}")
-    entry = {
-        "at": now,
-        "event": event,
-        "agent": agent,
-        "source": source,
-        "session": session,
-        "kind": "changes" if news else "projection",
-        "chars": len(context),
-        "shortened": projection.shortened if projection else 0,
-        "cut": projection.cut if projection else 0,
-        "exceeded": projection.exceeded if projection else False,
-    }
-    return context + _log(ledgers, entry), projection
+    context = None
+    if news:
+        context = frame + news
+        entry = {
+            "at": now,
+            "event": event,
+            "agent": agent,
+            "source": source,
+            "session": session,
+            "kind": "projection" if projection else "changes",
+            "chars": len(context),
+            "shortened": projection.shortened if projection else 0,
+            "cut": projection.cut if projection else 0,
+            "exceeded": projection.exceeded if projection else False,
+        }
+        context += _log(ledgers, entry)
+    if not every_turn:
+        kept = {"record": record["name"], "items": held, "unread": unread}
+        with contextlib.suppress(OSError):  # the next prompt then says the same again
+            session_state.write_json(
+                session_state.held_path(home, agent, session),
+                kept | ({"prompt": now} if asked else {}),
+            )
+    return context, projection
 
 
 def deliver(
+    home: Path,
     record: dict,
     agent: str,
     event: str,
@@ -176,7 +197,7 @@ def deliver(
 ) -> dict | None:
     """The Claude Code or Codex hook output for one delivery, or None when nothing is new."""
     context, projection = context_of(
-        record, agent, event, source, session, now, cwd=cwd, prompt=prompt
+        home, record, agent, event, source, session, now, cwd=cwd, prompt=prompt
     )
     if context is None:
         return None

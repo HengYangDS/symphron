@@ -13,6 +13,7 @@ class HookLimit(HookCase):
     def declare(self, budget, tasks=200, mark=""):
         """A record of tasks, far over the client's limit, with a budget."""
         shutil.rmtree(self.ledgers)
+        shutil.rmtree(self.home / "held", ignore_errors=True)
         self.body.write_text(
             "".join(
                 f"### T-{n} · task · active\n\n- Words: 「Keep the public API unchanged.」\n"

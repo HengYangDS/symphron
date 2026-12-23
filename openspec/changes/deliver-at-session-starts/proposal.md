@@ -10,15 +10,14 @@ then goals.
 - Claude Code and Codex receive the projection on the first prompt of a session and when a session is
   resumed, cleared (Claude Code), compacted or forked.
 - A later prompt adds only what is new for that session: a ledger update that failed, the session's
-  own typed messages without a destination, and the items changed since its last delivery. With
-  nothing new it adds nothing.
+  own typed messages without a destination, and the items that are new to it, changed, or left force
+  since it was told of them. With nothing new it adds nothing.
 - Over its budget the projection gives up decisions first, then goals, tasks and constraints, and the
   older before the newer within a level. Only questions are never cut.
 - The projection quotes only the session's own messages without a destination and counts the others.
 - `symphron install` registers `clear` among Claude Code's session starts.
 
-Out of scope: Hermes, whose hook text lasts one turn, keeps its projection on every turn; a path named
-in a later prompt no longer brings items that the session's directory does not select.
+Out of scope: Hermes, whose hook text lasts one turn, keeps its projection on every turn.
 
 ## Capabilities
 
