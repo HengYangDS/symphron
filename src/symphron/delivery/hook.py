@@ -223,6 +223,10 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _path(value: object) -> Path | None:
+    return Path(value) if isinstance(value, str) else None
+
+
 def _served(
     home: Path, session: str, cwd, day: date, conversation: str | None = None
 ) -> tuple[list[dict], dict | None, str | None]:
@@ -303,6 +307,7 @@ def handle(
             now,
             cwd=_text(payload.get("cwd")),
             prompt=_text(prompt),
+            transcript=_path(payload.get("transcript_path")),
         )
     return None
 
@@ -427,5 +432,6 @@ def handle_codex(
             now,
             cwd=_text(payload.get("cwd")),
             prompt=_text(prompt),
+            transcript=_path(payload.get("transcript_path")),
         )
     return None

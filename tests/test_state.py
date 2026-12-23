@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import question_key
+from symphron.extraction import conventions, question_key
 from symphron.record import (
     Reading,
     RewrittenWords,
@@ -529,18 +529,9 @@ def at_seconds(minute, second):
 
 
 def projected(body, counts, *lines):
-    """The whole projection text of a body: its two header lines, then the given section lines.
-
-    The body must be the adopted, rendered body file, whose bytes are the digest the projection
-    prints."""
-    digest = hashlib.sha256(Path(body).read_bytes()).hexdigest()[:8]
-    return (
-        f"Record {body} (sha {digest}); {counts}."
-        " Basis is the person's verified words and confirmed readings; act on it. To confirm: act"
-        " only in ways that can be undone. Read the body for anything shortened or cut. The body is"
-        " generated: change items only with `symphron item`.\n"
-        "Precedence when items conflict: an item the person has explicitly withdrawn or replaced"
-        " no longer counts; among the rest, a decision not to reopen and any safety or credential"
-        " boundary come first, then the later of two of the person's words, then goals over"
-        " tasks.\n" + "\n".join(lines)
-    )
+    """The whole projection text of a body: what the header says of this projection, the two lines
+    the conventions give every projection, then the given lines."""
+    rules = conventions()["projection"]
+    if "without" in counts or "left out" in counts:
+        counts += "; one in full: `symphron item show --record NAME --id ID`"
+    return "\n".join([f"Record {body}: {counts}.", rules["legend"], rules["precedence"], *lines])

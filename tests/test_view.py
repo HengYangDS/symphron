@@ -283,16 +283,11 @@ class Projection(unittest.TestCase):
             self.ledgers.questions,
             self.ledgers.readings,
             budget=budget,
-            now=at(1),
         )
 
     def test_the_header_names_its_source(self):
-        import hashlib
-
-        result = self.run_projection()
-        first = result.text.splitlines()[0]
-        self.assertIn(str(self.body), first)
-        self.assertIn(hashlib.sha256(self.body.read_bytes()).hexdigest()[:8], first)
+        first = self.run_projection().text.splitlines()[0]
+        self.assertEqual(first, f"Record {self.body}: 2 items.")
 
     def test_a_projection_with_the_body_deleted(self):
         before = self.run_projection().text
@@ -309,13 +304,12 @@ class Projection(unittest.TestCase):
             self.run_projection().text,
             projected(
                 self.body,
-                "2 items, 0 shortened, 0 cut",
-                "## Basis",
-                "- G-1 goal: 「keep my words in front of the agent」",
-                "## To confirm",
-                "- G-1 reading (not restated): every instruction stays in front of the agent"
-                " through long work.",
-                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+                "2 items",
+                "## Goals",
+                "- G-1 「keep my words in front of the agent」 → every instruction stays in front"
+                " of the agent through long work.",
+                "## Decisions",
+                "- D-1 unverified 「先不换」",
             ),
         )
 
@@ -348,13 +342,12 @@ class Projection(unittest.TestCase):
             self.run_projection().text,
             projected(
                 self.body,
-                "2 items, 0 shortened, 0 cut",
-                "## Basis",
-                "- G-1 goal: 「keep my words in front of the agent」",
-                "- G-1 reading (confirmed): every instruction stays in front of the agent through"
-                " long work.",
-                "## To confirm",
-                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+                "2 items",
+                "## Goals",
+                "- G-1 「keep my words in front of the agent」 → (confirmed) every instruction"
+                " stays in front of the agent through long work.",
+                "## Decisions",
+                "- D-1 unverified 「先不换」",
             ),
         )
 
@@ -363,13 +356,12 @@ class Projection(unittest.TestCase):
             self.run_projection().text,
             projected(
                 self.body,
-                "2 items, 0 shortened, 0 cut",
-                "## Basis",
-                "- G-1 goal: 「keep my words in front of the agent」",
-                "## To confirm",
-                "- G-1 reading (not restated): every instruction stays in front of the agent"
-                " through long work.",
-                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+                "2 items",
+                "## Goals",
+                "- G-1 「keep my words in front of the agent」 → every instruction stays in front"
+                " of the agent through long work.",
+                "## Decisions",
+                "- D-1 unverified 「先不换」",
             ),
         )
 
@@ -402,22 +394,22 @@ class Projection(unittest.TestCase):
             self.run_projection().text,
             projected(
                 self.body,
-                "2 items, 0 shortened, 0 cut",
-                "## Basis",
-                "- G-1 goal: 「keep my words in front of the agent」",
-                "## To confirm",
-                "- D-1 decision, words unverified: 「先不换」 (Bitwarden stays)",
+                "2 items",
+                "## Goals",
+                "- G-1 「keep my words in front of the agent」",
+                "## Decisions",
+                "- D-1 unverified 「先不换」",
             ),
         )
 
     def test_an_item_that_is_done_is_not_projected(self):
         text = self.run_projection().text
-        # exactly the body's active items, each on its own lines
+        # exactly the body's active items, each on its own line
         self.assertEqual(
             {line.split()[1] for line in text.splitlines() if line.startswith("- ")},
             {"G-1", "D-1"},
         )
-        self.assertIn("; 2 items, ", text.splitlines()[0])
+        self.assertTrue(text.splitlines()[0].endswith(": 2 items."), text)
 
     def test_within_budget(self):
         result = self.run_projection()
@@ -425,21 +417,18 @@ class Projection(unittest.TestCase):
 
     def test_over_budget(self):
         full = self.run_projection()
-        result = self.run_projection(budget=len(full.text) - 20)
-        self.assertEqual(result.shortened, 1)
-        self.assertEqual(result.cut, 0)
-        self.assertLessEqual(len(result.text), len(full.text) - 20)
-        tight = self.run_projection(budget=len(result.text) - 40)
-        self.assertEqual(tight.cut, 1)
-        # the decision is cut before the goal, which stays shortened
+        # the counts and the command in the header cost more than one reading gives back, so the
+        # decision goes with it; the goal stays, without its reading
+        tight = self.run_projection(budget=len(full.text) - 1)
+        self.assertEqual((tight.shortened, tight.cut), (1, 1))
+        self.assertLessEqual(len(tight.text), len(full.text) - 1)
         self.assertEqual(
             tight.text,
             projected(
                 self.body,
-                "1 items, 1 shortened, 1 cut",
-                "## Basis",
-                "- G-1 goal: 「keep my words in front of the agent」",
-                "## To confirm",
+                "1 item, 1 without its reading, 1 left out",
+                "## Goals",
+                "- G-1 「keep my words in front of the agent」",
             ),
         )
 
@@ -464,7 +453,8 @@ class Projection(unittest.TestCase):
 ### D-1 · decision · active
 
 - Words: 「先不换」 (Bitwarden stays).
-- Reading (inference, likely): Bitwarden stays the password manager for now.
+- Reading (inference, likely): Bitwarden stays the password manager for now, on every computer that
+  the person uses, and so on.
 
 ## Goals
 
@@ -473,20 +463,17 @@ class Projection(unittest.TestCase):
 - Words: 「keep my words in front of the agent」.
 """
         full = self.run_projection(body=body).text
-        reading = next(line for line in full.splitlines() if line.startswith("- D-1 reading"))
-        shortened = len(full) - len(reading) - 1
-        result = self.run_projection(body=body, budget=shortened - 1)
-        # the decision shortened first is the one cut, and the header counts it once, as cut
+        result = self.run_projection(body=body, budget=len(full) - 1)
+        # its words do not tell, so its reading is not given up: the whole decision is
         self.assertEqual((result.shortened, result.cut, result.exceeded), (0, 1, False))
-        self.assertLessEqual(len(result.text), shortened - 1)
+        self.assertLessEqual(len(result.text), len(full) - 1)
         self.assertEqual(
             result.text,
             projected(
                 self.body,
-                "1 items, 0 shortened, 1 cut",
-                "## Basis",
-                "- G-1 goal: 「keep my words in front of the agent」",
-                "## To confirm",
+                "1 item, 1 left out",
+                "## Goals",
+                "- G-1 「keep my words in front of the agent」",
             ),
         )
 

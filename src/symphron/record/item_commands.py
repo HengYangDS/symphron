@@ -528,6 +528,15 @@ def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
         return len(items), kept
 
 
+def show_item(ledgers: Path, ident: str) -> str:
+    """One item as the body writes it, whole."""
+    require_ledger(ledgers)
+    items = load(ledgers)
+    if ident not in items:
+        raise ItemFault(f"no item {ident} in the record")
+    return render({ident: items[ident]}, latest_texts(ledgers)).split("\n\n", 1)[1].rstrip("\n")
+
+
 def list_items(ledgers: Path) -> list[dict]:
     """One entry per item in ledger order: its id, level, state and where it applies."""
     require_ledger(ledgers)

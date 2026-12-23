@@ -25,7 +25,8 @@ class ProjectionOrder(unittest.TestCase):
         self.body.write_text(
             "".join(
                 f"### {level[0].upper()}-{n} · {level} · active\n\n"
-                f"- Words: 「the {level} number {n}」\n- Reading: what {level} {n} asks for\n"
+                f"- Words: 「the words of {level} number {n}」\n"
+                f"- Reading: what {level} {n} asks for\n"
                 f"{NEEDS[level]}\n"
                 for level in reversed(ORDER)
                 for n in (1, 2)
@@ -45,8 +46,8 @@ class ProjectionOrder(unittest.TestCase):
         ).text
         return (
             len(text),
-            set(re.findall(r"(?m)^- (\w-\d) \w+, words", text)),
-            set(re.findall(r"(?m)^- (\w-\d) reading", text)),
+            set(re.findall(r"(?m)^- (\w-\d) ", text)),
+            set(re.findall(r"(?m)^- (\w-\d) .*→", text)),
         )
 
     def test_items_are_given_up_from_the_oldest_decision_to_the_newest_constraint(self):

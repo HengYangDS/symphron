@@ -24,6 +24,10 @@ session_record = "{session}.jsonl"
 # reference and in the session records of client 2.1.355.
 context_limit = 10000
 
+# The system entry the client writes when a turn ends, after its stop hooks ran. Read in the session
+# records of client 2.1.355.
+turn_end = "stop_hook_summary"
+
 # Values of `turnOrigin` that mark a generated turn when a record has no `origin`. `peer` states a
 # sender, not a generated turn; a record from a peer without an origin is left pending.
 generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "task_notification"]
