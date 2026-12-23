@@ -278,10 +278,16 @@ class QuestionLog(unittest.TestCase):
             self.read(assistant("a-1", {"type": "hologram", "data": "x"}))
         self.assertIn("hologram", str(raised.exception))
 
-    def test_a_record_that_appears_twice_stops_the_run(self):
+    def test_a_record_stated_again_is_logged_once(self):
         record = assistant("a-1", text("我这样理解：x [D-1 v1]"))
+        log = self.read(record, record | {"slug": "a-field-of-the-client"})
+        self.assertEqual(len(log.questions), 1)
+        self.assertEqual(log.counts["stated again"], 1)
+
+    def test_a_record_stated_again_with_another_content_stops_the_run(self):
+        first, other = (assistant("a-1", text(f"我这样理解：{x} [D-1 v1]")) for x in "xy")
         with self.assertRaises(UnknownFormat) as raised:
-            self.read(record, record)
+            self.read(first, other | {"timestamp": first["timestamp"]})
         self.assertIn("twice", str(raised.exception))
 
     def test_a_restatement_body_that_contains_a_phrase_is_logged_whole(self):

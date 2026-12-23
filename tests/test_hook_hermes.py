@@ -4,6 +4,7 @@ update from Hermes's own store, and how failures stay visible; on invented recor
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -39,7 +40,7 @@ class HermesHook(unittest.TestCase):
         adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.store = store(
             root,
-            [session()],
+            [session(cwd=str(root / "docs"))],
             [{"content": "Keep the public API unchanged."}],
         )
         self.configure()
@@ -76,31 +77,76 @@ class HermesHook(unittest.TestCase):
 
     def test_a_turn_gives_the_projection_its_directory_and_message(self):
         self.add_task("T-1", ["src"])
-        root = Path(self.folder.name)
         output = handle_hermes(
-            self.payload(cwd=str(root / "docs"), extra={"user_message": "look at `../src/app.py`"}),
+            self.payload(extra={"user_message": "look at `../src/app.py`"}),
             self.home,
             store=self.store,
         )
         self.assertIn("- T-1 ", output["context"])
         output = handle_hermes(
-            self.payload(cwd=str(root / "docs"), extra={"user_message": "nothing here"}),
+            self.payload(extra={"user_message": "nothing here"}),
             self.home,
             store=self.store,
         )
         self.assertNotIn("- T-1 ", output["context"])
         self.assertIn(" 1 more applies elsewhere: ", output["context"])
 
+    def by_directory(self, *rows, cwd="/the/clients/own", event="pre_llm_call", **more):
+        """The output of one event for a record with a scope and a store with these session rows."""
+        root = Path(self.folder.name).resolve()
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\nscope = ["{root}/work"]\n'
+            'until = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        self.store.unlink(missing_ok=True)
+        self.store = store(root, rows, [{"content": "Keep the public API unchanged."}])
+        payload = self.payload(event, cwd=cwd, extra={"is_first_turn": True, "user_message": "x"})
+        return handle_hermes(payload, self.home, store=self.store, **more)
+
+    def test_a_conversation_has_the_directory_of_the_store_and_not_of_the_client(self):
+        work = str(Path(self.folder.name).resolve() / "work" / "app")
+        self.add_task("T-1", [work])
+        self.assertIn("- T-1 ", self.by_directory(session(cwd=work))["context"])
+        self.by_directory(session(cwd=work), event="post_llm_call")
+        words = [entry["text"] for entry in entries(self.ledgers / "words.jsonl")]
+        self.assertEqual(words, ["Keep the public API unchanged."])
+        self.assertIsNone(self.by_directory(session(cwd=work), cwd=None, event="post_llm_call"))
+
+    def test_a_conversation_outside_every_scope_names_its_own_directory(self):
+        line = self.by_directory(session(cwd="/another/place"))["context"]
+        self.assertIn("no record covers /another/place;", line)
+
+    def test_a_conversation_without_a_directory_is_in_none(self):
+        work = str(Path(self.folder.name).resolve() / "work")
+        for empty in (None, ""):
+            self.assertIsNone(self.by_directory(session(cwd=empty)))
+            self.assertIsNone(self.by_directory(session(cwd=empty), cwd=work))
+
+    def test_the_payload_decides_where_the_store_states_nothing(self):
+        work = str(Path(self.folder.name).resolve() / "work")
+        self.assertIn(
+            "- D-1 ", self.by_directory(session(session_id="another"), cwd=work)["context"]
+        )
+        db = sqlite3.connect(self.store)
+        db.execute("ALTER TABLE sessions DROP COLUMN cwd")
+        db.commit()
+        db.close()
+        payload = self.payload(cwd=work)
+        self.assertIn("- D-1 ", handle_hermes(payload, self.home, store=self.store)["context"])
+        self.store.unlink()
+        self.assertIn("- D-1 ", handle_hermes(payload, self.home, store=self.store)["context"])
+
     def test_a_payload_value_that_is_not_text_is_passed_as_none(self):
         self.add_task("T-1", ["src"])
-        root = Path(self.folder.name)
-        output = handle_hermes(self.payload(cwd=5), self.home, store=self.store)
+        absent = Path(self.folder.name) / "absent.db"
+        output = handle_hermes(self.payload(cwd=5), self.home, store=absent)
         self.assertIn("- T-1 ", output["context"])
         self.assertNotIn("elsewhere", output["context"])
         for extra in ("x", {"user_message": 5}):
             with self.subTest(extra=extra):
                 output = handle_hermes(
-                    self.payload(cwd=str(root / "docs"), extra=extra),
+                    self.payload(extra=extra),
                     self.home,
                     store=self.store,
                 )

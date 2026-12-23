@@ -32,6 +32,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 - Claude Code: a message that arrives while a turn still runs no longer brings the line that words are
   not stored. The end of a turn is read from the session's record.
+- Hermes 1.0: a conversation is served by its own directory, which is read from Hermes's session store.
+  The hook was given the directory of Hermes's gateway, so conversations of a record with a scope
+  received no projection and nothing said in them was stored. What was said in one before is stored at
+  the end of its next turn.
+- Four forms that clients write no longer keep a whole conversation out: a Claude Code file that holds
+  its history twice (a record stated again unchanged is taken once), Hermes's injected notices and its
+  row of a message that the safety filter refused, which is kept as typed, Hermes's sub-agent sessions,
+  and Codex's notice of a sub-agent.
 - An item that was put off, or taken up again, is told to the sessions that hold it.
 - A changed note on when words were said no longer sends the item again.
 

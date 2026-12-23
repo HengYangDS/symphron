@@ -69,7 +69,7 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
     try:
         db.execute(
             f"CREATE TABLE sessions (id TEXT {session_key}, source TEXT NOT NULL, "
-            "model_config TEXT)"
+            "model_config TEXT, cwd TEXT)"
         )
         db.execute(
             f"CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, {', '.join(columns)})"
@@ -77,8 +77,8 @@ def store(folder, sessions, messages, *, drop_column=None, session_key="PRIMARY 
         db.execute("CREATE INDEX idx_messages_session_id ON messages(session_id, id)")
         for session in sessions:
             db.execute(
-                "INSERT INTO sessions VALUES (?, ?, ?)",
-                (session["id"], session["source"], session.get("model_config")),
+                "INSERT INTO sessions VALUES (?, ?, ?, ?)",
+                [session.get(name) for name in ("id", "source", "model_config", "cwd")],
             )
         _rows(db, columns, 1, messages)
         db.commit()

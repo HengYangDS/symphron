@@ -58,7 +58,7 @@ class Extraction:
     counts: Counter = field(default_factory=Counter)
     left_out: Counter = field(default_factory=Counter)  # reason -> user-role records not returned
     unreadable_lines: int = 0
-    returned: set = field(default_factory=set, repr=False)  # what identifies each returned message
+    returned: dict = field(default_factory=dict, repr=False)  # identity -> source, sha256
 
 
 def _stops_on_an_unexpected_shape(extract):
@@ -187,19 +187,22 @@ def _keep(
     unique=None,
     **more,
 ) -> None:
-    """Return a message. `unique` is what identifies it where the record id alone does;
-    otherwise the record id, its time and, for an answer of a form, its question do."""
+    """Return a message, once if the record states it again. `unique` is what identifies it where
+    the record id alone does; otherwise the record id, its time and, for an answer of a form, its
+    question do."""
     if not all(isinstance(value, str) and value for value in (session, message_id, timestamp)):
         raise UnknownFormat(
             f"{agent} message {message_id!r} lacks an id, a session or a time, "
             "so it cannot be cited"
         )
     identity = unique or (session, message_id, timestamp, more.get("question"))
-    if identity in result.returned:
-        raise UnknownFormat(f"{agent} message {message_id!r} would be returned twice")
-    result.returned.add(identity)
-    result.counts[source] += 1
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if identity in result.returned:
+        if result.returned[identity] == (source, digest):
+            return _leave_out(result, "stated again")
+        raise UnknownFormat(f"{agent} message {message_id!r} is stated twice and differs")
+    result.returned[identity] = (source, digest)
+    result.counts[source] += 1
     result.messages.append(
         Message(source, text, digest, agent, session, message_id, timestamp, evidence, **more)
     )

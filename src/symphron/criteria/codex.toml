@@ -1,7 +1,7 @@
 # What a Codex session log states about who sent a message.
 # Checked against logs written by the client versions listed here.
 agent = "codex"
-checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0"]
+checked_versions = ["0.169.0", "0.169.0-alpha.11.1", "0.169.1", "0.170.0", "0.179.0", "0.180.0"]
 # The client version a session header states; a header from a version outside `checked_versions`
 # is counted, and its records are still read.
 client_version_field = "cli_version"
@@ -22,6 +22,7 @@ injected_kinds = [
   "agents_md.instructions",
   "environments.environment_context",
   "goal.internal_context",
+  "multi_agent.subagent_notification",
   "skills.selected_skill_instructions",
 ]
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import functools
 import hashlib
+import json
 import re
 import tomllib
 from collections import Counter
@@ -139,7 +140,7 @@ class ClaudeCodeQuestions:
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
         self.phrases = tuple(rules["restatement_phrases"])
-        self.read: set[tuple] = set()
+        self.read: dict[tuple, str] = {}  # each record's identity -> the hash of its content
         # copied, so that feeding never changes the state the caller passed in
         self.held: list[dict] = copy.deepcopy(list((state or {}).get("held") or []))
 
@@ -276,12 +277,16 @@ class ClaudeCodeQuestions:
             self.log.counts["not shown"] += 1
             return
         identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
+        content = hashlib.sha256(json.dumps(blocks).encode("utf-8")).hexdigest()
         if identity in self.read:
+            if self.read[identity] == content:
+                self.log.counts["stated again"] += 1
+                return
             raise UnknownFormat(
-                f"assistant record {record.get('uuid')!r} appears twice, "
-                "so what it showed would be logged twice"
+                f"assistant record {record.get('uuid')!r} appears twice and differs, "
+                "so what it showed cannot be told"
             )
-        self.read.add(identity)
+        self.read[identity] = content
         items, awaits = [], []
         for block in blocks:
             if block.get("type") == "text":
