@@ -161,7 +161,7 @@ entries there that are not Symphron's. It SHALL change nothing.
 
 ### Requirement: Hermes's hook entries are written as YAML lines the command owns
 
-The command SHALL write Hermes's two delivery entries — `pre_llm_call` and `post_llm_call`, each
+The command SHALL write Hermes's three delivery entries — `pre_llm_call`, `post_llm_call` and `on_session_end`, each
 the command `symphron hook hermes` with a timeout — into the `hooks:` mapping of
 `~/.hermes/config.yaml`, beside whatever entries another tool already holds there, and SHALL remove
 only those entries, and the event keys its own run created, on uninstall.
@@ -187,7 +187,7 @@ only those entries, and the event keys its own run created, on uninstall.
 #### Scenario: An uninstall after the file drifted
 
 - **WHEN** the file changed after the run, so its recorded bytes cannot be restored
-- **THEN** the uninstall removes only Symphron's two entries and the event keys the run created, and
+- **THEN** the uninstall removes only Symphron's three entries and the event keys the run created, and
   reports the file with its recorded and current hashes
 
 ### Requirement: The check reports whether each agent will run Symphron's entries

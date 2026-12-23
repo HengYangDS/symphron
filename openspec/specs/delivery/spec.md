@@ -176,7 +176,8 @@ At the end of each turn the Claude Code hook SHALL store what is new in the sess
 #### Scenario: An update stopped before it finished
 
 - **WHEN** an update is stopped from outside after it started
-- **THEN** its status still says it started and has not finished, and the next projection says so
+- **THEN** its status still says it started and has not finished, and the first prompt after the update's
+  time limit says so
 
 #### Scenario: An update that reaches its time limit
 
@@ -613,11 +614,11 @@ cannot be brought up to date SHALL be dropped.
 
 ### Requirement: A later prompt states trouble with the ledgers
 
-A later prompt SHALL say that the session's last update failed, did not finish or cannot be read, or that
-a turn ended without one, each time until an update succeeds; and SHALL say what is left to read when
-that changed since it was last told. Where the client's criteria name the entry that ends a turn, a turn
-counts as ended only when the session's record holds that entry after the session's previous prompt; for
-other clients every prompt counts as following an ended turn.
+A later prompt SHALL say that the session's last update failed, ran past its time limit or cannot be read,
+or that a turn ended without one, each time until an update succeeds; and SHALL say what is left to read
+when that changed. Where the client's criteria name the entry that ends a turn, a turn counts as ended only
+when the session's record holds that entry after the previous prompt; for other clients every prompt counts
+as following an ended turn.
 
 #### Scenario: A failed update
 
@@ -662,3 +663,40 @@ payload's directory SHALL count only when there is no store, no such column or n
 - **WHEN** the store is there and is locked, damaged or holds a value that is not text
 - **THEN** a record that names the session and declares no scope still serves it; otherwise, when a record
   declares a scope, the turn begins with a line naming the failure and nothing is projected
+
+### Requirement: A turn that did not end well is stored too
+
+The hooks SHALL update the ledgers at the end of a turn whichever way it ended, on every event by which the
+client states one: for Claude Code `Stop`, `StopFailure` and `Interrupt`, for Codex `Stop` and `Interrupt`,
+for Hermes `post_llm_call` and `on_session_end`. A second event of one turn SHALL store nothing twice.
+
+#### Scenario: A turn that ends in an API error
+
+- **WHEN** Claude Code runs `StopFailure` for a served session
+- **THEN** what the person typed in the turn is stored, and the hook prints nothing
+
+#### Scenario: A turn that the person interrupts
+
+- **WHEN** Claude Code or Codex runs `Interrupt` for a served session
+- **THEN** what the person typed in the turn is stored, and the hook prints nothing
+
+#### Scenario: A Hermes turn without an answer
+
+- **WHEN** Hermes runs `on_session_end` after a turn for which it did not run `post_llm_call`
+- **THEN** what the person typed in the turn is stored
+
+#### Scenario: A Hermes turn that was stored already
+
+- **WHEN** Hermes runs `on_session_end` after `post_llm_call` of the same turn stored its words
+- **THEN** each message of the turn is stored once
+
+#### Scenario: The mark of an interruption
+
+- **WHEN** the client writes into the session's record that a turn was interrupted, as a message of the user's
+  role
+- **THEN** the mark is left out and the messages around it are stored
+
+#### Scenario: A message right after an interruption
+
+- **WHEN** a prompt arrives while the update of the interrupted turn is within its time limit
+- **THEN** the prompt says nothing of it, and a later prompt says that it did not finish if it did not
