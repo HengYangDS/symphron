@@ -73,33 +73,40 @@ def hermes_directory(store: Path, session: str, stated: object) -> object:
     return (rows[0][0] or None) if rows else stated
 
 
-# A private chat on a channel the criteria list: one person, in a chat of that person's id.
-_CHAT = (
-    "s.chat_type = 'dm' AND s.chat_id != '' AND s.chat_id = s.user_id "
-    "AND COALESCE(s.cwd, '') = '' AND s.source IN ({})"
-)
+def chat_sources() -> list[str]:
+    """The messaging channels whose private chats a record may name."""
+    return _criteria("hermes")["chat_sources"]
 
 
-def _chat() -> str:
-    return _CHAT.format(", ".join(f"'{name}'" for name in _criteria("hermes")["chat_sources"]))
+def _direct() -> str:
+    """The condition on a session row of a chat that is no group, on one of these channels."""
+    sources = ", ".join(f"'{name}'" for name in chat_sources())
+    return (
+        "s.chat_type = 'dm' AND s.chat_id != '' AND COALESCE(s.cwd, '') = '' "
+        f"AND s.source IN ({sources})"
+    )
 
 
 def hermes_chat(store: Path, session: str) -> str | None:
-    """The private chat a session belongs to, as `<source>:<chat id>`; None when it is in none."""
-    query = f"SELECT s.source || ':' || s.chat_id FROM sessions s WHERE s.id = ? AND {_chat()}"
-    rows = _ask(store, query, (session,))
+    """The private chat a session belongs to, as `<source>:<chat id>`; None when it is in none. A
+    chat with one person has that person's id, which tells it from a group stated as `dm`."""
+    query = "SELECT s.source || ':' || s.chat_id FROM sessions s WHERE s.id = ? "
+    rows = _ask(store, f"{query} AND s.chat_id = s.user_id AND {_direct()}", (session,))
     return rows[0][0] if rows else None
 
 
-def hermes_chats(store: Path) -> list[tuple[str, int]]:
-    """Every private chat in which a message was typed, and how many were."""
-    return _ask(
+def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
+    """Every such chat in which a message was typed, how many were, and whether it has the id of
+    the person in it, without which it is not served."""
+    rows = _ask(
         store,
-        "SELECT s.source || ':' || s.chat_id, COUNT(DISTINCT m.message_uid) FROM sessions s "
-        f"JOIN messages m ON m.session_id = s.id WHERE {_chat()} AND m.role = 'user' "
+        "SELECT s.source || ':' || s.chat_id, COUNT(DISTINCT m.message_uid), "
+        "MAX(COALESCE(s.chat_id = s.user_id, 0)) FROM sessions s "
+        f"JOIN messages m ON m.session_id = s.id WHERE {_direct()} AND m.role = 'user' "
         "AND m.display_kind IS NULL AND m.observed = 0 AND m._compressed_summary = 0 "
         "GROUP BY 1 ORDER BY 1",
     )
+    return [(chat, typed, bool(own)) for chat, typed, own in rows]
 
 
 def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:

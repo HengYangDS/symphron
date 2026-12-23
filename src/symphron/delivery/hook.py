@@ -367,10 +367,7 @@ def handle_hermes(
         return (
             {
                 # the fault may name a chat or the setting, and someone else may write in this one
-                "context": (
-                    "symphron: its configuration cannot be used, so no record is projected; "
-                    "`symphron install --check` names the fault."
-                )
+                "context": "symphron: its configuration cannot be used; no record is projected."
             }
             if projects
             else None

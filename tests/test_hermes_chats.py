@@ -111,6 +111,20 @@ class HermesChats(unittest.TestCase):
                 self.turn(row, event="post_llm_call")
         self.assertEqual(self.words(), [])
 
+    def test_a_channel_that_was_not_looked_at_is_refused(self):
+        self.declare(chats=("slack:peer-1",))
+        with self.assertRaisesRegex(ConfigFault, "slack.* wecom, weixin"):
+            records(self.home, date(2031, 1, 2))
+        self.declare()
+        self.turn(chat(source="slack"))
+        self.assertIsNone(hermes_chat(self.store, SESSION))
+
+    def test_a_record_without_a_scope_serves_the_chat_it_names(self):
+        table = self.table.replace(f'scope = ["{self.root}/invented"]', 'sessions = ["another"]')
+        self.assertNotEqual(table, self.table)
+        (self.home / "config.toml").write_text(table, encoding="utf-8")
+        self.assertIn("- D-1 ", self.turn(chat()))
+
     def test_a_directory_decides_before_the_chat(self):
         self.assertNotIn("D-1", self.turn(chat(cwd="/another/place")))
 
@@ -128,8 +142,8 @@ class HermesChats(unittest.TestCase):
             (self.home / "config.toml").write_text(table, encoding="utf-8")
             for row in (chat("2"), chat("2", chat_type="group")):
                 text = self.turn(row)
-                self.assertIn("symphron install --check", text)
-                for told in ("config.toml", "chats", "weixin", str(self.home)):
+                self.assertIn("configuration cannot be used", text)
+                for told in ("--check", "config.toml", "chats", "weixin", str(self.home)):
                     self.assertNotIn(told, text)
 
     def test_a_locked_store_is_an_error_and_no_foreign_chat(self):
@@ -182,7 +196,10 @@ class HermesChats(unittest.TestCase):
             chat("3", cwd="/x", session_id="d"),
         ]
         rows += [chat("4", chat_type="group", session_id="e"), chat("5", session_id="f")]
-        said = [{"content": "One.", "session_id": ident} for ident in (SESSION, "b", "c", "d", "e")]
+        rows += [chat("6", user_id="system:handoff", session_id="g")]
+        said = [
+            {"content": "One.", "session_id": ident} for ident in (SESSION, "b", "c", "d", "e", "g")
+        ]
         said += [
             {"content": "[a job ended]", "session_id": "b", "display_kind": "hidden"},
             {"content": "[a job ended]", "session_id": "f", "display_kind": "hidden"},
@@ -192,7 +209,10 @@ class HermesChats(unittest.TestCase):
             {"content": "An answer.", "session_id": "b", "role": "assistant"},
         ]
         store(hermes, rows, said)
-        self.assertEqual(check(self.root, self.home)["chats"], [("weixin:peer-2", 3)])
+        self.assertEqual(
+            check(self.root, self.home)["chats"],
+            [("weixin:peer-2", 3, True), ("weixin:peer-6", 1, False)],
+        )
         out = io.StringIO()
         with (
             mock.patch.dict(
@@ -204,10 +224,11 @@ class HermesChats(unittest.TestCase):
             main(["record", "status"])
         self.assertIn("weixin:peer-2: 3 messages, served by no record", out.getvalue())
         self.assertIn(f"chats: {CHAT}", out.getvalue())
+        self.assertIn("weixin:peer-6: 1 message; no record can serve it", out.getvalue())
         self.declare(chats=(CHAT, "weixin:peer-2"))
-        self.assertEqual(check(self.root, self.home)["chats"], [])
+        self.assertEqual(len(check(self.root, self.home)["chats"]), 1)
         self.declare(until="2020-12-31")
-        self.assertEqual(len(check(self.root, self.home)["chats"]), 2)
+        self.assertEqual(len(check(self.root, self.home)["chats"]), 3)
         with mock.patch("symphron.install.check.hermes_chats", side_effect=sqlite3.Error("odd")):
             self.assertEqual(check(self.root, self.home)["chats_fault"], "odd")
         (hermes / "state.db").unlink()

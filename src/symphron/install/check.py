@@ -203,7 +203,7 @@ def check(
     }
     store, chats, chats_fault = home / ".hermes" / "state.db", [], None
     try:
-        chats = [found for found in hermes_chats(store) if found[0] not in served]
+        chats = [each for each in hermes_chats(store) if each[0] not in served or not each[2]]
     except sqlite3.Error as fault:
         chats_fault = str(fault)
     runs = _runs(state)

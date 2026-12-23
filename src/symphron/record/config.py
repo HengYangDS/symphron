@@ -12,6 +12,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from ..extraction import chat_sources
 from ..reading import replace_file
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -149,6 +150,12 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                 f"record {name!r} has a `chats` that is not a list of `<source>:<chat id>` "
                 f"(found {chats!r})"
             )
+        for chat in chats or ():
+            if chat.partition(":")[0] not in chat_sources():
+                raise ConfigFault(
+                    f"record {name!r} names the chat {chat!r}; the sources whose chats can be "
+                    f"served are {', '.join(chat_sources())}"
+                )
         scope = table.get("scope")
         if scope is not None and not (
             isinstance(scope, list) and scope and all(isinstance(s, str) and s for s in scope)

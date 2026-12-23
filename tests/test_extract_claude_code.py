@@ -482,12 +482,22 @@ class ExtractClaudeCode(unittest.TestCase):
             user(f"{tag}output{tag.replace('<', '</')}", f"g-{number}", origin={"kind": "human"})
             for number, tag in enumerate(prefixes)
         ]
-        for number, why in enumerate(("]", " for tool use]")):
-            records.append(user(f"[Request interrupted by user{why}", f"i-{number}"))
         result = self.run_on(records)
 
         self.assertEqual(result.messages, [])
-        self.assertEqual(result.left_out, {"starts with a prefix the client writes": 6})
+        self.assertEqual(result.left_out, {"starts with a prefix the client writes": 4})
+
+    def test_only_the_whole_mark_of_an_interruption_is_left_out(self):
+        marks = ("[Request interrupted by user]", "[Request interrupted by user for tool use]")
+        typed = f"{marks[0]} keeps coming up. Fix it today."
+        records = [user(mark, f"i-{number}") for number, mark in enumerate(marks)]
+        records.append(user(typed, "i-9", origin={"kind": "human"}))
+        blocks = [{"type": "text", "text": text} for text in (marks[0], " Go on.")]
+        records.append(user(blocks, "i-10", origin={"kind": "human"}))
+        result = self.run_on(records)
+
+        self.assertEqual([m.text for m in result.messages], [typed, f"{marks[0]} Go on."])
+        self.assertEqual(result.left_out, {"a mark the client writes": 2})
 
 
 if __name__ == "__main__":
