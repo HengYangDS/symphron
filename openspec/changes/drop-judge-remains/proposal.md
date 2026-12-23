@@ -8,8 +8,8 @@ among the JSON texts the product reads.
 ## What Changes
 
 - The docstring of `answer_text` states only what the function does.
-- The scenario "Deeper than the limit, on any supported interpreter" lists the JSON texts the
-  product reads today.
+- The scenario "Deeper than the limit, on any supported interpreter" no longer lists a judge sidecar
+  answer.
 
 ## Capabilities
 
