@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
 ### Fixed
 
 - Claude Code: an answer to a multi-select question, which the client records as a list, is stored as
