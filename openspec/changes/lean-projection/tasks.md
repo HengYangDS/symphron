@@ -12,12 +12,16 @@
 - [x] 2.2 Expect a waiting message to be listed once, with the command filled in.
 - [x] 2.3 Expect no word of a lapse for a message that arrives during a turn, and one for a turn that
       ended without an update.
+- [x] 2.4 Expect messages that a projection had no room for at the next prompt; done when the test fails
+      before and passes after.
 
 ## 3. Documents and measurement
 
 - [x] 3.1 Bring guides, cases and `CHANGELOG.md` in line; done when the guide tests pass.
 - [x] 3.2 Measure a large real record before and after at the same budget; done when no item is left out
       that was shown before and more items keep their reading.
+- [x] 3.3 Ask a small model the same questions about the old and the new text of an invented record; done
+      when the new text brings no wrong answer that the old one does not.
 
 ## 4. Verification
 

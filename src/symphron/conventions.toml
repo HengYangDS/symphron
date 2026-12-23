@@ -45,7 +45,7 @@ acknowledgement_max_length = 8
 projection_limit = 5
 excerpt_limit = 60
 
-# The agreement state (record format 3.1). An answer is matched on its whole text, trimmed, with whitespace
+# The agreement state. An answer is matched on its whole text, trimmed, with whitespace
 # runs collapsed and trailing sentence punctuation dropped, so "同意。" matches and "同意，但……" does not.
 [agreement]
 # A version restated this many of the person's messages ago, without an answer, shows as not contradicted.
@@ -72,8 +72,8 @@ question = "When you ask me to confirm a reading through the question control, n
 agree = "I confirm a reading only in Claude Code: by choosing a confirming answer in the question control, or, right after you restated one item, by sending a next message that is one of the confirming phrases. An answer is matched on its whole text, with letter case folded and trailing sentence punctuation dropped. In the question control, confirm: {confirm_answers}; reject (voids the reading): {reject_answers}; skip (leaves it as it was): {no_change_answers}; any other answer corrects the reading. A typed rejecting phrase right after one restatement leaves the reading awaiting an answer."
 approval = "Confirming a reading never approves an action. To ask me to approve an action of a reading, name its item and version in the question: {approval_form}; the answer approves it only when its whole text is one of: {approve_answers}."
 
-# The record body (record format 4): the grammar of its items. It is the grammar of the pilot lists on this
-# host, so a pilot list is a body as it stands. A heading of item depth that does not match stops the read.
+# The record body (record format 4): the grammar of its items. A heading of item depth that does not match
+# stops the read.
 [body]
 item_prefix = "### "
 section_prefix = "## "
@@ -86,7 +86,6 @@ reading_label = "Reading"
 applies_label = "Applies to"
 relations_label = "Relations"
 quote = '「([^」]*)」'
-gloss = '」 \(([^)]*)\)'
 item_id = '[A-Z]+-\d+'
 serves = '(?<![A-Za-z])[Ss]erves ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
 limited_by = '(?<![A-Za-z])(?:[Ll]imited|[Hh]eld back|[Ss]haped|[Gg]overned) by ((?:{id}(?:,\s*(?:and\s+)?|\s+and\s+|\s*[、&]\s*|\s*和\s*)?)+)'
@@ -115,5 +114,5 @@ reading_limit = 110
 telling_words = 12
 # The state of a reading that nobody was asked about; only the others are named.
 usual_state = "not restated"
-legend = "「」 holds the person's own words: act on them. → begins an agent's reading of them, unconfirmed unless marked: act on it only in ways that can be undone, and so with unverified words, which were not found among the stored messages. Change items only with `symphron item`."
-precedence = "In conflict: an item withdrawn or replaced does not count; then a decision not to reopen and any safety or credential boundary come first, then the later of the person's words, then goals over tasks."
+legend = "Before →, 「」 holds the person's own words: act on them. After → stands an agent's reading, whatever it quotes: unless marked (confirmed), act on it only in ways that can be undone, and so with unverified words, not found among the stored messages. Change items only with `symphron item`."
+precedence = "In conflict: a decision not to reopen and any safety or credential boundary come first, then the later of the person's words (the lines are not in order of time: look both items up), then goals over tasks."

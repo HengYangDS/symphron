@@ -532,6 +532,7 @@ def projected(body, counts, *lines):
     """The whole projection text of a body: what the header says of this projection, the two lines
     the conventions give every projection, then the given lines."""
     rules = conventions()["projection"]
-    if "without" in counts or "left out" in counts:
-        counts += "; one in full: `symphron item show --record NAME --id ID`"
-    return "\n".join([f"Record {body}: {counts}.", rules["legend"], rules["precedence"], *lines])
+    show = "One in full, with the times of its words: `symphron item show --record NAME --id ID`."
+    return "\n".join(
+        [f"Record {body}: {counts}. {show}", rules["legend"], rules["precedence"], *lines]
+    )

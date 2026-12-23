@@ -3,10 +3,10 @@
 ### Requirement: The projection separates basis from what is to be confirmed
 
 The projection SHALL show each item on one line under its level: the person's words between `「` and
-`」`, then `→` and the agent's reading. Words not found among the stored messages SHALL be marked
-`unverified`, and a reading in any state but the usual one, not restated, SHALL name its state. The
-header SHALL say what may be acted on: the person's words and confirmed readings, and the rest only in
-ways that can be undone.
+`」`, then `→` and the agent's reading. All that the record states of the item SHALL stand before `→`:
+`unverified` for words not found among the stored messages, a state of the item other than active, and
+a state of the reading other than the usual one. The header SHALL say what may be acted on: the words
+before `→` and confirmed readings, and the rest only in ways that can be undone.
 
 #### Scenario: A confirmed reading
 
@@ -36,12 +36,22 @@ ways that can be undone.
 #### Scenario: A reading cut to its first sentence
 
 - **WHEN** a reading has more than one sentence or is longer than its limit
-- **THEN** its beginning is shown, ending in `…`
+- **THEN** its beginning is shown, ending in `[…]`
+
+#### Scenario: A reading that claims a state
+
+- **WHEN** a reading that nobody confirmed begins with `(confirmed)` or quotes words between `「` and `」`
+- **THEN** the claim is shown as `[…]` and the quoted words between other quotation marks, after `→`
+
+#### Scenario: A deferred item
+
+- **WHEN** an item in the projection is deferred
+- **THEN** its line says so before the person's words
 
 #### Scenario: The header names its source
 
 - **WHEN** a projection is made
-- **THEN** its header names the record, and the command that prints one item in full when anything was given up
+- **THEN** its header names the record, and the command that prints one item in full with the times of its words
 
 ### Requirement: The projection keeps within its budget without losing what must not be cut
 
@@ -68,7 +78,7 @@ up.
 #### Scenario: Never-cut classes over budget
 
 - **WHEN** the items of the never-cut classes alone exceed the budget
-- **THEN** all of them are kept, shortened to their quotes, and the header says the budget was exceeded
+- **THEN** all of them are kept, without the readings of those whose words tell, and the header says the budget was exceeded
 
 #### Scenario: Words that do not tell
 
@@ -77,7 +87,7 @@ up.
 
 ### Requirement: The projection lists the person's messages without a destination
 
-The projection SHALL be followed, where the budget leaves room, by a section for own typed messages
+The projection SHALL be preceded, where the budget leaves room, by a section for own typed messages
 without a destination: those of the session it is made for since destinations were enabled, the most
 recent up to the conventions' limit with id, local time and excerpt; the command that sets one, with
 the agent and session filled in; and the count of all others with `destination list`. With none the
@@ -86,7 +96,7 @@ section is absent.
 #### Scenario: A new message without a destination
 
 - **WHEN** a prompt brings a projection and the person's message stored after the record's mark has no destination
-- **THEN** the section lists it with its id, client, local time and excerpt, and names the `destination set` command
+- **THEN** the section lists it with its id, local time and excerpt, and names the `destination set` command
 
 #### Scenario: Messages the rule or an agent destined
 
@@ -111,7 +121,7 @@ section is absent.
 #### Scenario: The budget leaves no room
 
 - **WHEN** the body's projection fills the budget
-- **THEN** the items are shortened and cut by the body's own rules and the section is shortened or omitted instead of displacing an item
+- **THEN** the items are shortened and cut by the body's own rules and the section is omitted instead of displacing an item
 
 #### Scenario: Messages typed in other sessions
 
@@ -134,27 +144,48 @@ version, and SHALL NOT read or write the body file. The same marks, budget and o
 - **WHEN** an item's state, level or words change by an item command and the projection runs
 - **THEN** the projection reflects the ledger's latest version
 
+### Requirement: The projection says how an item is changed
+
+The projection's header SHALL state that items are changed only with `symphron item`.
+
+#### Scenario: Any projection
+
+- **WHEN** a record is projected
+- **THEN** its header names `symphron item` as the only way to change an item
+
 ## ADDED Requirements
 
 ### Requirement: The projection says only what an agent can use
 
 The projection SHALL not show notes on when or where words were said, nor a relation to an item that it
-does not show. A limiting item that is shown SHALL be named on the line of the item it limits.
+does not show. A goal that an item serves and an item that limits it SHALL be named on its line when they
+are shown. The header SHALL say that the order of the lines is not the order in time.
 
 #### Scenario: A limit that is not shown
 
 - **WHEN** an item is limited by one item that the projection shows and one that it does not
 - **THEN** its line names the first and not the second
 
+#### Scenario: A goal that is shown
+
+- **WHEN** a task serves a goal that the projection shows
+- **THEN** the task's line names the goal
+
 ### Requirement: One item can be printed whole
 
-`symphron item show --record NAME --id ID` SHALL print the item as the generated body writes it, and
-SHALL refuse an id that the record does not hold.
+`symphron item show --record NAME --id ID` SHALL print the item as the generated body writes it, then the
+state of its reading and those of its words that were not found among the stored messages, and SHALL
+refuse an id that the record does not hold.
 
 #### Scenario: An item in the record
 
 - **WHEN** `item show` names an item of the record
 - **THEN** it prints the item's heading and every field, uncut, and with `--json` the same text
+
+#### Scenario: A reading that no longer stands
+
+- **WHEN** `item show` names an item whose latest reading was corrected
+- **THEN** the reading is printed, and the line after the item says that it was corrected
 
 #### Scenario: An unknown item
 

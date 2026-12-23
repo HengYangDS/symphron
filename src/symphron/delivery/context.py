@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from functools import partial
 from pathlib import Path
 
 from ..extraction import context_limit, conventions, turn_ended
@@ -97,11 +98,10 @@ def context_of(
         frame += (
             f" The session was {PROJECTED_STARTS[source]}: this replaces every earlier projection."
         )
-    before = None
-    if asked and not every_turn:
-        before = session_state.held(home, agent, session, name)
-    told = before or {}
-    projection = None
+    told = (session_state.held(home, agent, session, name) if asked else None) or {}
+    if every_turn:
+        told = {"prompt": told.get("prompt")}  # the rest was said in a text the client dropped
+    before, projection = told.get("items"), None
     try:
         ledgers.mkdir(parents=True, exist_ok=True)
         read = read_record(record["body"], *_ledgers(record), cwd=cwd, prompt=prompt)
@@ -110,17 +110,13 @@ def context_of(
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
         ended = turn_ended(agent, transcript, told["prompt"]) if told.get("prompt") else None
         trouble, unread = session_state.trouble(record, session, told, ended)
-        waiting, listed = destinations.section(
-            ledgers,
-            name,
-            agent=agent,
-            session=session,
-            words=read.rows,
-            told=told.get("waiting", []) if before is not None else None,
+        unfiled = partial(
+            destinations.section, ledgers, name, agent=agent, session=session, words=read.rows
         )
+        waiting, listed = unfiled(told=told.get("waiting"))
         news, names, held = [], [], held_items(read)
         if before is not None:
-            lines, gone, known, held = changes(read, before["items"])
+            lines, gone, known, held = changes(read, before)
             news, names = [*gone, *lines], [*known, *gone]
             if news:
                 news.insert(0, f"## Changed in record {name}: this is how these items stand now")
@@ -133,8 +129,10 @@ def context_of(
             top = _said(frame, trouble, names)
             projection = _fitted(record, read, budget, most - _units(top) - 1)
             left = min(budget, most - _units(top) - 1) - _units(projection.text) - 1
+            if before is not None:
+                waiting, listed = unfiled(told=None)  # the list it replaces is listed again
             if _units(_said(waiting)) > left:
-                waiting, listed = [], told.get("waiting", [])  # the next prompt lists them
+                waiting, listed = [], None  # the next prompt lists them
             context = _said(top, waiting, projection.text)
         else:
             context = _said(frame, said) if said else None
@@ -157,9 +155,8 @@ def context_of(
             "exceeded": projection.exceeded if projection else False,
         }
         context += _log(ledgers, entry)
-    if not every_turn:
-        kept = {"record": name, "items": held, "unread": unread, "waiting": listed}
-        session_state.hold(home, agent, session, kept | ({"prompt": now} if asked else {}))
+    kept = {"record": name, "items": held, "unread": unread, "waiting": listed}
+    session_state.hold(home, agent, session, kept | ({"prompt": now} if asked else {}))
     return context, projection
 
 
@@ -195,6 +192,6 @@ def deliver(
     if projection and (projection.cut or projection.exceeded):
         over = ", over budget" if projection.exceeded else ""
         output["systemMessage"] = (
-            f"symphron: {projection.cut} items of record {record['name']} did not fit{over}."
+            f"symphron: record {record['name']} does not fit: {projection.cut} left out{over}."
         )
     return output

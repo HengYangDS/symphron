@@ -134,10 +134,11 @@ def held(home: Path, agent: str, session: str, name: str) -> dict | None:
         session,
     ):
         return None
-    items = found.get("items")
+    items, waiting = found.get("items"), found.get("waiting") or []
     whole = isinstance(items, dict) and all(
         isinstance(mark, list) and len(mark) == 2 for mark in items.values()
     )
+    whole = whole and isinstance(waiting, list) and all(isinstance(w, str) for w in waiting)
     return found if whole else None
 
 
@@ -175,6 +176,8 @@ def trouble(
     updated, unread = status.get("updated_at"), reach(status).strip()
     late = not isinstance(updated, str) or (isinstance(asked, str) and updated < asked)
     if asked and late and ended is not False:
-        since = f"since {local_time(updated)}" if isinstance(updated, str) else "yet"
-        return f"A turn ended, and what was said in it is not stored: no update {since}.", unread
+        if isinstance(updated, str):
+            said = f"What was said since {local_time(updated)} is not stored yet"
+            return f"{said}: no ledger update ran after it.", unread
+        return "Nothing said in this session is stored yet: no ledger update ran.", unread
     return (unread if unread and unread != before.get("unread", "") else None), unread

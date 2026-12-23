@@ -15,7 +15,7 @@ messages each time, and says that words are not stored when a message merely arr
   are given up first.
 - Notes on when and where words were said, links to items that are not shown, the body's hash, and the
   time of an update that went well are no longer delivered. The body keeps them.
-- `symphron item show` prints one item in full; the header names it only when something was given up.
+- `symphron item show` prints one item in full, with the times of its words; the header always names it.
 - A waiting message is listed once in a conversation, with the agent and session filled into the
   command.
 - A later prompt says that a turn stored nothing only when the session's record shows that a turn ended.

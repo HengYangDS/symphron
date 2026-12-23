@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import test_extract_claude_code as claude_code
 import test_questions as questions
@@ -15,7 +16,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle
-from symphron.record import add, adopt, change, destinations, entries
+from symphron.record import Projection, add, adopt, change, destinations, entries
 
 SESSION = claude_code.SESSION
 BODY = """### D-1 · decision · active
@@ -141,7 +142,7 @@ class Hook(HookCase):
         self.assertEqual(output["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
         context = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Record invented: 1 item.", context)
-        self.assertIn("「Keep the public API unchanged.」", context.split("## To confirm")[0])
+        self.assertIn("「Keep the public API unchanged.」", context)
         logged = [
             json.loads(line)
             for line in (self.ledgers / "deliveries.jsonl").read_text().splitlines()
@@ -166,7 +167,13 @@ class Hook(HookCase):
             (self.home / "config.toml").read_text() + "budget = 200\n", encoding="utf-8"
         )
         output = self.run_hook("UserPromptSubmit")
-        self.assertIn("items of record invented did not fit", output["systemMessage"])
+        self.assertRegex(output["systemMessage"], r"record invented does not fit: \d+ left out")
+
+    def test_a_record_of_questions_over_its_budget_is_named_too(self):
+        projection = Projection("text", 0, 0, True)
+        with mock.patch("symphron.delivery.context._fitted", return_value=projection):
+            output = self.run_hook("UserPromptSubmit")
+        self.assertIn("does not fit: 0 left out, over budget.", output["systemMessage"])
 
     def test_the_record_cannot_be_read(self):
         self.write_transcript(

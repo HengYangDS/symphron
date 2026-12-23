@@ -3,7 +3,9 @@ for an agent; on invented bodies and ledgers only."""
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from test_state import Ledgers, at, projected, said, shown
 
@@ -15,6 +17,7 @@ from symphron.record import (
     parse_body,
     project,
     verify_quotes,
+    view,
 )
 
 
@@ -287,7 +290,7 @@ class Projection(unittest.TestCase):
 
     def test_the_header_names_its_source(self):
         first = self.run_projection().text.splitlines()[0]
-        self.assertEqual(first, f"Record {self.body}: 2 items.")
+        self.assertTrue(first.startswith(f"Record {self.body}: 2 items. "), first)
 
     def test_a_projection_with_the_body_deleted(self):
         before = self.run_projection().text
@@ -344,7 +347,7 @@ class Projection(unittest.TestCase):
                 self.body,
                 "2 items",
                 "## Goals",
-                "- G-1 「keep my words in front of the agent」 → (confirmed) every instruction"
+                "- G-1 「keep my words in front of the agent」 (confirmed) → every instruction"
                 " stays in front of the agent through long work.",
                 "## Decisions",
                 "- D-1 unverified 「先不换」",
@@ -364,6 +367,15 @@ class Projection(unittest.TestCase):
                 "- D-1 unverified 「先不换」",
             ),
         )
+
+    def test_a_void_reading(self):
+        real = view.compute
+
+        def void(*args, **more):
+            return {k: replace(s, state="void") for k, s in real(*args, **more).items()}
+
+        with mock.patch.object(view, "compute", side_effect=void):
+            self.assertNotIn("→ every", self.run_projection().text)
 
     def test_a_corrected_reading(self):
         self.run_projection()
@@ -409,7 +421,7 @@ class Projection(unittest.TestCase):
             {line.split()[1] for line in text.splitlines() if line.startswith("- ")},
             {"G-1", "D-1"},
         )
-        self.assertTrue(text.splitlines()[0].endswith(": 2 items."), text)
+        self.assertIn(": 2 items. ", text.splitlines()[0])
 
     def test_within_budget(self):
         result = self.run_projection()
@@ -417,11 +429,12 @@ class Projection(unittest.TestCase):
 
     def test_over_budget(self):
         full = self.run_projection()
-        # the counts and the command in the header cost more than one reading gives back, so the
-        # decision goes with it; the goal stays, without its reading
-        tight = self.run_projection(budget=len(full.text) - 1)
+        less = self.run_projection(budget=len(full.text) - 1)
+        self.assertEqual((less.shortened, less.cut), (1, 0))
+        # one less again: the decision goes too, and the goal stays without its reading
+        tight = self.run_projection(budget=len(less.text) - 1)
         self.assertEqual((tight.shortened, tight.cut), (1, 1))
-        self.assertLessEqual(len(tight.text), len(full.text) - 1)
+        self.assertLessEqual(len(tight.text), len(less.text) - 1)
         self.assertEqual(
             tight.text,
             projected(

@@ -152,7 +152,7 @@ class Carry(unittest.TestCase):
         full = self.run_projection()
         result = self.run_projection(budget=len(full.text) - 1)
         self.assertEqual(result.shortened, 1)
-        self.assertIn(", 1 without its reading;", result.text.splitlines()[0])
+        self.assertIn(", 1 without its reading.", result.text.splitlines()[0])
 
     def test_an_item_shortened_and_then_cut_is_counted_as_cut_only(self):
         imported(self.ledgers, self.body, TELLING)
@@ -254,7 +254,7 @@ class TheBoldFieldForm(unittest.TestCase):
             imported(ledgers, body, "### D-1 · decision · active\n\n- Reading: Keep it.\n")
             ledgers.add(questions=[shown("我这样理解：Keep it.", 2, "rec-a1", kind="restatement")])
             text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
-        self.assertIn("- D-1 → (awaiting answer) Keep it.", text)
+        self.assertIn("- D-1 (awaiting answer) → Keep it.", text)
 
 
 class SecondReview(unittest.TestCase):
@@ -355,7 +355,7 @@ class SecondReview(unittest.TestCase):
         self.assertIn("- D-1 → 可以加新字段。", text.splitlines())
 
     def test_a_full_stop_before_a_closing_quote_or_bracket_is_not_a_sentence_end(self):
-        for reading in ("他说：「走。」", "（见前条。）"):
+        for reading in ("他说：“走。”", "（见前条。）"):
             with self.subTest(reading=reading):
                 text = self.run_projection(
                     f"### D-1 · decision · active\n\n- Reading: {reading}\n"
