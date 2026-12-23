@@ -11,8 +11,9 @@ yet, version 0.180.0 closed after the folder was trusted, and the approval of th
 
 ## What Changes
 
-- The record that names a session, by its id or its conversation's, serves it, also when its directory lies
-  in another record's scope. Two records that both name it are a fault, as before.
+- Of two records that would serve a session, the one that names it, by its id or its conversation's, serves
+  it. Two records that both name it are a fault, as before.
+- A record no longer continues a session that it read before and that another record in force now names.
 - The hint on Codex's trust says to start it in a folder that it already trusts.
 
 ## Capabilities
@@ -28,4 +29,4 @@ None.
 
 ## Impact
 
-- `config.py`, `trust.py`, their tests, both guides and `CHANGELOG.md`.
+- `config.py`, `hook.py`, `trust.py`, their tests, both guides and `CHANGELOG.md`.
