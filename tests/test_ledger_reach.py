@@ -418,7 +418,7 @@ class RefusedButtons(Reach):
                     buttons("call-1", "Ship now?", {"label": "Yes"}, {"label": "No"}),
                 ),
                 refused_by_validation("u-1", "call-1"),
-                said("Yes", "u-2"),
+                said("Yes", "u-2", at="2031-01-02T03:04:09.000Z"),
             ],
         )
         once = read_claude_code(self.record_of(FIRST))
@@ -431,7 +431,7 @@ class RefusedButtons(Reach):
             [
                 replied("a-1", buttons("call-1", "Ship now?", "1 Yes", "2 No")),
                 refused_by_validation("u-1", "call-1"),
-                said("1 Yes", "u-2"),
+                said("1 Yes", "u-2", at="2031-01-02T03:04:09.000Z"),
             ],
         )
         once = read_claude_code(self.record_of(FIRST))
@@ -446,7 +446,7 @@ class RefusedButtons(Reach):
             [
                 replied("a-1", buttons("call-1", "Ship now?", "1 Yes", "2 No")),
                 result("u-1", "call-1"),
-                said("1 Yes", "u-2"),
+                said("1 Yes", "u-2", at="2031-01-02T03:04:09.000Z"),
             ],
         )
         with self.assertRaises(UnknownFormat):

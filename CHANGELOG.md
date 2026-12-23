@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code: a message is no longer taken for the answer to a question that it did not answer. A question
+  with buttons that a history written again holds once more is answered only by the message that answered
+  it then, so a later "Yes" cannot approve what was refused; and what was sent before the question was
+  asked neither answers nor closes it.
+- A session that one record names is served by it, also inside the scope of another record. Before, the hook
+  told a fault there and served neither.
+- `symphron install --check` says to trust a new entry in a folder that Codex already trusts.
+
 ## [0.10.0] - 2026-12-23
 
 ### Added
