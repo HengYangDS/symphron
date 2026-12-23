@@ -1,35 +1,42 @@
 ## Context
 
-Measured on 2026-12-24 on one host: 2,384 session records with 12,433 messages and 675 answers to buttons.
-Two of 33,644 records hold a history written again. An earlier attempt to take repeats once (0.9.0) was
-withdrawn after three rounds of review: each version left a case in which a refused approval was granted.
+Measured on 2026-12-24 on one host: 33,640 session files with 84,595 messages, 2,020 of them answers given
+through a control. In 25 files a record stands twice with one id and one time, always with the same content;
+two of them hold a history written again. In 47 cases one id stands at two times, and those are two messages.
+
+Earlier attempts each left a case in which a refused approval was granted: 0.9.0's was withdrawn after three
+rounds of review, and the first version of this Change told a repeat by its time, so a notice sent earlier
+left a question open for a "Yes" meant for something else.
 
 ## Goals / Non-Goals
 
-**Goals:** no message is taken for the answer to a question it did not answer, whatever part of a history is
-repeated and wherever a read stops.
+**Goals:** a history that is written again, whatever part of it and wherever a read stops, gives what it gives
+once. Where the record does not show that a message answers a question, it does not.
 
-**Non-Goals:** reading on when one read meets the same message twice. It still stops with an error, as
-before: nothing is lost without a sign.
+**Non-Goals:** the questions of a session that no cursor remembers, such as a record that was replaced: it is
+read from its start, as before.
 
 ## Decisions
 
-- **An offer is known by the id of its call.** The state keeps the id of each offer that is no longer open
-  and the id of the message that closed it, or that none may. A repeated offer is set beside the open one
-  and is answered by that message alone, so a whole repeat gives the same answers again.
-- **Time tells what is older than the open offer.** Such a record was written again or was sent before the
-  offer was made. It neither answers nor closes the offer. Without this rule a repeated history would close
-  an offer that still waits.
-- **The same rule corrects three real judgements.** Compared with 0.10.0 on all 675 real answers, two clicks
-  that a notice sent earlier had cut off are answers again, and one message typed eleven seconds before
-  the question is no answer.
-- **Random histories are part of the tests.** 1,500 of them, repeated at random places and read in random
-  parts, bind no message to another question.
+- **A record is known by its id, its time and its content.** The state keeps a mark of 16 characters for each
+  question and each user-role record judged, and a known one is left out. Nothing has to be guessed from the
+  order of times, and no list of open and closed offers is kept. A record with a known id and time and other
+  content is not known, so it stops the run where it is returned or stored, as before.
+- **Every new user-role record closes the open offer,** as before, also one sent earlier. Time decides only
+  whether it answers the offer it closes: not when it was sent before, or when the times cannot be compared.
+- **An earlier version's cursor is learned again.** It holds no marks, so the record is read from its start for
+  the marks alone, up to where the cursor stood; then the reading goes on. What was judged there is stored and
+  not returned again. A long record takes several updates, each going on where the last stopped, and the
+  status counts the bytes left. Going on without the marks would keep the fault for every session now open.
+- **The question log leaves a repeat out within one read,** and the store does so across reads, as before. It
+  stopped such a read, and with it every later update of that session.
 
 ## Risks / Trade-offs
 
-- A message that was stored under the earlier judgement is not changed. Should its record be read again
-  from the start, the new judgement differs from the stored one, and the update stops and says so. On this
-  host that concerns three messages.
-- The ids of all offers of a session stay in its cursor, about 60 bytes for each.
-- Records without a time are judged by their order alone, as before.
+- Compared with 0.10.0 on all these files, two messages are no longer answers: they were typed 11 and 2.5
+  seconds before the question was asked. One file that stopped is read whole. Nothing else differs.
+- What was stored under the earlier judgement is not changed. A record that is replaced and read from its
+  start stops when it holds such a message, and says so.
+- The marks take 20 bytes each. The longest session has 10,050 of them, 200 KB in its cursor.
+- A click that a notice cut off is the person's own words, not an answer. This was so before; two such clicks
+  are known. The person is asked again.

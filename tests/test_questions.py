@@ -278,10 +278,14 @@ class QuestionLog(unittest.TestCase):
             self.read(assistant("a-1", {"type": "hologram", "data": "x"}))
         self.assertIn("hologram", str(raised.exception))
 
-    def test_a_record_that_appears_twice_stops_the_run(self):
+    def test_a_record_that_the_client_wrote_again_is_logged_once(self):
         record = assistant("a-1", text("我这样理解：x [D-1 v1]"))
+        self.assertEqual(self.read(record, record).questions, self.read(record).questions)
+
+    def test_a_record_that_appears_twice_with_other_content_stops_the_run(self):
+        first = assistant("a-1", text("我这样理解：x [D-1 v1]"))
         with self.assertRaises(UnknownFormat) as raised:
-            self.read(record, record)
+            self.read(first, assistant("a-1", text("我这样理解：y [D-1 v1]")))
         self.assertIn("twice", str(raised.exception))
 
     def test_a_restatement_body_that_contains_a_phrase_is_logged_whole(self):

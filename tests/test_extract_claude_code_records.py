@@ -48,11 +48,15 @@ class ExtractClaudeCodeRecords(unittest.TestCase):
 
             self.assertIn("n-17", str(raised.exception))
 
-    def test_same_record_twice_stops_the_run(self):
+    def test_a_record_that_the_client_wrote_again_is_returned_once(self):
         record = user("Once.", "n-12", origin={"kind": "human"})
+        result = self.run_on([record, record])
+        self.assertEqual([m.text for m in result.messages], ["Once."])
+        self.assertEqual(result.left_out, {"written again": 1})
 
+    def test_one_record_id_and_time_with_other_content_stops_the_run(self):
         with self.assertRaises(UnknownFormat) as raised:
-            self.run_on([record, record])
+            self.run_on([user(text, "n-12", origin={"kind": "human"}) for text in ("One.", "Two.")])
 
         self.assertIn("n-12", str(raised.exception))
 
