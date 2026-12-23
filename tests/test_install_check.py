@@ -108,7 +108,7 @@ class Check(InstallCase):
     def test_a_machine_with_no_entries_and_no_record_is_no_fault(self):
         report = check(self.home / "nothing-here", self.state)
         self.assertEqual(
-            set(report), {"agents", "fix", "records", "records_home", "runs", "symphron"}
+            set(report), {"agents", "chats", "fix", "records", "records_home", "runs", "symphron"}
         )
 
     def test_a_record_with_no_scope_is_reported_by_the_check(self):

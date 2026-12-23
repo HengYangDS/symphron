@@ -112,6 +112,7 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
         raise ConfigFault(f"{path}: `record` must be a list of [[record]] tables")
     found, served, ledgers_of, scopes_of = [], {}, {}, []
     conversed: dict[str, str] = {}
+    chatted: dict[str, str] = {}
     for table in tables:
         name = table.get("name")
         if not (isinstance(name, str) and NAME.fullmatch(name)):
@@ -139,6 +140,15 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                 f"record {name!r} has a `conversations` that is not a list of conversation ids "
                 f"(found {conversations!r})"
             )
+        chats = table.get("chats")
+        if chats is not None and not (
+            isinstance(chats, list)
+            and all(isinstance(c, str) and all(c.partition(":")) for c in chats)
+        ):
+            raise ConfigFault(
+                f"record {name!r} has a `chats` that is not a list of `<source>:<chat id>` "
+                f"(found {chats!r})"
+            )
         scope = table.get("scope")
         if scope is not None and not (
             isinstance(scope, list) and scope and all(isinstance(s, str) and s for s in scope)
@@ -164,6 +174,7 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
             "scope": [_absolute(root, name, "scope") for root in scope or ()],
             "sessions": sessions or [],
             "conversations": conversations or [],
+            "chats": chats or [],
             "budget": budget,
             "until": _day(table.get("until"), name),
             "ledgers": _absolute(table["ledgers"], name, "ledgers")
@@ -198,6 +209,12 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                     raise ConfigFault(
                         f"conversation {conversation} is listed by records "
                         f"{conversed[conversation]!r} and {name!r}, both in force"
+                    )
+            for chat in record["chats"]:
+                if chatted.setdefault(chat, name) != name:
+                    raise ConfigFault(
+                        f"chat {chat} is listed by records {chatted[chat]!r} and {name!r}, both in "
+                        "force"
                     )
         found.append(record)
     return found

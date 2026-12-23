@@ -116,6 +116,17 @@ def check_result(report: dict) -> Result:
                 f"{record['total']} items; {record['expiry']}; body {record.get('current', '—')}",
             )
         )
+    if report.get("chats_fault"):
+        fields.append(Field("Hermes chats", f"cannot be read ({report['chats_fault']})"))
+    for chat, typed in report.get("chats", []):
+        noun = "message" if typed == 1 else "messages"
+        fields.append(
+            Field(
+                "Hermes chat",
+                f"{chat}: {typed} {noun}, served by no record; a record serves it that lists it in "
+                "`chats` of config.toml",
+            )
+        )
     if report.get("record_fix"):
         waiting = True
         fields.append(Field("fix", report["record_fix"]))

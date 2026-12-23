@@ -22,6 +22,7 @@ from ..extraction import (
     claude_code_record_beside,
     claude_code_started_by_client,
     conventions,
+    hermes_chat,
     hermes_directory,
     read_claude_code,
     read_codex,
@@ -347,7 +348,8 @@ def handle_hermes(
     day = date.fromisoformat(today) if today else date.today()
     store = store or _hermes_store()
     declared, record, fault = _served(home, session, None, day)
-    scoped, cwd = any(each["scope"] and each["until"] >= day for each in declared), None
+    in_force = [each for each in declared if each["until"] >= day]
+    scoped, cwd = any(each["scope"] or each["chats"] for each in in_force), None
     if record is not None or scoped:
         try:
             # the payload names the directory of the process that runs every conversation's hooks
@@ -356,6 +358,9 @@ def handle_hermes(
             if record is None:
                 raise  # a scope may hold the conversation, and nothing tells
         declared, record, fault = _served(home, session, cwd, day)
+        if record is None and cwd is None and (chat := hermes_chat(store, session)):
+            record = next((each for each in in_force if chat in each["chats"]), None)
+            cwd = "/" if record else None  # no project holds it, so only what applies everywhere
     if fault is not None:
         return (
             {

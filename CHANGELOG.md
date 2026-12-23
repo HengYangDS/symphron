@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- A record can serve private Hermes chats, which have no directory, such as those on a messaging channel:
+  `chats = ["<source>:<chat id>"]` in `config.toml`. The agent there is shown the items that apply
+  everywhere, and what is typed there is stored. `symphron install --check` lists the chats that no record
+  serves.
+
 ### Fixed
 
 - What you typed in a turn that ended in an error or that you interrupted is stored at once, and no longer
