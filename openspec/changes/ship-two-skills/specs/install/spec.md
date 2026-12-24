@@ -44,9 +44,9 @@ the file and its skill folder when the run created them and nothing else is in t
 ### Requirement: The check compares each installed skill with the command
 
 `symphron install --check` SHALL report, for each present agent and each skill, `matching` when
-the installed text equals the package's, `different` when it does not, and `absent` when the file
-is missing, naming the file, and SHALL report an installation with an absent or different skill as
-waiting.
+the installed text equals the package's, `different` when it does not, `absent` when the file
+is missing, and `unreadable` when the file cannot be read, naming the file, and SHALL report an
+installation whose skills are not all matching as waiting.
 
 #### Scenario: A check after an installation
 
