@@ -16,4 +16,4 @@ person's own words. An origin kind the criteria do not name SHALL still stop the
 #### Scenario: A kind the criteria do not name
 
 - **WHEN** a user-role record states an origin kind the criteria do not name
-- **THEN** extraction stops with an error that names that kind
+- **THEN** extraction stops with `UnknownFormat` naming the kind

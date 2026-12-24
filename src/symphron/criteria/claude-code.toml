@@ -55,8 +55,8 @@ plugin = "other"
 # A host-injected message (client 2.1.353): `turnOrigin` host_synthetic, `isMeta` true, and text
 # that begins with `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]`.
 unclassified = "other"
-# A turn the client started itself after a compaction: `promptSource` system, `turnOrigin`
-# auto_continuation and `isMeta` true (seen 2026-12-24).
+# A message the client writes while it continues a turn by itself: `promptSource` system,
+# `turnOrigin` auto_continuation and `isMeta` true (client 2.1.355, seen 2026-12-24).
 auto-continuation = "other"
 
 # `promptSource` beside `origin.kind = "human"`. The first list agrees with a person's input; the second
