@@ -33,21 +33,21 @@ class ExtractCodex(CodexCase):
                     "Move the launch to Tuesday.",
                     "codex",
                     THREAD,
-                    "i-1",
+                    "m-i-1",
                     f"turn_trigger=composer{DECLARED}; thread source=vscode",
                 )
             ],
         )
 
-    def test_the_id_and_time_of_a_message_are_the_completed_items_when_one_was_recorded(self):
+    def test_the_id_and_time_of_a_message_are_its_own_when_a_completed_item_was_recorded(self):
         handed = stated("Ship it.", "m-i-21") | {"timestamp": "2031-01-02T03:04:02.500Z"}
         item = completed("Ship it.", "i-21") | {"timestamp": "2031-01-02T03:04:03.000Z"}
 
         result = self.run_on([meta(), turn("composer"), handed, item])
 
         self.assertEqual(
-            [(m.message_id, m.timestamp) for m in result.messages],
-            [("i-21", "2031-01-02T03:04:03.000Z")],
+            [(m.message_id, m.timestamp, m.completed_id) for m in result.messages],
+            [("m-i-21", "2031-01-02T03:04:02.500Z", "i-21")],
         )
 
     def test_a_message_with_no_completed_item_carries_its_own_id_and_time(self):
@@ -56,8 +56,8 @@ class ExtractCodex(CodexCase):
         result = self.run_on([meta(), turn("composer"), handed])
 
         self.assertEqual(
-            [(m.message_id, m.timestamp) for m in result.messages],
-            [("m-i-22", "2031-01-02T03:04:02.500Z")],
+            [(m.message_id, m.timestamp, m.completed_id) for m in result.messages],
+            [("m-i-22", "2031-01-02T03:04:02.500Z", None)],
         )
 
     def test_no_message_is_ever_the_persons_own_words(self):
@@ -304,7 +304,7 @@ class ExtractCodex(CodexCase):
 
         self.assertEqual(
             [(m.text, m.message_id) for m in result.messages],
-            [("First.", "i-1"), ("Second.", "i-2")],
+            [("First.", "m-1"), ("Second.", "m-2")],
         )
 
     def test_a_session_header_from_a_checked_client_version_is_not_counted(self):

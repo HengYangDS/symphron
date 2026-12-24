@@ -316,6 +316,33 @@ class Words(unittest.TestCase):
         self.assertIn("rec-1", str(raised.exception))
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_a_message_stored_again_with_other_evidence_is_the_same_message(self):
+        self.assertEqual(store_words(self.path, [message(record="rec-1")]), (1, 0))
+
+        again = message(record="rec-1", evidence="turn_trigger=other")
+        self.assertEqual(store_words(self.path, [again]), (0, 1))
+        self.assertEqual(verify(self.path), 1)
+
+    def test_a_codex_message_stored_under_its_completed_items_id_is_the_same_message(self):
+        evidence = "turn_trigger=composer (declared by the client); thread source=vscode"
+        kept = message(
+            record="i-15",
+            agent="codex",
+            timestamp="2031-01-02T03:04:03.000Z",
+            evidence=evidence,
+        )
+        self.assertEqual(store_words(self.path, [kept]), (1, 0))
+
+        again = message(
+            record="m-15",
+            agent="codex",
+            timestamp="2031-01-02T03:04:02.500Z",
+            completed_id="i-15",
+            evidence=evidence,
+        )
+        self.assertEqual(store_words(self.path, [again]), (0, 1))
+        self.assertEqual(verify(self.path), 1)
+
     def test_a_copy_in_a_forked_session(self):
         self.assertEqual(
             store_words(self.path, [message(session="sess-a"), message(session="sess-b")]), (2, 0)

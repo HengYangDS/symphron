@@ -349,7 +349,7 @@ class _CodexWalk:
                 clues.append(f"{message['not_text']} content part(s) that are not text")
             if parent:
                 clues.append("in the log of a forked thread, not marked as copied from its parent")
-            kept = final or message
+            kept = message
             replies = _question_replies(kept["text"], self.criteria)
             if replies is not None:
                 answered = [reply for reply in replies if reply["answer"].strip()]
@@ -383,6 +383,7 @@ class _CodexWalk:
                 kept["text"],
                 "; ".join(clues),
                 unique=kept["id"],
+                completed_id=final["id"] if final else None,
             )
         self.said = []
         self.completed = {turn: items for turn, items in self.completed.items() if items}

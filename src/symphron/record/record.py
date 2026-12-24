@@ -370,11 +370,14 @@ def word_key(entry: dict) -> tuple:
 
 def word_matches(entry: dict, fields: dict) -> bool:
     """Whether a stored words entry is the incoming message: identical when it was stored without
-    a redaction, or the same when each redaction mark of the stored entry stands for any text."""
+    a redaction, or the same when each redaction mark of the stored entry stands for any text.
+    Evidence is what the read saw when the message was stored, not part of its identity."""
     if "index" not in entry:
         # a form answer stored before its position was kept holds its raw question, which tells
         # the answers apart
         fields = {name: value for name, value in fields.items() if name != "index"}
+    entry = {name: value for name, value in entry.items() if name != "evidence"}
+    fields = {name: value for name, value in fields.items() if name != "evidence"}
     plain = {"kind": "words"} | fields | {"redacted": 0}
     if entry.get("redacted") == 0:
         return entry == plain
@@ -386,6 +389,16 @@ def word_matches(entry: dict, fields: dict) -> bool:
     if "question" in entry and not redacted_matches(entry["question"], fields["question"]):
         return False
     return redacted_matches(entry["text"], fields["text"])
+
+
+def _alias_matches(entry: dict, fields: dict) -> bool:
+    """Whether a stored entry is the incoming message when the stored entry keeps the id and
+    time of the message's completed item instead of its own record's: the record id and the time
+    are left out of the comparison."""
+    return word_matches(
+        {k: v for k, v in entry.items() if k not in ("message_id", "timestamp")},
+        {k: v for k, v in fields.items() if k not in ("message_id", "timestamp")},
+    )
 
 
 def _same_words(stored: dict, incoming: dict) -> bool:
@@ -416,6 +429,7 @@ def store_words(
     messages = list(messages)
     committed, size = committed_entries(path)
     stored: dict[tuple, list[dict]] = {}
+    by_record: dict[tuple, list[dict]] = {}
     for _, entry in committed:
         identity = (
             entry.get("agent"),
@@ -424,17 +438,39 @@ def store_words(
             entry.get("timestamp"),
         )
         stored.setdefault(identity, []).append(entry)
+        by_record.setdefault(
+            (entry.get("agent"), entry.get("session"), entry.get("message_id")), []
+        ).append(entry)
     fresh, present = [], 0
     for message in messages:
-        fields = {name: value for name, value in asdict(message).items() if value is not None}
+        fields = {
+            name: value
+            for name, value in asdict(message).items()
+            if value is not None and name != "completed_id"
+        }
+        alias = getattr(message, "completed_id", None)
         identity = (
             fields.get("agent"),
             fields.get("session"),
             fields.get("message_id"),
             fields.get("timestamp"),
         )
-        candidates = stored.get(identity, [])
-        matched = any(word_matches(entry, fields) for entry in candidates)
+        candidates = list(stored.get(identity, []))
+        if alias is not None:
+            # a stored Codex message may keep the id of its completed item instead of its own
+            # record's: the same session, agent and id find it
+            for entry in by_record.get((fields.get("agent"), fields.get("session"), alias), []):
+                if entry not in candidates:
+                    candidates.append(entry)
+        matched = any(
+            word_matches(entry, fields)
+            or (
+                alias is not None
+                and entry.get("message_id") == alias
+                and _alias_matches(entry, fields)
+            )
+            for entry in candidates
+        )
         if matched:
             present += 1
             continue

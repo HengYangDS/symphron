@@ -38,14 +38,14 @@ class QuestionControl(CodexCase):
                     "request_user_input_async",
                     "Update all ten?",
                     "One at a time.",
-                    "i-51",
+                    "m-i-51",
                 ),
                 (
                     "control",
                     "request_user_input_async",
                     "May I delete?",
                     "Yes, with a list.",
-                    "i-51",
+                    "m-i-51",
                 ),
             ],
         )
