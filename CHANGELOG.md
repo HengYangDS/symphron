@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-24
+
 ### Added
 
 - `symphron install --apply` writes two skills into each present agent's skills folder,
@@ -11,6 +13,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   command: one for recording an instruction with the agent's reading, one for closing out work
   against the record. `--check` compares each installed copy with the command's text, and
   `--uninstall` restores or removes what the run wrote.
+
+### Fixed
+
+- Claude Code: a session record that holds a turn the client started itself
+  (`origin.kind` = `auto-continuation`) is read again. Before, the update stopped at that record,
+  and nothing after it was stored.
 
 ## [0.10.1] - 2026-12-24
 
