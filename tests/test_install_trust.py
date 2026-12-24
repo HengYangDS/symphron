@@ -223,6 +223,7 @@ class Trust(unittest.TestCase):
                 "present",
                 "reply_form",
                 "reply_form_check",
+                "skills",
                 "trust",
             },
         )
@@ -314,6 +315,7 @@ class Trust(unittest.TestCase):
                 "present",
                 "reply_form",
                 "reply_form_check",
+                "skills",
                 "trust",
             },
         )
@@ -389,6 +391,7 @@ class Trust(unittest.TestCase):
                 "present",
                 "reply_form",
                 "reply_form_check",
+                "skills",
             },
         )
         self.assertIsNone(seen_by_fake(self.bin))
@@ -516,6 +519,7 @@ class Trust(unittest.TestCase):
                 "present",
                 "reply_form",
                 "reply_form_check",
+                "skills",
             },
         )
 

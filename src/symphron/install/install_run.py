@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from .faults import InstallFault
-from .fileio import atomic_bytes, remove_created, sha256
+from .fileio import atomic_bytes, prune_empty, remove_created, sha256
 
 
 class Run:
@@ -88,6 +88,8 @@ class Run:
             atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
         else:
             remove_created(path)
+            if item.get("kind") == "skill":
+                prune_empty(path.parent)
 
     def rollback(self) -> None:
         errors = []

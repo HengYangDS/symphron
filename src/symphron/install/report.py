@@ -8,11 +8,17 @@ def plan_result(report: dict) -> Result:
     for agent in report.get("agents", []):
         entries = ", ".join(f"{event} {state}" for event, state in agent.get("entries", {}).items())
         detail = f"; {entries}" if entries else ""
+        skills = agent.get("skills", {})
+        listed = (
+            "; skills " + ", ".join(f"{name} {state}" for name, state in skills.items())
+            if agent.get("present") and skills
+            else ""
+        )
         fields.append(
             Field(
                 agent["name"],
                 f"{agent['file']} — {agent.get('status', 'plan')}{detail}"
-                f"; reply form {agent.get('reply_form')}",
+                f"; reply form {agent.get('reply_form')}{listed}",
             )
         )
     return Result(
@@ -95,6 +101,14 @@ def check_result(report: dict) -> Result:
         elif verdict:
             waiting = True
             fields.append(Field(label, f"not verified; {verdict['fix']}"))
+        for name, verdict in agent.get("skills", {}).items():
+            waiting = waiting or verdict["state"] != "matching"
+            fields.append(
+                Field(
+                    "skill",
+                    f"{agent['name']} {name} {verdict['state']} ({verdict['file']})",
+                )
+            )
         if agent.get("hook_host") == "gateway":
             fields.append(
                 Field(

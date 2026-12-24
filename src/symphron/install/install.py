@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import shutil
+from importlib import resources
 from pathlib import Path
 
 from .. import reading
@@ -17,7 +18,7 @@ from ..extraction import conventions
 from . import entry_name, hermes_hooks
 from .convention import convention_text
 from .faults import InstallFault
-from .fileio import atomic_bytes, atomic_text, read_text, remove_created, sha256
+from .fileio import atomic_bytes, atomic_text, prune_empty, read_text, remove_created, sha256
 from .install_run import Run
 
 BEGIN = "<!-- symphron:reply-form:begin -->"
@@ -64,6 +65,43 @@ BLOCKS = {"codex": ".codex/AGENTS.md", "hermes": ".hermes/SOUL.md"}
 
 # The agents whose hooks run in a process other than the shell that runs the check.
 HOOK_HOSTS = {"hermes": "gateway"}
+
+# The skills the package ships, and the folder each agent reads them from. Each is one SKILL.md
+# whose text is the package's own, so the installed copy carries the version of the command.
+SKILLS = ("symphron-record", "symphron-closeout")
+SKILL_FOLDERS = {
+    "claude-code": ".claude/skills",
+    "codex": ".codex/skills",
+    "hermes": ".hermes/skills",
+}
+
+
+def skill_text(name: str) -> str:
+    """The text of one packaged skill."""
+    return (resources.files("symphron") / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def _skill_path(home: Path, agent: str, name: str) -> Path:
+    return home / SKILL_FOLDERS[agent] / name / "SKILL.md"
+
+
+def _skill_states(home: Path, agent: str) -> dict[str, str]:
+    """Each skill's installed file against the package's text: matching, different, absent or
+    unreadable."""
+    states = {}
+    for name in SKILLS:
+        path = _skill_path(home, agent, name)
+        if not path.exists():
+            states[name] = "absent"
+            continue
+        try:
+            states[name] = "matching" if read_text(path) == skill_text(name) else "different"
+        except InstallFault:
+            states[name] = "unreadable"
+    return states
+
+
+_PLAN_SKILL_STATES = {"matching": "present", "different": "would replace", "absent": "would write"}
 
 
 def _agent_entry(agent: str, **fields) -> dict:
@@ -279,6 +317,13 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
             except InstallFault:
                 status = "refused"
                 entries = {event: "unknown" for event in spec["events"]}
+        if present:
+            skills = {
+                name: _PLAN_SKILL_STATES.get(state, "refused")
+                for name, state in _skill_states(home, agent).items()
+            }
+        else:
+            skills = {name: "absent" for name in SKILLS}
         agents.append(
             {
                 "name": agent,
@@ -287,6 +332,7 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
                 "status": status,
                 "entries": entries,
                 "reply_form": "not requested",
+                "skills": skills,
             }
         )
     for carrier, relative in BLOCKS.items():
@@ -369,6 +415,19 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
             atomic_text(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
             run.wrote(path)
             results.append({"name": agent, "file": str(path), "status": "written"})
+        for agent in ENTRIES:
+            if not (home / ENTRIES[agent]["file"]).exists():
+                continue
+            for name in SKILLS:
+                path = _skill_path(home, agent, name)
+                wanted = skill_text(name)
+                if path.exists() and read_text(path) == wanted:
+                    results.append({"name": "skill", "file": str(path), "status": "present"})
+                    continue
+                run.record(path, kind="skill", agent=agent, added=[name])
+                atomic_text(path, wanted)
+                run.wrote(path)
+                results.append({"name": "skill", "file": str(path), "status": "written"})
         if body is not None:
             for carrier, relative in BLOCKS.items():
                 path = home / relative
@@ -453,6 +512,8 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if not path.exists():
         if item["before_exists"]:
             atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+        elif item["kind"] == "skill":
+            prune_empty(path.parent)
         return {"file": str(path), "status": "restored"}
     current = sha256(path.read_bytes())
     if item["before_exists"] and current == item["before_sha256"]:
@@ -469,7 +530,16 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
                 "now_sha256": digest,
             }
         remove_created(path)
+        if item["kind"] == "skill":
+            prune_empty(path.parent)
         return {"file": str(path), "status": "restored"}
+    if item["kind"] == "skill":
+        return {
+            "file": str(path),
+            "status": "mismatch",
+            "before_sha256": item["before_sha256"],
+            "now_sha256": current,
+        }
     if item["kind"] == "hooks":
         document = _without_entries(copy.deepcopy(_read_json(path)), item["agent"], item["added"])
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"

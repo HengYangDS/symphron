@@ -24,6 +24,14 @@ def remove_created(path: Path) -> None:
     target.unlink(missing_ok=True)
 
 
+def prune_empty(folder: Path) -> None:
+    """Remove a folder a run created, only when nothing is left in it."""
+    try:
+        folder.rmdir()
+    except OSError:
+        pass
+
+
 def read_text(path: Path) -> str:
     try:
         return path.read_bytes().decode("utf-8")
