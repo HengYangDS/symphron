@@ -1,14 +1,14 @@
 ## 1. Codex message identity
 
-- [ ] 1.1 In `tests/test_extract_codex_completed.py` and `tests/test_extract_codex_place.py`,
+- [x] 1.1 In `tests/test_extract_codex_completed.py` and `tests/test_extract_codex_place.py`,
       expect a paired Codex message to carry the message record's id and time, its completed item
       confirming only the text; done when the tests fail on the current extractor.
-- [ ] 1.2 In `src/symphron/extraction/extract_codex.py`, return every message with its own
+- [x] 1.2 In `src/symphron/extraction/extract_codex.py`, return every message with its own
       record's id and time and carry the completed item's id as an alias; done when 1.1 passes.
-- [ ] 1.3 In `src/symphron/record/record.py`, match stored words ignoring `evidence` and through
+- [x] 1.3 In `src/symphron/record/record.py`, match stored words ignoring `evidence` and through
       the alias when the stored entry's id is the completed item's; done when the new tests in
       `tests/test_record.py` pass.
-- [ ] 1.4 In `tests/test_record.py`, hold that a message stored under a completed item's id is
+- [x] 1.4 In `tests/test_record.py`, hold that a message stored under a completed item's id is
       present when it comes back under the message record's id, and that a different evidence
       alone adds nothing; done when both fail before 1.3 and pass after.
 

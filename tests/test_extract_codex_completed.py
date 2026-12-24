@@ -46,7 +46,7 @@ class TwoRecordsOfAMessage(CodexCase):
         )
 
         self.assertEqual(
-            [(m.text, m.message_id) for m in result.messages], [("One.", "i-15"), ("Two.", "m-16")]
+            [(m.text, m.message_id) for m in result.messages], [("One.", "m-15"), ("Two.", "m-16")]
         )
         self.assertTrue(result.messages[1].evidence.endswith("no completed item for this message"))
 
@@ -100,12 +100,13 @@ class TwoRecordsOfAMessage(CodexCase):
         records = [
             meta(),
             turn("composer", "t-1"),
-            stated("Cut short.", "i-79", "t-1"),
+            stated("Cut short.", "m-79", "t-1"),
             turn("composer", "t-2"),
-            said("Completed.", "i-79", "t-2"),
+            stated("Completed.", "m-79", "t-2"),
+            completed("Completed.", "i-79", "t-2"),
         ]
 
-        self.stops(records, "i-79")
+        self.stops(records, "m-79")
 
     def test_completed_message_with_a_part_that_is_not_text_stops_the_run(self):
         record = completed("Mine.", "i-81")

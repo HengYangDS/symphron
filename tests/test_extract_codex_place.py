@@ -159,7 +159,7 @@ class ReadFromAPlace(unittest.TestCase):
 
         self.write([stated("One.", "m-1")])
         second = read_codex(self.path, first.place)
-        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("One.", "i-1")])
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("One.", "m-1")])
 
     def test_a_stale_carried_item_does_not_block_a_later_message_of_its_turn(self):
         self.write([meta(), turn("composer"), completed("Stale.", "i-0")])
@@ -168,7 +168,7 @@ class ReadFromAPlace(unittest.TestCase):
 
         self.write([said("Fresh.", "i-1")])
         second = read_codex(self.path, first.place)
-        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("Fresh.", "i-1")])
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("Fresh.", "m-i-1")])
         self.assertEqual([item["id"] for item in second.place["completed"]["t-1"]], ["i-0"])
 
     def test_a_stale_carried_item_does_not_block_a_message_still_waiting_for_its_item(self):
@@ -203,7 +203,7 @@ class ReadFromAPlace(unittest.TestCase):
 
         self.write([completed("One.", "i-1"), said("One.", "i-2")])
         second = read_codex(self.path, first.place)
-        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("One.", "i-2")])
+        self.assertEqual([(m.text, m.message_id) for m in second.messages], [("One.", "m-i-2")])
 
     def test_a_copied_record_after_a_message_returned_in_an_earlier_read_stops_the_read(self):
         self.write(
