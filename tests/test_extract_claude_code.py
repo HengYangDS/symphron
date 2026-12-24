@@ -364,7 +364,7 @@ class ExtractClaudeCode(unittest.TestCase):
         result = self.run_on(
             [
                 user(
-                    "The context was compacted. Continue.",
+                    "This turn continued by itself.",
                     "u-50",
                     origin={"kind": "auto-continuation"},
                     turnOrigin="auto_continuation",

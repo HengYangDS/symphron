@@ -1,8 +1,8 @@
 ## Why
 
-Claude Code writes a user-role record with `origin: {"kind": "auto-continuation"}`,
-`promptSource: "system"`, `turnOrigin: "auto_continuation"` and `isMeta: true` for a turn it
-started itself, after a context compaction. The criteria name no class for that kind, so the
+Claude Code 2.1.355 writes a user-role record with `origin: {"kind": "auto-continuation"}`,
+`promptSource: "system"`, `turnOrigin: "auto_continuation"` and `isMeta: true` while it continues
+a turn by itself. The criteria name no class for that kind, so the
 extraction stops the whole session record with `UnknownFormat`; on this host a session's ledger
 update failed at 2026-12-24 14:09 with `origin.kind='auto-continuation' is not in the criteria for
 claude-code`, the same failure the `unclassified` kind caused before 2026-12-20.
