@@ -5,7 +5,16 @@ import unittest
 
 from install_case import InstallCase
 
-from symphron.install import InstallFault, apply, check, plan, skill_text, uninstall
+from symphron.install import (
+    InstallFault,
+    apply,
+    apply_result,
+    check,
+    check_result,
+    plan,
+    skill_text,
+    uninstall,
+)
 
 SKILLS = ("symphron-record", "symphron-closeout")
 FOLDERS = {"claude-code": ".claude/skills", "codex": ".codex/skills", "hermes": ".hermes/skills"}
@@ -45,6 +54,8 @@ class Skills(InstallCase):
                 self.assertTrue(lines[2].startswith("description: "))
                 self.assertEqual(lines.index("---", 1), 3)
                 self.assertIn("symphron ", text)
+                self.assertNotIn("python", text.lower())
+                self.assertNotIn("`/", text)
 
     def test_a_different_skill_is_reported_replaced_and_restored(self):
         path = self.skill_path("claude-code", "symphron-record")
@@ -65,6 +76,31 @@ class Skills(InstallCase):
                 with self.subTest(agent=agent, skill=name):
                     self.assertFalse(self.skill_path(agent, name).exists())
                     self.assertFalse(self.skill_path(agent, name).parent.exists())
+            self.assertFalse((self.home / FOLDERS[agent]).exists())
+        self.assertEqual(self.runs(), [])
+
+    def test_an_uninstall_keeps_a_skill_folder_that_was_there_before(self):
+        kept = self.skill_path("claude-code", "symphron-record").parent
+        kept.mkdir(parents=True)
+        apply(self.home, self.state)
+        uninstall(self.state)
+        self.assertTrue(kept.exists())
+        self.assertFalse(self.skill_path("claude-code", "symphron-closeout").parent.exists())
+
+    def test_an_unreadable_skill_is_refused_without_rolling_back_the_rest(self):
+        path = self.skill_path("claude-code", "symphron-record")
+        path.mkdir(parents=True)
+        self.assertEqual(
+            self.skills_of(plan(self.home), "claude-code")["symphron-record"], "refused"
+        )
+        result = apply_result(apply(self.home, self.state))
+        self.assertEqual(result.state, "waiting")
+        line = next(item for item in result.fields if item.value.startswith(str(path)))
+        self.assertIn("— refused:", line.value)
+        for agent in ("claude-code", "codex"):
+            with self.subTest(agent=agent):
+                other = self.skill_path(agent, "symphron-closeout")
+                self.assertEqual(other.read_text(encoding="utf-8"), skill_text("symphron-closeout"))
 
     def test_a_skill_the_person_edited_is_reported_and_kept(self):
         apply(self.home, self.state)
@@ -91,6 +127,7 @@ class Skills(InstallCase):
             self.skills_of(report, "claude-code")["symphron-record"]["state"], "different"
         )
         self.assertEqual(self.skills_of(report, "codex")["symphron-closeout"]["state"], "absent")
+        self.assertEqual(check_result(report).state, "waiting")
 
     def test_a_failed_apply_removes_the_skill_files_and_folders_it_created(self):
         (self.home / ".codex/skills").write_text("not a folder\n", encoding="utf-8")

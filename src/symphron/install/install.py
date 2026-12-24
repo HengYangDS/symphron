@@ -18,8 +18,8 @@ from ..extraction import conventions
 from . import entry_name, hermes_hooks
 from .convention import convention_text
 from .faults import InstallFault
-from .fileio import atomic_bytes, atomic_text, prune_empty, read_text, remove_created, sha256
-from .install_run import Run
+from .fileio import atomic_bytes, atomic_text, read_text, remove_created, sha256
+from .install_run import Run, prune_created
 
 BEGIN = "<!-- symphron:reply-form:begin -->"
 END = "<!-- symphron:reply-form:end -->"
@@ -421,10 +421,17 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
             for name in SKILLS:
                 path = _skill_path(home, agent, name)
                 wanted = skill_text(name)
-                if path.exists() and read_text(path) == wanted:
-                    results.append({"name": "skill", "file": str(path), "status": "present"})
+                try:
+                    if path.exists() and read_text(path) == wanted:
+                        results.append({"name": "skill", "file": str(path), "status": "present"})
+                        continue
+                except InstallFault as fault:
+                    results.append(
+                        {"name": "skill", "file": str(path), "status": f"refused: {fault}"}
+                    )
                     continue
-                run.record(path, kind="skill", agent=agent, added=[name])
+                folders = [p for p in (path.parent.parent, path.parent) if not p.exists()]
+                run.record(path, kind="skill", agent=agent, added=[name], folders=folders)
                 atomic_text(path, wanted)
                 run.wrote(path)
                 results.append({"name": "skill", "file": str(path), "status": "written"})
@@ -503,6 +510,7 @@ def uninstall(state: Path) -> dict:
             files.append(result)
             if result["status"] == "mismatch":
                 drift = True
+        prune_created([item for item in manifest["items"] if isinstance(item, dict)])
         if not drift and run.exists():
             shutil.rmtree(run)
     return {"runs": [path.name for path in runs if path.exists()], "files": files}
@@ -512,8 +520,6 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if not path.exists():
         if item["before_exists"]:
             atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
-        elif item["kind"] == "skill":
-            prune_empty(path.parent)
         return {"file": str(path), "status": "restored"}
     current = sha256(path.read_bytes())
     if item["before_exists"] and current == item["before_sha256"]:
@@ -530,8 +536,6 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
                 "now_sha256": digest,
             }
         remove_created(path)
-        if item["kind"] == "skill":
-            prune_empty(path.parent)
         return {"file": str(path), "status": "restored"}
     if item["kind"] == "skill":
         return {

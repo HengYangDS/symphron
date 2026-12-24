@@ -14,6 +14,14 @@ from .faults import InstallFault
 from .fileio import atomic_bytes, prune_empty, remove_created, sha256
 
 
+def prune_created(items: list[dict]) -> None:
+    """Remove the folders the run created for a file, deepest first, only while they are empty.
+    Done once after every file is gone, so a shared folder like `.claude/skills` empties last."""
+    folders = {folder for item in items for folder in item.get("folders", [])}
+    for folder in sorted(folders, key=lambda path: len(Path(path).parts), reverse=True):
+        prune_empty(Path(folder))
+
+
 class Run:
     """One applying run's backup and its restore paths."""
 
@@ -47,6 +55,7 @@ class Run:
         added: list[str],
         created: list[str] | None = None,
         block: bool = False,
+        folders: list[Path] | None = None,
     ) -> None:
         if any(item["file"] == str(path) for item in self.items):
             return
@@ -59,6 +68,7 @@ class Run:
             "added": added,
             "created": created or [],
             "block_created": block,
+            "folders": [str(folder) for folder in folders or []],
             "before_exists": exists,
             "before_sha256": sha256(data) if data is not None else None,
             "mode": (path.stat().st_mode & 0o7777) if exists else None,
@@ -88,8 +98,6 @@ class Run:
             atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
         else:
             remove_created(path)
-            if item.get("kind") == "skill":
-                prune_empty(path.parent)
 
     def rollback(self) -> None:
         errors = []
@@ -108,6 +116,7 @@ class Run:
                     errors.append(str(path))
             except OSError as error:
                 errors.append(f"{item['file']} ({error})")
+        prune_created(self.items)
         if errors:
             raise InstallFault(
                 f"the run could not be restored at: {', '.join(errors)}",

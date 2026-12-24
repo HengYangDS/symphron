@@ -146,8 +146,8 @@ class CodexHook(unittest.TestCase):
         lines = self.context(output).splitlines()
         self.assertEqual(
             lines[0],
-            f"Made 2031-01-02 00:00:00{OFFSET}, local time. The session was resumed: this replaces "
-            "every earlier projection.",
+            f"Made 2031-01-02 00:00:00{OFFSET}, local time. Session {SESSION}. The session was "
+            "resumed: this replaces every earlier projection.",
         )
 
     def test_a_prompt_receives_the_projection_and_is_logged(self):
