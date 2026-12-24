@@ -28,8 +28,8 @@ class LocalTime(HookCase):
         lines = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z").splitlines()
         self.assertEqual(
             lines[0],
-            f"This message arrived 2031-01-02 00:00:00{OFFSET}, local time. This replaces any "
-            "earlier projection.",
+            f"This message arrived 2031-01-02 00:00:00{OFFSET}, local time. Session {SESSION}. "
+            "This replaces any earlier projection.",
         )
         self.assertTrue(lines[1].startswith("Record invented"), lines[1])
 
@@ -67,8 +67,8 @@ class LocalTime(HookCase):
         lines = self.context("SessionStart", "2031-01-01T18:15:00Z", source="compact").splitlines()
         self.assertEqual(
             lines[0],
-            f"Made 2031-01-02 00:00:00{OFFSET}, local time. The session was compacted: this "
-            "replaces every earlier projection.",
+            f"Made 2031-01-02 00:00:00{OFFSET}, local time. Session {SESSION}. The session was "
+            "compacted: this replaces every earlier projection.",
         )
 
     def test_an_update_that_went_well_is_not_told(self):

@@ -93,7 +93,10 @@ def context_of(
     does not keep a hook's text asks for the projection on `every_turn`. The delivery is logged,
     under the agent that reads it, so the record's own state can name the agents it reaches."""
     ledgers, name, asked = record["ledgers"], record["name"], event in PROMPTS
-    frame = f"{'This message arrived' if asked else 'Made'} {local_time(now)}, local time."
+    frame = (
+        f"{'This message arrived' if asked else 'Made'} {local_time(now)}, local time."
+        f" Session {session}."
+    )
     if source in PROJECTED_STARTS:
         frame += (
             f" The session was {PROJECTED_STARTS[source]}: this replaces every earlier projection."
