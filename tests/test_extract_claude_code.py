@@ -360,6 +360,24 @@ class ExtractClaudeCode(unittest.TestCase):
         self.assertEqual([m.text for m in result.messages], ["Keep going."])
         self.assertEqual(result.left_out, {"origin.kind=unclassified": 1})
 
+    def test_auto_continuation_is_left_out_and_counted(self):
+        result = self.run_on(
+            [
+                user(
+                    "The context was compacted. Continue.",
+                    "u-50",
+                    origin={"kind": "auto-continuation"},
+                    turnOrigin="auto_continuation",
+                    isMeta=True,
+                    promptSource="system",
+                ),
+                user("Keep going.", "u-51", origin={"kind": "human"}),
+            ]
+        )
+
+        self.assertEqual([m.text for m in result.messages], ["Keep going."])
+        self.assertEqual(result.left_out, {"origin.kind=auto-continuation": 1})
+
     def test_prompt_source_that_agrees_with_a_human_origin_leaves_the_message_own(self):
         result = self.run_on(
             [user("Typed in a terminal.", "u-40", origin={"kind": "human"}, promptSource="typed")]
