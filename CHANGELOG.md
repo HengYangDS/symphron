@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- `symphron install --apply` writes two skills into each present agent's skills folder,
+  `symphron-record` and `symphron-closeout`, each a `SKILL.md` with the text of the running
+  command: one for recording an instruction with the agent's reading, one for closing out work
+  against the record. `--check` compares each installed copy with the command's text, and
+  `--uninstall` restores or removes what the run wrote.
+
 ## [0.10.1] - 2026-12-24
 
 ### Changed

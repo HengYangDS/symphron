@@ -3,7 +3,7 @@
 from .check import check
 from .convention import convention_text
 from .faults import InstallFault
-from .install import apply, block_body, plan, uninstall
+from .install import apply, block_body, plan, skill_text, uninstall
 from .report import apply_result, check_result, plan_result, uninstall_result
 
 __all__ = [
@@ -16,6 +16,7 @@ __all__ = [
     "convention_text",
     "plan",
     "plan_result",
+    "skill_text",
     "uninstall",
     "uninstall_result",
 ]

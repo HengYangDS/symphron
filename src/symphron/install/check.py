@@ -27,6 +27,8 @@ from .install import (
     _other_json,
     _read_json,
     _runs,
+    _skill_path,
+    _skill_states,
     _states,
     block_body,
 )
@@ -138,6 +140,10 @@ def check(
         except InstallFault:
             entries = {event: "unreadable" for event in spec["events"]}
             style = "—"
+        skills = {
+            name: {"state": state, "file": str(_skill_path(home, agent, name))}
+            for name, state in _skill_states(home, agent).items()
+        }
         agents.append(
             _agent_entry(
                 agent,
@@ -146,6 +152,7 @@ def check(
                 reply_form="—",
                 other_entries=other,
                 output_style=style,
+                skills=skills,
                 **_trust(agent, home, codex, entries, text, path),
             )
         )

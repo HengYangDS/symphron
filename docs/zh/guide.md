@@ -51,6 +51,8 @@ Symphron 把你对编程 Agent 说过的要求一直摆在它们面前：会话�
 
    `--reply-form` 可以不带。那个文件始终是你的，Symphron 不留副本；区块落在哪里，计划里会列出。区块里是你的回复格式，后面接着 Symphron 从 `conventions.toml` 生成的约定。Symphron 不为 Claude Code 写区块：它的落点是你自己的输出风格（output style），`--check` 只报告、不写入。请把回复格式和 `symphron convention` 的输出（两者之间空一行）放进你的输出风格，或者放进你的 `CLAUDE.md`。
 
+   `--apply` 还会把 Symphron 自带的两个 Skill——`symphron-record` 和 `symphron-closeout`——写进每家在用的 Agent 的 skills 目录（你家目录下的 `.claude/skills`、`.codex/skills` 或 `.hermes/skills`），每个 Skill 一个目录，里面是一份 `SKILL.md`。Skill 的正文就是当前这个命令自带的文本，所以 `--check` 会把装好的副本和它逐一比对，版本不同的副本报为 different；卸载时也像钩子一样，只撤掉那次运行写入的内容。
+
 3. `--check` 会为每家列出还要做的步骤，照着做。新的或改过的钩子，Codex 要你在 Codex 里信任之后才运行，Hermes 要你批准之后才运行（设为自动接受钩子的除外）。这两件事 Symphron 都不替你做。
 
 ## 写你的记录

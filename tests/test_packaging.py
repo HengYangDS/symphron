@@ -52,6 +52,8 @@ class Packaging(unittest.TestCase):
                 Path("criteria/codex.toml"),
                 Path("criteria/hermes.toml"),
                 Path("gitleaks-rules.toml"),
+                Path("skills/symphron-closeout/SKILL.md"),
+                Path("skills/symphron-record/SKILL.md"),
             ],
         )
         taken = [

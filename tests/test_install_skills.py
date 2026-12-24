@@ -1,0 +1,105 @@
+"""The two skills the install ships: the plan, the apply, the check and the uninstall over
+invented homes."""
+
+import unittest
+
+from install_case import InstallCase
+
+from symphron.install import InstallFault, apply, check, plan, skill_text, uninstall
+
+SKILLS = ("symphron-record", "symphron-closeout")
+FOLDERS = {"claude-code": ".claude/skills", "codex": ".codex/skills", "hermes": ".hermes/skills"}
+
+
+class Skills(InstallCase):
+    def skill_path(self, agent, name):
+        return self.home / FOLDERS[agent] / name / "SKILL.md"
+
+    def skills_of(self, report, agent):
+        return next(a for a in report["agents"] if a["name"] == agent)["skills"]
+
+    def test_a_plan_reports_the_skills_of_each_present_agent(self):
+        report = plan(self.home)
+        would_write = {name: "would write" for name in SKILLS}
+        self.assertEqual(self.skills_of(report, "claude-code"), would_write)
+        self.assertEqual(self.skills_of(report, "codex"), would_write)
+        self.assertEqual(self.skills_of(report, "hermes"), {name: "absent" for name in SKILLS})
+        self.assertFalse((self.home / ".claude/skills").exists())
+
+    def test_an_apply_writes_the_packaged_text_for_each_present_agent(self):
+        apply(self.home, self.state)
+        for agent in ("claude-code", "codex"):
+            for name in SKILLS:
+                with self.subTest(agent=agent, skill=name):
+                    path = self.skill_path(agent, name)
+                    self.assertEqual(path.read_text(encoding="utf-8"), skill_text(name))
+        self.assertFalse((self.home / ".hermes/skills").exists())
+
+    def test_each_skill_names_itself_and_calls_only_the_command(self):
+        for name in SKILLS:
+            with self.subTest(skill=name):
+                text = skill_text(name)
+                lines = text.splitlines()
+                self.assertEqual(lines[0], "---")
+                self.assertEqual(lines[1], f"name: {name}")
+                self.assertTrue(lines[2].startswith("description: "))
+                self.assertEqual(lines.index("---", 1), 3)
+                self.assertIn("symphron ", text)
+
+    def test_a_different_skill_is_reported_replaced_and_restored(self):
+        path = self.skill_path("claude-code", "symphron-record")
+        path.parent.mkdir(parents=True)
+        path.write_text("Older guidance.\n", encoding="utf-8")
+        report = plan(self.home)
+        self.assertEqual(self.skills_of(report, "claude-code")["symphron-record"], "would replace")
+        apply(self.home, self.state)
+        self.assertEqual(path.read_text(encoding="utf-8"), skill_text("symphron-record"))
+        uninstall(self.state)
+        self.assertEqual(path.read_text(encoding="utf-8"), "Older guidance.\n")
+
+    def test_an_uninstall_removes_the_skill_files_and_folders_it_created(self):
+        apply(self.home, self.state)
+        uninstall(self.state)
+        for agent in ("claude-code", "codex"):
+            for name in SKILLS:
+                with self.subTest(agent=agent, skill=name):
+                    self.assertFalse(self.skill_path(agent, name).exists())
+                    self.assertFalse(self.skill_path(agent, name).parent.exists())
+
+    def test_a_skill_the_person_edited_is_reported_and_kept(self):
+        apply(self.home, self.state)
+        path = self.skill_path("claude-code", "symphron-record")
+        path.write_text(path.read_text(encoding="utf-8") + "\nMy note.\n", encoding="utf-8")
+        report = uninstall(self.state)
+        line = next(item for item in report["files"] if item["file"] == str(path))
+        self.assertEqual(line["status"], "mismatch")
+        self.assertTrue(path.exists())
+
+    def test_the_check_compares_each_installed_skill(self):
+        apply(self.home, self.state)
+        report = check(self.home, self.state)
+        for agent in ("claude-code", "codex"):
+            for name in SKILLS:
+                with self.subTest(agent=agent, skill=name):
+                    verdict = self.skills_of(report, agent)[name]
+                    self.assertEqual(verdict["state"], "matching")
+                    self.assertEqual(verdict["file"], str(self.skill_path(agent, name)))
+        self.skill_path("claude-code", "symphron-record").write_text("Other.\n", encoding="utf-8")
+        self.skill_path("codex", "symphron-closeout").unlink()
+        report = check(self.home, self.state)
+        self.assertEqual(
+            self.skills_of(report, "claude-code")["symphron-record"]["state"], "different"
+        )
+        self.assertEqual(self.skills_of(report, "codex")["symphron-closeout"]["state"], "absent")
+
+    def test_a_failed_apply_removes_the_skill_files_and_folders_it_created(self):
+        (self.home / ".codex/skills").write_text("not a folder\n", encoding="utf-8")
+        with self.assertRaises(InstallFault):
+            apply(self.home, self.state)
+        self.assertFalse((self.home / ".claude/skills/symphron-record").exists())
+        self.assertFalse((self.home / ".claude/skills/symphron-closeout").exists())
+        self.assertEqual(self.runs(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

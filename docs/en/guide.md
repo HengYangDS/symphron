@@ -51,6 +51,8 @@ You need [uv](https://docs.astral.sh/uv/), [gitleaks](https://github.com/gitleak
 
    `--reply-form` is optional. The file stays yours and Symphron keeps no copy of it; the plan names where its block lands. The block holds your reply form followed by the convention Symphron generates from `conventions.toml`. Symphron writes no block for Claude Code: its carrier is your own output style, which `--check` reports and does not write. Put the reply form and, after one blank line, the output of `symphron convention` in your output style, or in your `CLAUDE.md`.
 
+   An apply also writes the two skills Symphron ships, `symphron-record` and `symphron-closeout`, into each agent's skills folder (`.claude/skills`, `.codex/skills` or `.hermes/skills` in your home), each as its own folder holding one `SKILL.md`. Their text is the running command's own, so `--check` compares each installed copy with it and reports a copy from another version as different; the uninstall removes what the run wrote, as it does for the hooks.
+
 3. Do what `--check` names for each agent. Codex runs a new or changed hook only after you trust it in Codex, and Hermes only after you approve it (unless it accepts hooks automatically). Symphron grants neither.
 
 ## Write your record
