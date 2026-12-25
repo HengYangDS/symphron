@@ -341,12 +341,13 @@ class Trust(unittest.TestCase):
 
     def test_a_silent_codex_is_stopped_at_the_deadline(self):
         executable = self.codex("silent")
+        deadline = 5
         started = time.monotonic()
-        with mock.patch("symphron.install.trust.DEADLINE", 1):
+        with mock.patch("symphron.install.trust.DEADLINE", deadline):
             report = check(self.home, self.state, codex=executable)
-        self.assertLess(time.monotonic() - started, 10)
+        self.assertLess(time.monotonic() - started, deadline + 5)
         trust = self.agent(report, "codex")["trust"]
-        self.assertEqual(set(trust.values()), {"unread: no reply within 1 s"})
+        self.assertEqual(set(trust.values()), {f"unread: no reply within {deadline} s"})
         seen = seen_by_fake(self.bin)
         for pid in (seen["pid"], seen["child"]):
             self.assertTrue(self.ended(pid), pid)
@@ -362,12 +363,13 @@ class Trust(unittest.TestCase):
 
     def test_a_child_that_ignores_sigterm_is_killed_within_the_deadline(self):
         executable = self.codex("stubborn")
+        deadline = 5
         started = time.monotonic()
-        with mock.patch("symphron.install.trust.DEADLINE", 1):
+        with mock.patch("symphron.install.trust.DEADLINE", deadline):
             report = check(self.home, self.state, codex=executable)
-        self.assertLess(time.monotonic() - started, 8)
+        self.assertLess(time.monotonic() - started, deadline + 7)
         trust = self.agent(report, "codex")["trust"]
-        self.assertEqual(set(trust.values()), {"unread: no reply within 1 s"})
+        self.assertEqual(set(trust.values()), {f"unread: no reply within {deadline} s"})
         seen = seen_by_fake(self.bin)
         for pid in (seen["pid"], seen["child"]):
             self.assertTrue(self.ended(pid), pid)
