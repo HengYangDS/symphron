@@ -287,7 +287,7 @@ class Incremental(Reach):
             return [(text, 0) for text in texts]
 
         with (
-            mock.patch("symphron.delivery.hook._update_limit", return_value=0.2),
+            mock.patch("symphron.delivery.sources.update_limit", return_value=0.2),
             mock.patch.object(reading, "loads", side_effect=slow),
             mock.patch.object(record, "redact_texts", side_effect=scan),
         ):

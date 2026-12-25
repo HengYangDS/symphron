@@ -412,7 +412,7 @@ class Update(HookCase):
             seen.append(self.status()["state"])
             return read_claude_code(path, cursor, **named)
 
-        with mock.patch("symphron.delivery.hook.read_claude_code", side_effect=reading):
+        with mock.patch("symphron.delivery.sources.read_claude_code", side_effect=reading):
             self.run_hook("Stop")
         self.assertEqual(seen, ["running"])
         self.assertEqual(self.status()["state"], "done")
@@ -447,7 +447,7 @@ class Update(HookCase):
         from symphron.extraction import UnknownFormat
 
         with mock.patch(
-            "symphron.delivery.hook.read_claude_code",
+            "symphron.delivery.sources.read_claude_code",
             side_effect=UnknownFormat("odd block"),
         ):
             self.run_hook("Stop")

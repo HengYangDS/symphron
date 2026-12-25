@@ -20,6 +20,13 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+class Record(dict):
+    """One declared record; `in_force(day)` answers whether its end date is on or after `day`."""
+
+    def in_force(self, day: dt.date) -> bool:
+        return self["until"] >= day
+
+
 class ConfigFault(Exception):
     """The person's configuration cannot be used as it is."""
 
@@ -176,21 +183,23 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
             raise ConfigFault(
                 f"record {name!r} has a `budget` that is not a positive number of characters"
             )
-        record = {
-            "name": name,
-            "body": _absolute(table.get("body"), name, "body"),
-            "scope": [_absolute(root, name, "scope") for root in scope or ()],
-            "sessions": sessions or [],
-            "conversations": conversations or [],
-            "chats": chats or [],
-            "budget": budget,
-            "until": _day(table.get("until"), name),
-            "ledgers": Ledgers(
-                _absolute(table["ledgers"], name, "ledgers")
-                if "ledgers" in table
-                else home.absolute() / "records" / name
-            ),
-        }
+        record = Record(
+            {
+                "name": name,
+                "body": _absolute(table.get("body"), name, "body"),
+                "scope": [_absolute(root, name, "scope") for root in scope or ()],
+                "sessions": sessions or [],
+                "conversations": conversations or [],
+                "chats": chats or [],
+                "budget": budget,
+                "until": _day(table.get("until"), name),
+                "ledgers": Ledgers(
+                    _absolute(table["ledgers"], name, "ledgers")
+                    if "ledgers" in table
+                    else home.absolute() / "records" / name
+                ),
+            }
+        )
         # the default ledgers path can itself pass through a symlink, so both spellings
         # are compared as the disk resolves them
         held = str(real(record["ledgers"])).casefold()
@@ -207,7 +216,7 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
                         "inside one another, and two records never overlap"
                     )
             scopes_of.append((name, root))
-        if record["until"] >= today:
+        if record.in_force(today):
             for session in record["sessions"]:
                 if served.setdefault(session, name) != name:
                     raise ConfigFault(
@@ -269,7 +278,7 @@ def serving(
 
 
 def _serves(record: dict, session: str, cwd, today: dt.date, conversation: str | None) -> bool:
-    if record["until"] < today:
+    if not record.in_force(today):
         return False
     names = record["sessions"] or record["conversations"]
     named = session in record["sessions"] or (

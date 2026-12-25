@@ -6,7 +6,7 @@ from the same share of the limit."""
 import time
 from unittest.mock import patch
 
-from symphron.delivery import hook
+from symphron.delivery import sources
 
 LIMIT, SPENT = 10.0, 6.0
 
@@ -16,7 +16,7 @@ def read_share(reader: str, act) -> float:
     return the time the hook's `reader` was given over the time its update had left when the read
     started."""
     seen = {}
-    read, store, clock = getattr(hook, reader), hook.store_words, time.monotonic
+    read, store, clock = getattr(sources, reader), sources.store_words, time.monotonic
     start = clock()
 
     def late():
@@ -36,10 +36,10 @@ def read_share(reader: str, act) -> float:
         return store(*args, deadline=deadline, **named)
 
     with (
-        patch.object(hook, reader, reading),
-        patch.object(hook, "store_words", storing),
-        patch.object(hook, "_update_limit", limit),
-        patch.object(hook.time, "monotonic", late),
+        patch.object(sources, reader, reading),
+        patch.object(sources, "store_words", storing),
+        patch.object(sources, "update_limit", limit),
+        patch.object(sources.time, "monotonic", late),
     ):
         act()
     assert seen["update"] - seen["start"] < LIMIT - SPENT + 1, "the read did not start late"

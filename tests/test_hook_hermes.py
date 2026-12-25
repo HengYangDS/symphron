@@ -362,7 +362,7 @@ class HermesHook(unittest.TestCase):
 
     def test_a_turn_end_stopped_by_its_limit_counts_the_rows_left(self):
         append(self.store, [{"content": "And the CLI."}, {"content": "One more."}])
-        with mock.patch("symphron.delivery.hook._read_deadline", return_value=0.0):
+        with mock.patch("symphron.delivery.sources._read_deadline", return_value=0.0):
             self.assertIsNone(
                 handle_hermes(self.payload("post_llm_call"), self.home, store=self.store)
             )
@@ -379,7 +379,7 @@ class HermesHook(unittest.TestCase):
         from symphron.record import Unfinished
 
         append(self.store, [{"content": "And the CLI."}, {"content": "One more."}])
-        with mock.patch("symphron.delivery.hook.store_words", side_effect=Unfinished(0, 2)):
+        with mock.patch("symphron.delivery.sources.store_words", side_effect=Unfinished(0, 2)):
             self.assertIsNone(
                 handle_hermes(self.payload("post_llm_call"), self.home, store=self.store)
             )
@@ -394,7 +394,7 @@ class HermesHook(unittest.TestCase):
 
     def test_rows_the_store_leaves_unreadable_fail_the_update(self):
         with mock.patch(
-            "symphron.delivery.hook.read_hermes",
+            "symphron.delivery.sources.read_hermes",
             return_value=Read([], 2, {"through": 0}, False, 0),
         ):
             self.assertIsNone(

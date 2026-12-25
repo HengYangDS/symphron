@@ -143,11 +143,11 @@ class OneTimeout(unittest.TestCase):
         )["hook"]
 
     def test_the_update_limit_is_the_timeout_less_the_allowance(self):
-        from symphron.delivery import hook
+        from symphron.delivery import sources
 
         rules = self.hook_rules()
         self.assertEqual(
-            hook._update_limit(), rules["timeout_seconds"] - rules["allowance_seconds"]
+            sources.update_limit(), rules["timeout_seconds"] - rules["allowance_seconds"]
         )
 
     def test_the_installer_writes_the_declared_timeout(self):
