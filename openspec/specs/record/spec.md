@@ -1311,6 +1311,11 @@ ledger, saved original, or unreadable body, writing nothing.
 - **WHEN** the body has a heading or field the grammar does not know
 - **THEN** the import is refused naming the line and nothing is written
 
+#### Scenario: A failure after the first append
+
+- **WHEN** the import fails after its first append
+- **THEN** the body is put back in step with the ledger before the error is raised
+
 #### Scenario: A record not imported
 
 - **WHEN** `record status` or the projection runs on a record without an items ledger
