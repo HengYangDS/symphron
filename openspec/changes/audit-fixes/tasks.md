@@ -1,10 +1,10 @@
 ## 1. A prompt path with a line number
 
-- [ ] 1.1 In `tests/test_projection_applicability.py`, hold that a prompt naming `src/app.py:42`
+- [x] 1.1 In `tests/test_projection_applicability.py`, hold that a prompt naming `src/app.py:42`
       and `src/app.py:42:7` selects the item that applies to `src/app.py`, and that a token
       without a line number still resolves as before; done when the new test fails on the current
       code.
-- [ ] 1.2 In `src/symphron/record/view.py`, drop a trailing line and column number in
+- [x] 1.2 In `src/symphron/record/view.py`, drop a trailing line and column number in
       `_prompt_paths` before the token is resolved; done when 1.1 passes and the projection and
       applicability tests pass.
 
