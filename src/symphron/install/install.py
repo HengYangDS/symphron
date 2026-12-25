@@ -10,125 +10,47 @@ from __future__ import annotations
 import copy
 import json
 import shutil
-from importlib import resources
 from pathlib import Path
 
 from .. import reading
-from ..extraction import conventions
-from . import entry_name, hermes_hooks
-from .convention import convention_text
+from . import hermes_hooks
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, remove_created, sha256
+from .inspect import (
+    BEGIN,
+    BLOCKS,
+    END,
+    ENTRIES,
+    SKILLS,
+    TIMEOUT,
+    Inspect,
+    block_body,
+    block_state,
+    command,
+    read_json,
+    skill_path,
+    skill_text,
+)
 from .install_run import Run, prune_created
-
-BEGIN = "<!-- symphron:reply-form:begin -->"
-END = "<!-- symphron:reply-form:end -->"
-# Each hook entry's timeout, as the conventions declare it for the hook's update to fit inside.
-TIMEOUT = conventions()["hook"]["timeout_seconds"]
-
-# The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
-# Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
-# or `fork`, and match a matcher against it; the hook projects on the sources after which no
-# earlier projection stands, and answers every source when no record covers the directory, so
-# `startup` is listed though it receives no projection. Codex opens a new thread for a clear, whose
-# first prompt receives the projection, so its entry leaves `clear` out.
-START_SOURCES = "startup|resume|compact|fork"
-ENTRIES = {
-    "claude-code": {
-        "file": ".claude/settings.json",
-        "events": {
-            "UserPromptSubmit": None,
-            "SessionStart": f"{START_SOURCES}|clear",
-            "Stop": None,
-            "StopFailure": None,
-            "Interrupt": None,
-        },
-    },
-    "codex": {
-        "file": ".codex/hooks.json",
-        "events": {
-            "UserPromptSubmit": None,
-            "SessionStart": START_SOURCES,
-            "Stop": None,
-            "Interrupt": None,
-        },
-    },
-    "hermes": {
-        "file": ".hermes/config.yaml",
-        "events": {"pre_llm_call": None, "post_llm_call": None, "on_session_end": None},
-        "kind": "yaml",
-    },
-}
-# The carriers that hold the reply form as one marked block; Claude Code's carrier is the person's
-# own output style, which this command reports and does not write.
-BLOCKS = {"codex": ".codex/AGENTS.md", "hermes": ".hermes/SOUL.md"}
-
-# The agents whose hooks run in a process other than the shell that runs the check.
-HOOK_HOSTS = {"hermes": "gateway"}
-
-# The skills the package ships, and the folder each agent reads them from. Each is one SKILL.md
-# whose text is the package's own, so the installed copy carries the version of the command.
-SKILLS = ("symphron-record", "symphron-closeout")
-SKILL_FOLDERS = {
-    "claude-code": ".claude/skills",
-    "codex": ".codex/skills",
-    "hermes": ".hermes/skills",
-}
-
-
-def skill_text(name: str) -> str:
-    """The text of one packaged skill."""
-    return (resources.files("symphron") / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
-
-
-def _skill_path(home: Path, agent: str, name: str) -> Path:
-    return home / SKILL_FOLDERS[agent] / name / "SKILL.md"
-
-
-def _skill_states(home: Path, agent: str) -> dict[str, str]:
-    """Each skill's installed file against the package's text: matching, different, absent or
-    unreadable."""
-    states = {}
-    for name in SKILLS:
-        path = _skill_path(home, agent, name)
-        if not path.exists():
-            states[name] = "absent"
-            continue
-        try:
-            states[name] = "matching" if read_text(path) == skill_text(name) else "different"
-        except InstallFault:
-            states[name] = "unreadable"
-    return states
-
 
 _PLAN_SKILL_STATES = {"matching": "present", "different": "would replace", "absent": "would write"}
 
 
-def _agent_entry(agent: str, **fields) -> dict:
-    """One agent's entry in the report, naming the process that runs its hooks where it is not the
-    shell that runs the check."""
-    host = HOOK_HOSTS.get(agent)
-    entry = {"name": agent, **fields}
-    if host:
-        entry["hook_host"] = host
-    return entry
+def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
+    for event in events:
+        matcher = ENTRIES[agent]["events"][event]
+        # An entry of this agent declared another way would run beside the one written now; the
+        # declared entry replaces it at this event.
+        hooks = _hooks_of(_without_entries(document, agent, [event]))
+        entry = {"type": "command", "command": command(agent), "timeout": TIMEOUT}
+        group: dict = {"hooks": [entry]}
+        if matcher:
+            group = {"matcher": matcher, **group}
+        hooks.setdefault(event, []).append(group)
+    return document
 
 
-def _command(agent: str) -> str:
-    return f"symphron hook {agent}"
-
-
-def _read_json(path: Path) -> dict:
-    try:
-        value = reading.loads(read_text(path))
-    except ValueError as error:
-        raise InstallFault(f"{path} cannot be read as JSON ({error})") from None
-    if not isinstance(value, dict):
-        raise InstallFault(f"{path} is not a JSON object")
-    return value
-
-
-def _events(document: dict) -> dict:
+def _hooks_of(document: dict) -> dict:
     """The document's `hooks` object, created in the document when absent."""
     hooks = document.get("hooks")
     if hooks is None:
@@ -137,94 +59,6 @@ def _events(document: dict) -> dict:
     if not isinstance(hooks, dict):
         raise InstallFault("the `hooks` value is not an object")
     return hooks
-
-
-def _commands(groups: object) -> list[str]:
-    if not isinstance(groups, list):
-        raise InstallFault("a hook event is not a list of matcher groups")
-    commands = []
-    for group in groups:
-        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-            raise InstallFault("a matcher group has no `hooks` list")
-        for entry in group["hooks"]:
-            if isinstance(entry, dict) and isinstance(entry.get("command"), str):
-                commands.append(entry["command"])
-    return commands
-
-
-def _held_as_declared(groups: list, agent: str, event: str) -> bool:
-    """Whether a group at this event holds the agent's entry exactly as `ENTRIES` declares it
-    now: the declared matcher (none when none is declared), type, command and timeout. An entry
-    under another matcher, or with another type or timeout, is reported stale and replaced."""
-    wanted = ENTRIES[agent]["events"][event]
-    declared = {"type": "command", "command": _command(agent), "timeout": TIMEOUT}
-    for group in groups:
-        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-            continue
-        if group.get("matcher") != wanted:
-            continue
-        if any(
-            isinstance(entry, dict)
-            and all(entry.get(key) == value for key, value in declared.items())
-            for entry in group["hooks"]
-        ):
-            return True
-    return False
-
-
-def _hook_events(document: dict) -> dict:
-    """The document's `hooks` object, every event in it checked to be a list of matcher groups."""
-    events = document.get("hooks")
-    if events is None:
-        return {}
-    if not isinstance(events, dict):
-        raise InstallFault("the `hooks` value is not an object")
-    for groups in events.values():
-        _commands(groups)
-    return events
-
-
-def _states(document: dict, agent: str) -> dict:
-    events = _hook_events(document)
-    report = {}
-    for event in ENTRIES[agent]["events"]:
-        groups = events.get(event, [])
-        commands = _commands(groups)
-        if _held_as_declared(groups, agent, event):
-            report[event] = "present"
-        elif _command(agent) in commands:
-            report[event] = "stale"
-        else:
-            report[event] = "missing"
-    return report
-
-
-def _other_json(document: dict, agent: str) -> dict[str, str]:
-    """Every event the document holds, and the programs the entries there run that are not
-    Symphron's, joined in the order they sit."""
-    events = _hook_events(document)
-    own, found = _command(agent), {}
-    for event, groups in events.items():
-        names = sorted(
-            {entry_name.program(command) for command in _commands(groups) if command != own}
-        )
-        if names:
-            found[event] = ", ".join(names)
-    return found
-
-
-def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
-    for event in events:
-        matcher = ENTRIES[agent]["events"][event]
-        # An entry of this agent declared another way would run beside the one written now; the
-        # declared entry replaces it at this event.
-        hooks = _events(_without_entries(document, agent, [event]))
-        entry = {"type": "command", "command": _command(agent), "timeout": TIMEOUT}
-        group: dict = {"hooks": [entry]}
-        if matcher:
-            group = {"matcher": matcher, **group}
-        hooks.setdefault(event, []).append(group)
-    return document
 
 
 def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
@@ -243,7 +77,7 @@ def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
             remaining = [
                 entry
                 for entry in group["hooks"]
-                if not (isinstance(entry, dict) and entry.get("command") == _command(agent))
+                if not (isinstance(entry, dict) and entry.get("command") == command(agent))
             ]
             if remaining:
                 group["hooks"] = remaining
@@ -257,25 +91,11 @@ def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
     return document
 
 
-def block_body(reply_form: str) -> str:
-    """The text of the reply-form block: the person's reply form, then the convention generated
-    from the conventions, separated by a blank line."""
-    return reply_form.strip() + "\n\n" + convention_text().strip()
-
-
-def _block_state(text: str) -> str:
-    if BEGIN in text or END in text:
-        if text.count(BEGIN) == 1 and text.count(END) == 1 and text.index(BEGIN) < text.index(END):
-            return "present"
-        return "broken"
-    return "absent"
-
-
 def _with_block(text: str, body: str) -> str:
     if BEGIN in body or END in body:
         raise InstallFault("the reply-form file contains a Symphron marker")
     block = f"{BEGIN}\n{body.strip()}\n{END}"
-    state = _block_state(text)
+    state = block_state(text)
     if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
     if state == "present":
@@ -285,7 +105,7 @@ def _with_block(text: str, body: str) -> str:
 
 
 def _without_block(text: str) -> str:
-    state = _block_state(text)
+    state = block_state(text)
     if state == "absent":
         return text
     if state == "broken":
@@ -298,60 +118,51 @@ def _without_block(text: str) -> str:
     return remainder
 
 
+def _plan_skills(states: dict[str, str]) -> dict[str, str]:
+    return {name: _PLAN_SKILL_STATES.get(state, "refused") for name, state in states.items()}
+
+
 def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
+    inspect = Inspect(home)
     agents = []
-    for agent, spec in ENTRIES.items():
-        path = home / spec["file"]
-        present = path.exists()
-        entries: dict[str, str] = {event: "absent" for event in spec["events"]}
-        status = "absent"
-        if present:
-            try:
-                if spec.get("kind") == "yaml":
-                    entries = hermes_hooks.states(
-                        read_text(path), path, spec["events"], _command(agent), TIMEOUT
-                    )
-                else:
-                    entries = _states(_read_json(path), agent)
-                status = "present"
-            except InstallFault:
-                status = "refused"
-                entries = {event: "unknown" for event in spec["events"]}
-        if present:
-            skills = {
-                name: _PLAN_SKILL_STATES.get(state, "refused")
-                for name, state in _skill_states(home, agent).items()
-            }
+    for agent in ENTRIES:
+        each = inspect.agent(agent)
+        if not each.present:
+            status, entries, skills = "absent", each.entries, {name: "absent" for name in SKILLS}
+        elif each.fault is not None:
+            status = "refused"
+            entries = {event: "unknown" for event in ENTRIES[agent]["events"]}
+            skills = _plan_skills(each.skills)
         else:
-            skills = {name: "absent" for name in SKILLS}
+            status, entries = "present", each.entries
+            skills = _plan_skills(each.skills)
         agents.append(
             {
                 "name": agent,
-                "file": str(path),
-                "present": present,
+                "file": str(each.path),
+                "present": each.present,
                 "status": status,
                 "entries": entries,
                 "reply_form": "not requested",
                 "skills": skills,
             }
         )
-    for carrier, relative in BLOCKS.items():
-        path = home / relative
+    for carrier in BLOCKS:
+        block = inspect.agent(carrier).block
         if reply_form is None:
             state_text = "not requested"
-        elif not path.exists():
+        elif not block.exists:
             state_text = "would create"
         else:
-            try:
-                state_text = _block_state(read_text(path))
-                state_text = {"present": "would replace", "absent": "would write"}.get(
-                    state_text, state_text
-                )
-            except InstallFault:
-                state_text = "refused"
+            state_text = {
+                "present": "would replace",
+                "absent": "would write",
+                "broken": "broken",
+                "unreadable": "refused",
+            }[block.state]
         named = next(a for a in agents if a["name"] == carrier)
         named["reply_form"] = state_text
-        named["block_file"] = str(path)
+        named["block_file"] = str(block.path)
     return agents
 
 
@@ -373,19 +184,21 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
         if BEGIN in source or END in source:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
         body = block_body(source)
+    inspect = Inspect(home)
     run = Run(state)
     results = []
     try:
         for agent, spec in ENTRIES.items():
             path = home / spec["file"]
-            if not path.exists():
+            each = inspect.agent(agent)
+            if not each.present:
                 results.append({"name": agent, "file": str(path), "status": "absent"})
                 continue
             try:
                 if spec.get("kind") == "yaml":
                     text = read_text(path)
                     updated, added, created, block = hermes_hooks.with_entries(
-                        text, path, spec["events"], _command(agent), TIMEOUT
+                        text, path, spec["events"], command(agent), TIMEOUT
                     )
                     if not added:
                         results.append({"name": agent, "file": str(path), "status": "present"})
@@ -402,12 +215,13 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                     run.wrote(path)
                     results.append({"name": agent, "file": str(path), "status": "written"})
                     continue
-                document = _read_json(path)
-                added = [e for e, s in _states(document, agent).items() if s != "present"]
+                if each.fault is not None:
+                    raise InstallFault(each.fault)
+                added = [e for e, s in each.entries.items() if s != "present"]
                 if not added:
                     results.append({"name": agent, "file": str(path), "status": "present"})
                     continue
-                wanted = _with_entries(copy.deepcopy(document), agent, added)
+                wanted = _with_entries(copy.deepcopy(each.document), agent, added)
             except InstallFault as fault:
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
@@ -419,7 +233,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
             if not (home / ENTRIES[agent]["file"]).exists():
                 continue
             for name in SKILLS:
-                path = _skill_path(home, agent, name)
+                path = skill_path(home, agent, name)
                 wanted = skill_text(name)
                 try:
                     if path.exists() and read_text(path) == wanted:
@@ -472,14 +286,9 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
     return {"run": run.name if run.items else None, "agents": results}
 
 
-def _runs(state: Path) -> list[Path]:
-    root = state / "install"
-    return sorted(path for path in root.iterdir() if path.is_dir()) if root.exists() else []
-
-
 def uninstall(state: Path) -> dict:
     """Remove what every recorded run wrote and check each file against its recorded hash."""
-    runs = _runs(state)
+    runs = Inspect(Path(), state).runs()
     if not runs:
         raise InstallFault(f"no installation run is recorded under {state / 'install'}")
     files = []
@@ -545,14 +354,14 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
             "now_sha256": current,
         }
     if item["kind"] == "hooks":
-        document = _without_entries(copy.deepcopy(_read_json(path)), item["agent"], item["added"])
+        document = _without_entries(copy.deepcopy(read_json(path)), item["agent"], item["added"])
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     elif item["kind"] == "hooks-yaml":
         text = hermes_hooks.without_entries(
             read_text(path),
             path,
             ENTRIES[item["agent"]]["events"],
-            _command(item["agent"]),
+            command(item["agent"]),
             item["added"],
             item.get("created", []),
             item.get("block_created", False),

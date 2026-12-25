@@ -1,0 +1,317 @@
+"""One walk of the files an install touches: what one agent holds now — its hook entries, the
+other tools' entries at the same events, its skills, its reply-form block and Claude Code's output
+style — read once for plan, check and apply. The declarations of what an install writes live here
+too, so every caller names the same events, files and limits."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from importlib import resources
+from pathlib import Path
+
+from .. import reading
+from ..extraction import conventions
+from . import entry_name, hermes_hooks
+from .faults import InstallFault
+from .fileio import read_text
+
+BEGIN = "<!-- symphron:reply-form:begin -->"
+END = "<!-- symphron:reply-form:end -->"
+# Each hook entry's timeout, as the conventions declare it for the hook's update to fit inside.
+TIMEOUT = conventions()["hook"]["timeout_seconds"]
+
+# The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
+# Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
+# or `fork`, and match a matcher against it; the hook projects on the sources after which no
+# earlier projection stands, and answers every source when no record covers the directory, so
+# `startup` is listed though it receives no projection. Codex opens a new thread for a clear, whose
+# first prompt receives the projection, so its entry leaves `clear` out.
+START_SOURCES = "startup|resume|compact|fork"
+ENTRIES = {
+    "claude-code": {
+        "file": ".claude/settings.json",
+        "events": {
+            "UserPromptSubmit": None,
+            "SessionStart": f"{START_SOURCES}|clear",
+            "Stop": None,
+            "StopFailure": None,
+            "Interrupt": None,
+        },
+    },
+    "codex": {
+        "file": ".codex/hooks.json",
+        "events": {
+            "UserPromptSubmit": None,
+            "SessionStart": START_SOURCES,
+            "Stop": None,
+            "Interrupt": None,
+        },
+    },
+    "hermes": {
+        "file": ".hermes/config.yaml",
+        "events": {"pre_llm_call": None, "post_llm_call": None, "on_session_end": None},
+        "kind": "yaml",
+    },
+}
+# The carriers that hold the reply form as one marked block; Claude Code's carrier is the person's
+# own output style, which this command reports and does not write.
+BLOCKS = {"codex": ".codex/AGENTS.md", "hermes": ".hermes/SOUL.md"}
+
+# The agents whose hooks run in a process other than the shell that runs the check.
+HOOK_HOSTS = {"hermes": "gateway"}
+
+# The skills the package ships, and the folder each agent reads them from. Each is one SKILL.md
+# whose text is the package's own, so the installed copy carries the version of the command.
+SKILLS = ("symphron-record", "symphron-closeout")
+SKILL_FOLDERS = {
+    "claude-code": ".claude/skills",
+    "codex": ".codex/skills",
+    "hermes": ".hermes/skills",
+}
+
+
+def skill_text(name: str) -> str:
+    """The text of one packaged skill."""
+    return (resources.files("symphron") / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def skill_path(home: Path, agent: str, name: str) -> Path:
+    return home / SKILL_FOLDERS[agent] / name / "SKILL.md"
+
+
+def skill_states(home: Path, agent: str) -> dict[str, str]:
+    """Each skill's installed file against the package's text: matching, different, absent or
+    unreadable."""
+    states = {}
+    for name in SKILLS:
+        path = skill_path(home, agent, name)
+        if not path.exists():
+            states[name] = "absent"
+            continue
+        try:
+            states[name] = "matching" if read_text(path) == skill_text(name) else "different"
+        except InstallFault:
+            states[name] = "unreadable"
+    return states
+
+
+def agent_entry(agent: str, **fields) -> dict:
+    """One agent's entry in the report, naming the process that runs its hooks where it is not the
+    shell that runs the check."""
+    host = HOOK_HOSTS.get(agent)
+    entry = {"name": agent, **fields}
+    if host:
+        entry["hook_host"] = host
+    return entry
+
+
+def command(agent: str) -> str:
+    return f"symphron hook {agent}"
+
+
+def read_json(path: Path) -> dict:
+    try:
+        value = reading.loads(read_text(path))
+    except ValueError as error:
+        raise InstallFault(f"{path} cannot be read as JSON ({error})") from None
+    if not isinstance(value, dict):
+        raise InstallFault(f"{path} is not a JSON object")
+    return value
+
+
+def _events(document: dict) -> dict:
+    """The document's `hooks` object, created in the document when absent."""
+    hooks = document.get("hooks")
+    if hooks is None:
+        document["hooks"] = {}
+        hooks = document["hooks"]
+    if not isinstance(hooks, dict):
+        raise InstallFault("the `hooks` value is not an object")
+    return hooks
+
+
+def _commands(groups: object) -> list[str]:
+    if not isinstance(groups, list):
+        raise InstallFault("a hook event is not a list of matcher groups")
+    commands = []
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            raise InstallFault("a matcher group has no `hooks` list")
+        for entry in group["hooks"]:
+            if isinstance(entry, dict) and isinstance(entry.get("command"), str):
+                commands.append(entry["command"])
+    return commands
+
+
+def _held_as_declared(groups: list, agent: str, event: str) -> bool:
+    """Whether a group at this event holds the agent's entry exactly as `ENTRIES` declares it
+    now: the declared matcher (none when none is declared), type, command and timeout. An entry
+    under another matcher, or with another type or timeout, is reported stale and replaced."""
+    wanted = ENTRIES[agent]["events"][event]
+    declared = {"type": "command", "command": command(agent), "timeout": TIMEOUT}
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            continue
+        if group.get("matcher") != wanted:
+            continue
+        if any(
+            isinstance(entry, dict)
+            and all(entry.get(key) == value for key, value in declared.items())
+            for entry in group["hooks"]
+        ):
+            return True
+    return False
+
+
+def hook_events(document: dict) -> dict:
+    """The document's `hooks` object, every event in it checked to be a list of matcher groups."""
+    events = document.get("hooks")
+    if events is None:
+        return {}
+    if not isinstance(events, dict):
+        raise InstallFault("the `hooks` value is not an object")
+    for groups in events.values():
+        _commands(groups)
+    return events
+
+
+def states(document: dict, agent: str) -> dict:
+    events = hook_events(document)
+    report = {}
+    for event in ENTRIES[agent]["events"]:
+        groups = events.get(event, [])
+        commands = _commands(groups)
+        if _held_as_declared(groups, agent, event):
+            report[event] = "present"
+        elif command(agent) in commands:
+            report[event] = "stale"
+        else:
+            report[event] = "missing"
+    return report
+
+
+def other_json(document: dict, agent: str) -> dict[str, str]:
+    """Every event the document holds, and the programs the entries there run that are not
+    Symphron's, joined in the order they sit."""
+    events = hook_events(document)
+    own, found = command(agent), {}
+    for event, groups in events.items():
+        names = sorted(
+            {entry_name.program(command) for command in _commands(groups) if command != own}
+        )
+        if names:
+            found[event] = ", ".join(names)
+    return found
+
+
+def block_state(text: str) -> str:
+    if BEGIN in text or END in text:
+        if text.count(BEGIN) == 1 and text.count(END) == 1 and text.index(BEGIN) < text.index(END):
+            return "present"
+        return "broken"
+    return "absent"
+
+
+def block_body(reply_form: str) -> str:
+    """The text of the reply-form block: the person's reply form, then the convention generated
+    from the conventions, separated by a blank line."""
+    from .convention import convention_text
+
+    return reply_form.strip() + "\n\n" + convention_text().strip()
+
+
+@dataclass(frozen=True)
+class Block:
+    """The reply-form block in one carrier's file: whether the file exists, the marker state
+    (absent, present, broken or unreadable), the file's text, and the text between the markers
+    when they pair."""
+
+    path: Path
+    exists: bool
+    state: str
+    text: str
+    body: str | None
+
+
+@dataclass(frozen=True)
+class Agent:
+    """What one agent's installed files hold now: its hooks file's presence, text and parsed JSON
+    document, its entries and the other tools' entries by event, its skills' states, Claude Code's
+    output style, the fault that keeps the hooks file from being read, and its reply-form block."""
+
+    name: str
+    path: Path
+    present: bool
+    text: str
+    document: dict | None
+    entries: dict[str, str]
+    other: dict[str, str]
+    output_style: object
+    skills: dict[str, str]
+    fault: str | None
+    block: Block | None
+
+
+class Inspect:
+    """One read of the installed files: `agent(name)` gives one agent's state, read once, and
+    `runs()` the installation runs recorded under the state folder."""
+
+    def __init__(self, home: Path, state: Path | None = None):
+        self.home, self.state = home, state
+        self._agents: dict[str, Agent] = {}
+
+    def agent(self, name: str) -> Agent:
+        if name not in self._agents:
+            self._agents[name] = self._read_agent(name)
+        return self._agents[name]
+
+    def runs(self) -> list[Path]:
+        root = self.state / "install" if self.state is not None else None
+        if root is None or not root.exists():
+            return []
+        return sorted(path for path in root.iterdir() if path.is_dir())
+
+    def _read_agent(self, name: str) -> Agent:
+        spec = ENTRIES[name]
+        path = self.home / spec["file"]
+        present = path.exists()
+        text, document, fault = "", None, None
+        entries = {event: "absent" for event in spec["events"]}
+        other: dict[str, str] = {}
+        style: object = "—"
+        if present:
+            try:
+                if spec.get("kind") == "yaml":
+                    text = read_text(path)
+                    entries = hermes_hooks.states(
+                        text, path, spec["events"], command(name), TIMEOUT
+                    )
+                    other = hermes_hooks.other_commands(text, path, command(name))
+                else:
+                    document = read_json(path)
+                    entries = states(document, name)
+                    other = other_json(document, name)
+                    if name == "claude-code":
+                        style = document.get("outputStyle")
+            except InstallFault as error:
+                fault = str(error)
+                entries = {event: "unreadable" for event in spec["events"]}
+        skills = skill_states(self.home, name) if present else {s: "absent" for s in SKILLS}
+        block = self._read_block(BLOCKS[name]) if name in BLOCKS else None
+        return Agent(
+            name, path, present, text, document, entries, other, style, skills, fault, block
+        )
+
+    def _read_block(self, relative: str) -> Block:
+        path = self.home / relative
+        if not path.exists():
+            return Block(path, False, "absent", "", None)
+        try:
+            text = read_text(path)
+        except InstallFault:
+            return Block(path, True, "unreadable", "", None)
+        state = block_state(text)
+        body = None
+        if state == "present":
+            body = text[text.index(BEGIN) + len(BEGIN) : text.index(END)].strip()
+        return Block(path, True, state, text, body)
