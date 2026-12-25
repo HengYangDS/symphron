@@ -12,12 +12,12 @@ from unittest import mock
 from symphron.cli import main
 from symphron.record import (
     ItemFault,
+    Ledgers,
     add,
     adopt,
     append,
     change,
     entries,
-    ledger_path,
     load,
     parse_body,
     render,
@@ -32,11 +32,11 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         root = Path(self.folder.name)
-        self.ledgers = root / "records" / "record"
-        self.ledgers.mkdir(parents=True)
+        self.ledgers = Ledgers(root / "records" / "record")
+        self.ledgers.folder.mkdir(parents=True)
         self.body = root / "record.md"
         self.body.write_text(render({}, {}), encoding="utf-8")
-        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        self.ledgers.items.write_text("", encoding="utf-8")
 
     def tearDown(self):
         self.folder.cleanup()
@@ -54,7 +54,7 @@ class Base(unittest.TestCase):
 
     def snapshot(self):
         return (
-            ledger_path(self.ledgers).read_bytes(),
+            self.ledgers.items.read_bytes(),
             self.body.read_bytes(),
         )
 
@@ -110,7 +110,7 @@ class Applies(Base):
         self.assertNotIn("applies", cleared)
         self.assertNotIn("Applies to", self.body.read_text(encoding="utf-8"))
         self.assertEqual(
-            [entry.get("applies") for entry in entries(ledger_path(self.ledgers))],
+            [entry.get("applies") for entry in entries(self.ledgers.items)],
             [["src"], ["docs"], None],
         )
 
@@ -170,7 +170,7 @@ class Applies(Base):
             "- Reading: keep it.\n- Applies to: src, docs\n- Plan: none (no plan file)\n"
         )
         self.body.write_text(original, encoding="utf-8")
-        ledger_path(self.ledgers).unlink()
+        self.ledgers.items.unlink()
         adopt(self.ledgers, self.body, NOW)
         entry = load(self.ledgers)["G-1"]
         self.assertEqual(entry["applies"], ["src", "docs"])
@@ -189,7 +189,7 @@ class Applies(Base):
             "- Plan: none (no plan file)\n"
         )
         self.body.write_text(original, encoding="utf-8")
-        ledger_path(self.ledgers).unlink()
+        self.ledgers.items.unlink()
         adopt(self.ledgers, self.body, NOW)
         self.assertEqual(load(self.ledgers)["G-1"]["applies"], ["src", "docs/a.md"])
 
@@ -201,12 +201,12 @@ class Applies(Base):
                     f"- Reading: keep it.\n- Applies to: {value}\n- Plan: none (no plan file)\n"
                 )
                 self.body.write_text(original, encoding="utf-8")
-                ledger_path(self.ledgers).unlink(missing_ok=True)
-                head = ledger_path(self.ledgers).with_name("items.jsonl.head")
+                self.ledgers.items.unlink(missing_ok=True)
+                head = self.ledgers.items.with_name("items.jsonl.head")
                 head.unlink(missing_ok=True)
                 with self.assertRaises(ItemFault):
                     adopt(self.ledgers, self.body, NOW)
-                self.assertFalse(ledger_path(self.ledgers).exists())
+                self.assertFalse(self.ledgers.items.exists())
                 self.assertEqual(self.body.read_text(encoding="utf-8"), original)
 
     def test_a_malformed_applies_entry_stops_the_load(self):
@@ -225,11 +225,11 @@ class Applies(Base):
             with self.subTest(applies=bad):
                 entry = good | {"applies": bad}
                 for path in (
-                    ledger_path(self.ledgers),
-                    ledger_path(self.ledgers).with_name("items.jsonl.head"),
+                    self.ledgers.items,
+                    self.ledgers.items.with_name("items.jsonl.head"),
                 ):
                     path.unlink(missing_ok=True)
-                append(ledger_path(self.ledgers), [entry])
+                append(self.ledgers.items, [entry])
                 with self.assertRaises(ItemFault) as caught:
                     load(self.ledgers)
                 self.assertIn("T-1", str(caught.exception))
@@ -250,9 +250,9 @@ class ItemListCli(unittest.TestCase):
             f'scope = ["{inside}"]\nuntil = "2099-12-31"\n',
             encoding="utf-8",
         )
-        self.ledgers = self.home / "records" / "invented"
-        ledger_path(self.ledgers).parent.mkdir(parents=True, exist_ok=True)
-        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        self.ledgers = Ledgers(self.home / "records" / "invented")
+        self.ledgers.items.parent.mkdir(parents=True, exist_ok=True)
+        self.ledgers.items.write_text("", encoding="utf-8")
 
     def tearDown(self):
         self.folder.cleanup()

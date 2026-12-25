@@ -7,7 +7,7 @@ from pathlib import Path
 
 from test_state import said, shown
 
-from symphron.record import adopt, append, project
+from symphron.record import Ledgers, adopt, append, project
 
 NOW = "2031-01-02T03:00:00Z"
 BODY = """### G-1 · goal · active
@@ -44,7 +44,10 @@ class ProjectionLines(unittest.TestCase):
     def write(self, body):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.body, self.ledgers = Path(folder.name) / "record.md", Path(folder.name) / "ledgers"
+        self.body, self.ledgers = (
+            Path(folder.name) / "record.md",
+            Ledgers(Path(folder.name) / "ledgers"),
+        )
         self.body.write_text(body, encoding="utf-8")
         adopt(self.ledgers, self.body, NOW)
         for text, ident in (
@@ -55,8 +58,7 @@ class ProjectionLines(unittest.TestCase):
             append(self.ledgers / "words.jsonl", [said(text, 0, ident)])
 
     def project(self, budget=4000):
-        paths = [self.ledgers / f"{kind}.jsonl" for kind in ("words", "questions", "readings")]
-        return project(self.body, *paths, budget=budget, name="invented")
+        return project(self.body, self.ledgers, budget=budget, name="invented")
 
     def lines(self, budget=4000):
         return self.project(budget).text.split("\n")

@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 from symphron.extraction import conventions, question_key
+from symphron.record import Ledgers as RecordLedgers
 from symphron.record import (
     Reading,
     RewrittenWords,
     StateFault,
     append,
-    compute,
     store_readings,
     word_key,
 )
@@ -63,11 +63,9 @@ def shown(
     }
 
 
-class Ledgers:
+class Ledgers(RecordLedgers):
     def __init__(self, folder):
-        self.words, self.questions, self.readings = (
-            Path(folder) / f"{name}.jsonl" for name in ("words", "questions", "readings")
-        )
+        super().__init__(Path(folder))
 
     def add(self, words=(), questions=(), readings=()):
         if words:
@@ -78,7 +76,7 @@ class Ledgers:
             store_readings(self.readings, list(readings))
 
     def state(self):
-        return compute(self.words, self.questions, self.readings)
+        return self.agreement()
 
 
 def reading(

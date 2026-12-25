@@ -18,13 +18,12 @@ from symphron.cli import main
 from symphron.record import (
     ItemFault,
     LedgerFault,
+    Ledgers,
     add,
     adopt,
     entries,
     ledger_lock,
-    ledger_path,
     load,
-    original_path,
     parse_body,
     render,
 )
@@ -39,13 +38,13 @@ class Base(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         root = Path(self.folder.name)
-        self.ledgers = root / "records" / "record"
-        self.ledgers.mkdir(parents=True)
+        self.ledgers = Ledgers(root / "records" / "record")
+        self.ledgers.folder.mkdir(parents=True)
         self.body_dir = root / "body"
         self.body_dir.mkdir()
         self.body = self.body_dir / "record.md"
         self.body.write_text(render({}, {}), encoding="utf-8")
-        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        self.ledgers.items.write_text("", encoding="utf-8")
 
     def add(self, ident="T-1", **kw):
         args = {"id": ident, "level": "task", "fields": list(FIELDS), "by": BY, "now": NOW}
@@ -82,7 +81,7 @@ class SplitAndPlan(Base):
             "at": NOW,
             "by": BY,
         }
-        append(ledger_path(self.ledgers), [entry])
+        append(self.ledgers.items, [entry])
         self.body.write_text(render({"T-1": entry}, {}), encoding="utf-8")
         with self.assertRaises(ItemFault) as raised:
             split(self.ledgers, self.body, id="T-1", into=["T-2", "T-3"], by=BY, now=NOW)
@@ -210,7 +209,7 @@ class Labels(Base):
 class Cli(Base):
     def setUp(self):
         super().setUp()
-        self.root = self.ledgers.parent.parent
+        self.root = self.ledgers.folder.parent.parent
         inside = self.root / "work"
         inside.mkdir()
         declared = {"body": "sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest()}
@@ -283,7 +282,7 @@ class Cli(Base):
         self.assertIn("at least two", out)
 
     def test_a_damaged_ledger_is_reported_without_a_traceback(self):
-        ledger_path(self.ledgers).write_text("not a ledger line\n", encoding="utf-8")
+        self.ledgers.items.write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.run_cli(
             "item", "add", "--record", "record", "--id", "G-1", "--level", "goal",
             "--field", "Words=「keep it」",
@@ -296,44 +295,44 @@ class Cli(Base):
         self.assertTrue(out.startswith("symphron record render: refused\n"), out)
 
     def test_import_with_a_damaged_readings_ledger_writes_nothing(self):
-        ledger_path(self.ledgers).unlink()
+        self.ledgers.items.unlink()
         (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         self.body.write_text("### G-1 · goal · active\n\n- Words: 「keep it」\n", encoding="utf-8")
         original = self.body.read_bytes()
         code, out = self.run_cli("record", "import", "--record", "record")
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith("symphron record import: refused\n"), out)
-        self.assertFalse(ledger_path(self.ledgers).exists())
-        self.assertFalse(original_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.items.exists())
+        self.assertFalse(self.ledgers.original.exists())
         self.assertEqual(self.body.read_bytes(), original)
 
 
 class AdoptRefusals(Base):
     def setUp(self):
         super().setUp()
-        ledger_path(self.ledgers).unlink()
+        self.ledgers.items.unlink()
 
     def test_adopt_refuses_a_saved_original_or_a_body_that_is_not_utf8(self):
         self.body.write_text("### G-1 · goal · active\n\n- Words: 「keep it」\n", encoding="utf-8")
-        original_path(self.ledgers).write_bytes(b"earlier")
+        self.ledgers.original.write_bytes(b"earlier")
         with self.assertRaises(ItemFault) as raised:
             adopt(self.ledgers, self.body, NOW)
         self.assertIn("already exists", str(raised.exception))
-        self.assertFalse(ledger_path(self.ledgers).exists())
-        original_path(self.ledgers).unlink()
+        self.assertFalse(self.ledgers.items.exists())
+        self.ledgers.original.unlink()
         self.body.write_bytes(b"\xff\xfe")
         with self.assertRaises(ItemFault) as raised:
             adopt(self.ledgers, self.body, NOW)
         self.assertIn("UTF-8", str(raised.exception))
-        self.assertFalse(ledger_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.items.exists())
 
     def test_adopt_refuses_a_damaged_readings_ledger_before_writing(self):
         self.body.write_text("### G-1 · goal · active\n\n- Words: 「keep it」\n", encoding="utf-8")
         (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
         with self.assertRaises(LedgerFault):
             adopt(self.ledgers, self.body, NOW)
-        self.assertFalse(ledger_path(self.ledgers).exists())
-        self.assertFalse(original_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.items.exists())
+        self.assertFalse(self.ledgers.original.exists())
 
     def test_adopt_refuses_a_readings_entry_lacking_a_version_before_writing(self):
         from symphron.record import append
@@ -349,13 +348,13 @@ class AdoptRefusals(Base):
         with self.assertRaises(ItemFault) as raised:
             adopt(self.ledgers, self.body, NOW)
         self.assertIn("lacks its entry or version", str(raised.exception))
-        self.assertFalse(ledger_path(self.ledgers).exists())
-        self.assertFalse(original_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.items.exists())
+        self.assertFalse(self.ledgers.original.exists())
 
 
 class PostWriteFault(Base):
     def test_an_item_add_that_fails_after_the_ledger_append_states_what_holds(self):
-        home = self.ledgers.parent.parent
+        home = self.ledgers.folder.parent.parent
         (home / "config.toml").write_text(
             f'[[record]]\nname = "record"\nbody = "{self.body}"\n'
             f'scope = ["{home}"]\nuntil = "2099-12-31"\n',

@@ -14,13 +14,12 @@ from symphron.cli import main
 from symphron.record import (
     BodyFault,
     ItemFault,
+    Ledgers,
     add,
     adopt,
     change,
     entries,
-    ledger_path,
     load,
-    original_path,
     parse_body,
     read,
     render,
@@ -53,11 +52,11 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         root = Path(self.folder.name)
-        self.ledgers = root / "records" / "record"
-        self.ledgers.mkdir(parents=True)
+        self.ledgers = Ledgers(root / "records" / "record")
+        self.ledgers.folder.mkdir(parents=True)
         self.body = root / "record.md"
         self.body.write_text(render({}, {}), encoding="utf-8")
-        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        self.ledgers.items.write_text("", encoding="utf-8")
         self.now = NOW
         self.by = BY
         self.i = 0
@@ -170,7 +169,7 @@ class Change(Base):
         self.assertEqual((made["version"], made["level"]), (2, "constraint"))
         self.assertEqual(made["fields"]["Held by"], "the guide")
         self.assertEqual(made["fields"]["Carrier"], "notes/plan.md")
-        self.assertEqual(len([e for e in entries(ledger_path(self.ledgers))]), 2)
+        self.assertEqual(len([e for e in entries(self.ledgers.items)]), 2)
 
     def test_change_refusals_write_nothing(self):
         self.add(id="T-1")
@@ -212,7 +211,7 @@ class Read(Base):
             [(e["version"], e["text"]) for e in self.texts("T-1")],
             [(1, "first"), (2, "second")],
         )
-        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), 1)
+        self.assertEqual(len(list(entries(self.ledgers.items))), 1)
         item = parse_body(self.body.read_text(encoding="utf-8"))[0]
         self.assertEqual(item.reading, "second")
 
@@ -264,7 +263,7 @@ class StateAndWithdraw(Base):
 class Split(Base):
     def test_split_writes_children_and_replaces_the_parent_in_one_append(self):
         self.add(id="T-1", reading="both")
-        lines = len(list(entries(ledger_path(self.ledgers))))
+        lines = len(list(entries(self.ledgers.items)))
         made = split(self.ledgers, self.body, id="T-1", into=["T-2", "T-3"], by=self.by, now=NOW)
         self.assertEqual(
             [(m["id"], m["version"], m["action"]) for m in made],
@@ -274,7 +273,7 @@ class Split(Base):
         self.assertEqual(items["T-1"]["state"], "replaced")
         self.assertEqual(items["T-2"]["fields"], items["T-1"]["fields"])
         self.assertEqual(items["T-2"]["level"], "task")
-        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines + 3)
+        self.assertEqual(len(list(entries(self.ledgers.items))), lines + 3)
         self.assertEqual(self.texts("T-2"), [])
 
     def test_split_refusals_write_nothing(self):
@@ -294,7 +293,7 @@ class Split(Base):
 class Adopt(Base):
     def setUp(self):
         super().setUp()
-        ledger_path(self.ledgers).unlink()  # adopt only takes a record without an items ledger
+        self.ledgers.items.unlink()  # adopt only takes a record without an items ledger
 
     def test_adopt_imports_the_body_once(self):
         self.body.write_text(BODY, encoding="utf-8")
@@ -316,7 +315,7 @@ class Adopt(Base):
                 ("T-1", 1, "ship the change."),
             ],
         )
-        kept = original_path(self.ledgers)
+        kept = self.ledgers.original
         self.assertEqual(kept.read_bytes(), original)
         self.assertEqual(os.stat(kept).st_mode & 0o222, 0)
         self.assertNotEqual(self.body.read_bytes(), original)
@@ -331,8 +330,8 @@ class Adopt(Base):
         self.body.write_text("### G-1 · goal · maybe\n", encoding="utf-8")
         with self.assertRaises(BodyFault):
             adopt(self.ledgers, self.body, NOW)
-        self.assertFalse(ledger_path(self.ledgers).exists())
-        self.assertFalse(original_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.items.exists())
+        self.assertFalse(self.ledgers.original.exists())
 
     def test_missing_ledger_commands_fault(self):
         with self.assertRaises(ItemFault) as raised:
@@ -347,11 +346,11 @@ class Cli(unittest.TestCase):
         root = Path(self.folder.name)
         self.home = root / "symphron"
         self.home.mkdir()
-        self.ledgers = self.home / "records" / "invented"
-        self.ledgers.mkdir(parents=True)
+        self.ledgers = Ledgers(self.home / "records" / "invented")
+        self.ledgers.folder.mkdir(parents=True)
         self.body = root / "record.md"
         self.body.write_text(render({}, {}), encoding="utf-8")
-        ledger_path(self.ledgers).write_text("", encoding="utf-8")
+        self.ledgers.items.write_text("", encoding="utf-8")
         declared = {"body": "sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest()}
         (self.ledgers / "declared.json").write_text(json.dumps(declared), encoding="utf-8")
         inside = root / "work"
@@ -414,12 +413,12 @@ class Cli(unittest.TestCase):
     def test_item_command_refusal_exits_one_and_writes_nothing(self):
         self.assertEqual(self.run_cli(*self.add_args("G-1"))[0], 0)
         before = self.body.read_text(encoding="utf-8")
-        lines = len(list(entries(ledger_path(self.ledgers))))
+        lines = len(list(entries(self.ledgers.items)))
         code, out = self.run_cli(*self.add_args("G-1"))
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith("symphron item add: refused\n"), out)
         self.assertIn("item G-1 already exists", out)
-        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines)
+        self.assertEqual(len(list(entries(self.ledgers.items))), lines)
         self.assertEqual(self.body.read_text(encoding="utf-8"), before)
 
     def test_item_writer_flags_need_both_or_neither(self):
@@ -436,14 +435,14 @@ class Cli(unittest.TestCase):
         self.assertIn("give both --agent and --session, or neither", out)
 
     def test_record_import_and_render(self):
-        ledger_path(self.ledgers).unlink()
+        self.ledgers.items.unlink()
         self.body.write_text(BODY, encoding="utf-8")
         code, out = self.run_cli("record", "import", "--record", "invented")
         self.assertEqual(
             (code, out), (0, "symphron record import: ok\nimported 2 items into invented\n")
         )
         self.assertEqual(list(load(self.ledgers)), ["G-1", "T-1"])
-        self.assertTrue(original_path(self.ledgers).exists())
+        self.assertTrue(self.ledgers.original.exists())
         self.assertTrue(self.body.read_text(encoding="utf-8").startswith("<!-- Generated"))
         code, out = self.run_cli("record", "import", "--record", "invented")
         self.assertEqual(code, 1)
@@ -457,7 +456,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out.startswith("symphron record render: ok\n"), out)
         self.assertEqual(self.body.read_text(encoding="utf-8"), generated)
-        (kept,) = self.ledgers.glob("body.replaced-*.md")
+        (kept,) = self.ledgers.folder.glob("body.replaced-*.md")
         self.assertIn("「other words", kept.read_text(encoding="utf-8"))
         self.assertIn(f"kept the body it replaced at {kept}", out)
         kept.unlink()
@@ -468,11 +467,11 @@ class Cli(unittest.TestCase):
             ]
             for _ in range(2)
         ]
-        (kept,) = self.ledgers.glob("body.replaced-*.md")
+        (kept,) = self.ledgers.folder.glob("body.replaced-*.md")
         self.assertEqual(found, [str(kept), None])
 
     def test_record_import_and_item_commands_refuse_an_unknown_record(self):
-        ledger_path(self.ledgers).unlink()
+        self.ledgers.items.unlink()
         code, out = self.run_cli("record", "import", "--record", "absent")
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith("symphron record import: refused\n"), out)

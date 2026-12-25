@@ -66,12 +66,11 @@ def projections(language: str) -> dict[str, list[str]]:
         ledgers, body = Ledgers(folder), Path(folder) / "record.md"
 
         def run(minute: int) -> list[str]:
-            paths = (ledgers.words, ledgers.questions, ledgers.readings)
-            return project(body, *paths, name=NAME).text.splitlines()
+            return project(body, ledgers, name=NAME).text.splitlines()
 
         ledgers.add(words=[said(case["first"], 1, "w1"), said(case["task"], 2, "w2")])
         body.write_text(_body(case, [case["first"]], case["reading"]), encoding="utf-8")
-        adopt(ledgers.readings.parent, body, at(3))
+        adopt(ledgers, body, at(3))
         steps = {"first": run(3)}
         question = case["ask"].format(reading=case["reading"])
         answer = said(
@@ -89,7 +88,7 @@ def projections(language: str) -> dict[str, list[str]]:
         steps["corrected"] = run(6)
         quotes = [case["first"], case["correction"]]
         change(
-            ledgers.readings.parent,
+            ledgers,
             body,
             id="C-1",
             fields=["Words=" + " ".join(f"「{q}」" for q in quotes)],
@@ -97,7 +96,7 @@ def projections(language: str) -> dict[str, list[str]]:
             now=at(7),
         )
         read(
-            ledgers.readings.parent,
+            ledgers,
             body,
             id="C-1",
             text=case["new_reading"],
@@ -295,7 +294,7 @@ class SampleBodies(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as folder:
                     ledgers, body = Ledgers(folder), Path(folder) / "record.md"
                     body.write_text(sample, encoding="utf-8")
-                    adopt(ledgers.readings.parent, body, at(3))
+                    adopt(ledgers, body, at(3))
                     self.assertEqual(body.read_text(encoding="utf-8"), sample)
                     self.assertEqual(body_defects(parse_body(sample), body), [])
 

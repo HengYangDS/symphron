@@ -12,7 +12,7 @@ from unittest import mock
 
 from symphron.cli import main
 from symphron.delivery import handle
-from symphron.record import adopt, ledger_path
+from symphron.record import Ledgers, adopt
 
 # This module serves and reports records only, so its session id is its own; it borrows nothing
 # from another test module.
@@ -50,8 +50,8 @@ class Case(unittest.TestCase):
             lines.append(f"sessions = [{listed}]")
         lines.append(f'until = "{until}"')
         (self.home / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        ledgers = self.home / "records" / name
-        if not ledger_path(ledgers).exists():
+        ledgers = Ledgers(self.home / "records" / name)
+        if not ledgers.items.exists():
             adopt(ledgers, self.body, "2026-12-19T08:00:00Z")
 
     def prompt(self, cwd):

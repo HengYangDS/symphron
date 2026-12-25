@@ -9,6 +9,7 @@ from pathlib import Path
 from test_state import SESSION, Ledgers, at, said
 
 from symphron.extraction import conventions
+from symphron.record import Ledgers as RecordLedgers
 from symphron.record import adopt, append, destinations, entries, word_key
 
 
@@ -79,8 +80,8 @@ class DestinationLedger(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.ledgers = Path(self.folder.name) / "ledgers"
-        self.ledgers.mkdir()
+        self.ledgers = RecordLedgers(Path(self.folder.name) / "ledgers")
+        self.ledgers.folder.mkdir()
         self.body = Path(self.folder.name) / "body.md"
         self.body.write_text(BODY, encoding="utf-8")
         adopt(self.ledgers, self.body, NOW)
@@ -89,7 +90,7 @@ class DestinationLedger(unittest.TestCase):
         append(self.ledgers / "words.jsonl", list(words), key=key)
 
     def stored(self):
-        path = destinations.ledger_path(self.ledgers)
+        path = self.ledgers.destinations
         return list(entries(path)) if path.exists() else []
 
     def set(self, message, **kw):
@@ -140,21 +141,21 @@ class DestinationLedger(unittest.TestCase):
         second = self.set("m-1", item="G-1")
         self.assertEqual(self.stored(), [first, second])
         append(
-            destinations.ledger_path(self.ledgers),
+            self.ledgers.destinations,
             [{"message_id": 1}, {"kind": "other"}],
         )
         self.assertEqual(
-            destinations.latest(list(entries(destinations.ledger_path(self.ledgers)))),
+            destinations.latest(list(entries(self.ledgers.destinations))),
             {("m-1", "hash-m-1"): second},
         )
 
     def test_latest_skips_an_entry_that_is_not_a_destination(self):
         self.add_words(word("m-1", "继续"))
         append(
-            destinations.ledger_path(self.ledgers),
+            self.ledgers.destinations,
             [{"kind": "other", "message_id": "m-1", "sha256": "hash-m-1"}],
         )
-        self.assertEqual(destinations.latest(entries(destinations.ledger_path(self.ledgers))), {})
+        self.assertEqual(destinations.latest(entries(self.ledgers.destinations)), {})
         self.assertEqual(destinations.undestined(self.ledgers), [(0, word("m-1", "继续"))])
 
     def test_own_typed_predicate(self):
@@ -183,7 +184,7 @@ class DestinationLedger(unittest.TestCase):
         destinations.mark(self.ledgers)
         destinations.mark(self.ledgers)
         self.assertEqual(
-            json.loads(destinations.mark_path(self.ledgers).read_text(encoding="utf-8")),
+            json.loads(self.ledgers.destination_mark.read_text(encoding="utf-8")),
             {"after": 1},
         )
         fresh = word("m-2", "好")
@@ -301,7 +302,7 @@ class Destinations(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.ledgers = Ledgers(self.folder.name)
-        self.dir = Path(self.folder.name)
+        self.dir = self.ledgers
         self.body = self.dir / "record.md"
         self.body.write_text(BODY, encoding="utf-8")
         adopt(self.dir, self.body, at(1))

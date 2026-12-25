@@ -34,10 +34,10 @@ def _units(text: str) -> int:
     return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
-def _log(ledgers: Path, entry: dict) -> str:
+def _log(ledgers, entry: dict) -> str:
     """Append one delivery to the log; the note for the agent when that fails."""
     try:
-        log = os.open(ledgers / "deliveries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        log = os.open(ledgers.deliveries, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(log, "a", encoding="utf-8") as out:
             out.write(json.dumps(entry) + "\n")
     except OSError as error:
@@ -57,7 +57,7 @@ def _fitted(record: dict, read: RecordRead, budget: int, room: int) -> Projectio
     while True:
         projection = project(
             record["body"],
-            *_ledgers(record),
+            record["ledgers"],
             budget=budget,
             name=record["name"],
             record=read,
@@ -66,10 +66,6 @@ def _fitted(record: dict, read: RecordRead, budget: int, room: int) -> Projectio
         if over <= 0 or projection.exceeded:
             return projection
         budget -= over
-
-
-def _ledgers(record: dict) -> list[Path]:
-    return [record["ledgers"] / f"{kind}.jsonl" for kind in ("words", "questions", "readings")]
 
 
 def context_of(
@@ -106,8 +102,8 @@ def context_of(
         told = {"prompt": told.get("prompt")}  # the rest was said in a text the client dropped
     before, projection = told.get("items"), None
     try:
-        ledgers.mkdir(parents=True, exist_ok=True)
-        read = read_record(record["body"], *_ledgers(record), cwd=cwd, prompt=prompt)
+        ledgers.folder.mkdir(parents=True, exist_ok=True)
+        read = read_record(record["body"], ledgers, cwd=cwd, prompt=prompt)
         budget = record["budget"] or conventions()["projection"]["budget"]
         limit = context_limit(agent)
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize

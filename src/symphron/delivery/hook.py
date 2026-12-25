@@ -66,7 +66,7 @@ def _hermes_work(record: dict, session: str, store: Path):
     question log."""
 
     def work(deadline: float) -> dict:
-        where = session_state.place_path(record["ledgers"], "hermes", store, session)
+        where = record["ledgers"].place("hermes", store, session)
         found = read_hermes(
             store, session, session_state.place(where), deadline=_read_deadline(deadline)
         )
@@ -76,7 +76,7 @@ def _hermes_work(record: dict, session: str, store: Path):
             )
         try:
             if found.messages:
-                store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
+                store_words(record["ledgers"].words, found.messages, deadline=deadline)
         except Unfinished as stop:
             raise Unfinished(stop.stored, stop.left, found.remaining + stop.left) from None
         session_state.write_json(where, {"path": str(store)} | found.place)
@@ -92,7 +92,7 @@ def _codex_work(record: dict, transcript: Path):
     is no separate question log."""
 
     def work(deadline: float) -> dict:
-        where = session_state.place_path(record["ledgers"], "codex", transcript)
+        where = record["ledgers"].place("codex", transcript)
         found = read_codex(
             transcript, session_state.place(where), deadline=_read_deadline(deadline)
         )
@@ -101,7 +101,7 @@ def _codex_work(record: dict, transcript: Path):
                 f"{found.unreadable_lines} lines of the Codex transcript are not readable JSON"
             )
         if found.messages:
-            store_words(record["ledgers"] / "words.jsonl", found.messages, deadline=deadline)
+            store_words(record["ledgers"].words, found.messages, deadline=deadline)
         session_state.write_json(where, {"path": str(transcript)} | found.place)
         return {"behind": found.remaining}
 
@@ -115,7 +115,7 @@ def _update(record: dict, session: str, now: str, work, *, deadline: float | Non
     after it; `work` is given the update's deadline (a `time.monotonic()` value), stores what it
     reads, and returns what the status adds; the `faults` it returns, or a failure it raises,
     make the update a failure."""
-    status_path = session_state.status_path(record, session)
+    status_path = record["ledgers"].status(session)
     try:
         session_state.write_json(status_path, {"state": "running", "started_at": now})
     except OSError:
@@ -185,21 +185,19 @@ def _claude_code_work(record: dict, transcript: Path, elsewhere: set[str]):
         try:
             if found.questions:
                 store_questions(
-                    ledgers / "questions.jsonl",
+                    ledgers.questions,
                     QuestionLog(questions=found.questions),
                     deadline=deadline,
                 )
             if found.messages:
-                store_words(ledgers / "words.jsonl", found.messages, deadline=deadline)
+                store_words(ledgers.words, found.messages, deadline=deadline)
         except Unfinished:
             return size - found.began, held(cursor)  # the cursor stays; the next update rereads
-        session_state.write_json(
-            session_state.cursor_path(ledgers, file), {"path": str(file)} | found.cursor.as_dict()
-        )
+        session_state.write_json(ledgers.cursor(file), {"path": str(file)} | found.cursor.as_dict())
         return found.remaining, held(found.cursor)
 
     def work(deadline: float) -> dict:
-        cursors = session_state.cursors(ledgers)
+        cursors = ledgers.cursors()
         names, read_before = record["sessions"], {file.stem: file for file in cursors}
         named = {}
         for session in names:

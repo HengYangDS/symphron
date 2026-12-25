@@ -14,15 +14,15 @@
 
 ## 2. Ledgers value
 
-- [ ] 2.1 Add `src/symphron/record/ledgers.py` with `Ledgers`: typed members for every file in
+- [x] 2.1 Add `src/symphron/record/ledgers.py` with `Ledgers`: typed members for every file in
       the folder and `agreement()`, `verify_quotes()`, `status(session)`, `cursor(file)`,
       `place(agent, file, session)`; done when `tests/test_ledgers_value.py` passes on a value
       built from an invented folder.
-- [ ] 2.2 Make `record["ledgers"]` a `Ledgers` in `config.py`; move `view.read_record`,
+- [x] 2.2 Make `record["ledgers"]` a `Ledgers` in `config.py`; move `view.read_record`,
       `view.project`, `view.verify_quotes`, `state.compute`, `items.load`, `items.latest_texts`,
       `items.require_ledger`, `destinations.*` and the item commands onto it; delete the
       `*_path` helpers and `context._ledgers`; done when the suite passes.
-- [ ] 2.3 Update the test helpers and call sites to build one `Ledgers`; done when the suite
+- [x] 2.3 Update the test helpers and call sites to build one `Ledgers`; done when the suite
       passes with no literal ledger file name in a caller.
 
 ## 3. Delivery serving and update sources
@@ -52,7 +52,7 @@
 
 ## 6. Items from the ledger
 
-- [ ] 6.1 Add `items_of(loaded, readings)` building `Item` values directly; `read_record` and
+- [x] 6.1 Add `items_of(loaded, readings)` building `Item` values directly; `read_record` and
       `registry._report` use it instead of `parse_body(render(...))`; done when the view,
       projection and record status tests pass with the same output.
 

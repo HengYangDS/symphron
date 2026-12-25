@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+from .ledgers import Ledgers
 from .record import conventions, entries
 
 
@@ -25,22 +26,13 @@ HEADER = (
 )
 
 
-def ledger_path(ledgers: Path) -> Path:
-    return ledgers / "items.jsonl"
-
-
-def original_path(ledgers: Path) -> Path:
-    """The body as it was before the ledger took over, kept read-only beside the ledgers."""
-    return ledgers / "body.before-items.md"
-
-
 NO_LEDGER = (
     "the record has no items ledger; import its body with `symphron record import --record NAME`"
 )
 
 
-def require_ledger(ledgers: Path) -> None:
-    if not ledger_path(ledgers).exists():
+def require_ledger(ledgers: Ledgers) -> None:
+    if not ledgers.items.exists():
         raise ItemFault(NO_LEDGER)
 
 
@@ -140,13 +132,13 @@ def checked(entry: object, where: str) -> dict:
     return entry
 
 
-def load(ledgers: Path) -> dict[str, dict]:
+def load(ledgers: Ledgers) -> dict[str, dict]:
     """The latest version of each item, in order of first appearance in the ledger. An entry of
     another kind is skipped; a malformed item entry or a gap in an item's versions raises
     ItemFault."""
     latest: dict[str, dict] = {}
     seen: dict[str, int] = {}
-    for number, entry in enumerate(entries(ledger_path(ledgers)), start=1):
+    for number, entry in enumerate(entries(ledgers.items), start=1):
         if not isinstance(entry, dict) or entry.get("kind") != "item":
             continue
         checked(entry, f"line {number}")
@@ -218,10 +210,10 @@ def compare(body_text: str | None, expected: str) -> list[str]:
     return out
 
 
-def latest_texts(ledgers: Path) -> dict[str, str]:
+def latest_texts(ledgers: Ledgers) -> dict[str, str]:
     """The latest reading text stored for each item identifier."""
     found: dict[str, tuple[int, str]] = {}
-    for entry in entries(ledgers / "readings.jsonl"):
+    for entry in entries(ledgers.readings):
         if not isinstance(entry, dict) or entry.get("kind") != "reading":
             continue
         ident, version, text = (
