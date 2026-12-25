@@ -3,11 +3,13 @@ and report the versions it wrote."""
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 from symphron import screen
 from symphron.screen import Field, Result
 
+from .config import ConfigFault
 from .item_commands import (
     STAMP,
     ItemFault,
@@ -21,6 +23,8 @@ from .item_commands import (
     withdraw,
 )
 from .item_fields import writer
+from .record import LedgerBusy, LedgerFault, RewrittenWords
+from .registry import in_force
 
 ITEM_USAGE = (
     "       symphron item add --record NAME --id ID --level LEVEL [--state STATE] "
@@ -48,12 +52,6 @@ def _entry_value(entry: dict) -> str:
 def command(argv: list[str], home: Path, as_json: bool, out) -> int:
     """`symphron item add|change|read|state|withdraw|split`: change one record's items ledger and
     rewrite its generated body; `list` reports the items and `show` prints one whole."""
-    import datetime as dt
-
-    from symphron.record import ConfigFault, LedgerBusy, LedgerFault, RewrittenWords
-
-    from .registry import in_force
-
     usage = "usage: " + ITEM_USAGE.replace("\n       ", "\n").lstrip()
     takes = {
         "add": (

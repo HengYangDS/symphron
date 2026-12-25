@@ -3,10 +3,12 @@
 from .check import check
 from .convention import convention_text
 from .faults import InstallFault
+from .inspect import ENTRIES
 from .install import apply, block_body, plan, skill_text, uninstall
 from .report import apply_result, check_result, plan_result, uninstall_result
 
 __all__ = [
+    "ENTRIES",
     "InstallFault",
     "apply",
     "apply_result",

@@ -49,7 +49,9 @@ through it.
   their checks; one function validates a row for write and read, and one helper hashes text.
 - **Survey.** `tool-survey` for the hook-event declaration (2026-12-25) listed the installed
   skills, the library and the host CLIs; none covers Symphron's own hook events, so the
-  declaration is built in the repository.
+  declaration is built in the repository. The same survey for the shared row checker listed the
+  same tools; none covers Symphron's own ledger rows, so `record/rows.py` is built in the
+  repository.
 
 ## Risks / Trade-offs
 

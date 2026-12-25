@@ -12,12 +12,14 @@ from collections import Counter
 from pathlib import Path
 
 from .. import reading
-from .config import NAME, ConfigFault, _day, path_of, real, records
+from .config import NAME, ConfigFault, _day, path_of, records
 from .config import extend as config_extend
 from .destinations import counts
+from .item_commands import start
+from .item_import import adopt
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .ledgers import Ledgers
-from .record import LedgerBusy, LedgerFault, RewrittenWords, entries
+from .record import LedgerBusy, LedgerFault, RewrittenWords, entries, real
 from .state import StateFault
 from .view import BodyFault, body_defects, items_of, parse_body
 
@@ -366,9 +368,6 @@ def declare(
         encoded = written.encode("utf-8")
     except UnicodeEncodeError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
-    from .item_commands import start
-    from .item_import import adopt
-
     if ledgers.items.exists() or ledgers.original.exists():
         raise RecordFault(
             f"the ledger folder {ledgers} already holds items; choose another `--name`"

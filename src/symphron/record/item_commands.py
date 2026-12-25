@@ -11,6 +11,11 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .ledgers import Ledgers
+
 from .. import reading
 from .item_fields import (
     _check_choice,
@@ -32,9 +37,9 @@ from .items import (
     repository_root,
     require_ledger,
 )
-from .ledgers import Ledgers
 from .record import append, conventions, ledger_lock
 from .state import Reading, StateFault, reading_entry, reading_key
+from .view import items_of, read_record
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -79,19 +84,20 @@ def _reading_prepare(pairs: list[tuple[str, str]], now: str, refuse_same: bool):
     return prepare
 
 
-def _store_reading(ledgers: Ledgers, ident: str, text: str, now: str, *, refuse_same: bool) -> int:
-    """Append the next reading version under the ledger's lock; return its number."""
-    made: dict[str, int] = {}
-    inner = _reading_prepare([(ident, text)], now, refuse_same)
+def _store_readings(
+    ledgers: Ledgers, pairs: list[tuple[str, str]], now: str, *, refuse_same: bool
+) -> list[int]:
+    """Append the next reading version of every pair in one append; return their numbers."""
+    versions: list[int] = []
+    inner = _reading_prepare(pairs, now, refuse_same)
 
     def prepare(stored: list[dict]) -> list[dict]:
         batch = inner(stored)
-        if batch:
-            made["version"] = batch[0]["version"]
+        versions.extend(entry["version"] for entry in batch)
         return batch
 
     append(ledgers.readings, prepare=prepare, key=reading_key)
-    return made.get("version", 0)
+    return versions
 
 
 def update_declared(ledgers: Ledgers, data: bytes) -> None:
@@ -174,8 +180,8 @@ def _apply(
     try:
         if item_batch:
             append(ledgers.items, item_batch, key=item_key, lock_held=True)
-        for ident, text in reading_pairs:
-            versions.append(_store_reading(ledgers, ident, text, now, refuse_same=refuse_same))
+        if reading_pairs:
+            versions = _store_readings(ledgers, reading_pairs, now, refuse_same=refuse_same)
     except BaseException:
         scratch.unlink(missing_ok=True)
         _roll_forward(ledgers, body_path)
@@ -523,8 +529,6 @@ def render_body(ledgers: Ledgers, body_path: Path) -> tuple[int, Path | None]:
 
 def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     """One item as the body writes it, whole, and what the body does not say of it."""
-    from .view import items_of, read_record
-
     require_ledger(ledgers)
     items = load(ledgers)
     if ident not in items:

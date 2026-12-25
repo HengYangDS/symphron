@@ -15,6 +15,7 @@ from pathlib import Path
 from ..extraction import chat_sources
 from ..reading import replace_file
 from .ledgers import Ledgers
+from .record import real
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -37,26 +38,6 @@ class ConfigFault(Exception):
 
 def path_of(home: Path) -> Path:
     return home / "config.toml"
-
-
-def real(value: str) -> Path:
-    """An absolute path with its symbolic links resolved and its letter case as the disk spells
-    it, so that two spellings of one place compare and contain alike."""
-    resolved = Path(os.path.realpath(Path(value).expanduser()))
-    try:
-        handle = os.open(resolved, os.O_RDONLY)
-    except OSError:
-        return resolved
-    try:
-        if hasattr(fcntl, "F_GETPATH"):
-            spelled = fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")
-            if spelled:
-                return Path(os.fsdecode(spelled))
-    except OSError:
-        pass
-    finally:
-        os.close(handle)
-    return resolved
 
 
 def _absolute(value, name: str, field: str) -> Path:

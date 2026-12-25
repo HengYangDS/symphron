@@ -7,8 +7,9 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from .items import HEADER, ItemFault
+from .items import ItemFault
 from .record import conventions
+from .view import Item, body_defects, label_reads_back
 
 
 def writer(agent: str | None, session: str | None) -> dict:
@@ -23,8 +24,6 @@ def writer(agent: str | None, session: str | None) -> dict:
 
 def _check_label(label: str) -> None:
     """A field label must be one the body grammar reads back unchanged."""
-    from .view import label_reads_back
-
     if not label_reads_back(label):
         raise ItemFault(f"a field label must read back unchanged in the body: {label!r}")
 
@@ -73,8 +72,6 @@ def _check_choice(value: str, kind: str, allowed: list[str]) -> None:
 def _check_defects(
     ident: str, level: str, state: str, fields: dict, body_path: Path, *, check_plan: bool = True
 ) -> None:
-    from .view import Item, body_defects
-
     rules = conventions()["body"]
     if state not in rules["projected_states"]:
         return

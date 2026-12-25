@@ -6,12 +6,10 @@ import hashlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from ..extraction import Cursor
-    from .state import States
-    from .view import Item
+from .. import reading
+from ..extraction import Cursor
+from .state import States, compute
+from .view import Item, verify_quotes
 
 
 @dataclass(frozen=True)
@@ -90,9 +88,6 @@ class Ledgers:
         """The cursors kept in the folder, by the session record each belongs to. Each is written
         in one step, so one that cannot be read was changed by something else; the caller stops on
         it rather than guess which record it belonged to."""
-        from .. import reading
-        from ..extraction import Cursor
-
         kept: dict[Path, Cursor] = {}
         folder = self.cursors_folder
         for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
@@ -112,13 +107,9 @@ class Ledgers:
 
     def agreement(self, *, words=None) -> States:
         """The agreement state computed from the words, question and readings ledgers."""
-        from .state import compute
-
         return compute(self, words=words)
 
     def verify_quotes(self, items: list[Item], *, words=None):
         """For each (item, quote): where it was said, as the record id and, for one answer of a
         form, its question; None when found nowhere."""
-        from .view import verify_quotes
-
         return verify_quotes(items, self, words=words)

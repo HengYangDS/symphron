@@ -5,23 +5,21 @@ an agent's reading, stays within a budget and counts what it gave up."""
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import Counter
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .destinations import local_minute
-from .items import latest_texts, load, repository_root, require_ledger
-from .ledgers import Ledgers
-from .record import conventions, entries
+from .items import BodyFault, latest_texts, load, repository_root, require_ledger
+from .record import conventions, entries, local_minute, real
+from .rows import text_hash
 from .state import State, StateFault, collapse
 
-
-class BodyFault(Exception):
-    """A record body states something its grammar does not know."""
+if TYPE_CHECKING:
+    from .ledgers import Ledgers
 
 
 @dataclass
@@ -266,8 +264,6 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     """The paths named in the prompt: tokens holding `/` and no `://`, with surrounding punctuation
     dropped, a relative one resolved against the session's directory (skipped without one). One
     above the session's directory is not named: it holds every place beside it and tells none."""
-    from .config import real
-
     above = real(str(cwd)).parents if cwd is not None else ()
     opening = "\"'`“‘([{<「『（【《*—–"
     closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
@@ -298,8 +294,6 @@ def _selects(
 ) -> bool:
     if not applies:
         return True
-    from .config import real
-
     patterns = [
         real(pattern) if Path(pattern).is_absolute() else real(str(anchor / pattern))
         for pattern in applies
@@ -337,7 +331,7 @@ class RecordRead:
         state = self.latest.get(item.id)
         if not item.reading or state is None:
             return None
-        same = state.sha256 == hashlib.sha256(item.reading.encode("utf-8")).hexdigest()
+        same = state.sha256 == text_hash(item.reading)
         return state.state if same else None
 
     def line(
@@ -426,8 +420,6 @@ def read_record(
     prompt: str | None = None,
     no_directory: bool = False,
 ) -> RecordRead:
-    from .config import real
-
     require_ledger(ledgers)
     loaded = load(ledgers)
     items = items_of(loaded, latest_texts(ledgers))
