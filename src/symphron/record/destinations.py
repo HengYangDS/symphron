@@ -4,19 +4,23 @@ obvious ones at the end of a turn."""
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import unicodedata
 from collections.abc import Iterable
-from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from symphron import reading, screen
 from symphron.screen import Field, Problem, Result
 
-from .items import ItemFault, load, require_ledger
-from .ledgers import Ledgers
-from .record import LedgerFault, append, conventions, entries
+from .config import ConfigFault, records
+from .items import BodyFault, ItemFault, load, require_ledger
+from .record import LedgerFault, append, conventions, entries, local_minute, local_stamp
+
+if TYPE_CHECKING:
+    from .ledgers import Ledgers
 
 DESTINATION_USAGE = (
     "       symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
@@ -250,20 +254,6 @@ def listing(ledgers: Ledgers, now: str) -> list[dict]:
     return [word for _, word in undestined(ledgers)]
 
 
-def _local(stamp: object) -> str:
-    """The time of a message in the host's local time with its offset; no time stays as stored."""
-    if not isinstance(stamp, str):
-        return ""
-    try:
-        return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
-    except ValueError:
-        return stamp
-
-
-def local_minute(stamp: object) -> str:
-    return _local(stamp)[:16]
-
-
 def _excerpt(text: object, limit: int) -> str:
     if not isinstance(text, str):
         return ""
@@ -319,18 +309,6 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
     the body, or that it is not a request with a reason code. `symphron destination list`: apply
     the acknowledgement rule and report the own typed messages that still have no destination,
     oldest first."""
-    import datetime as dt
-
-    from symphron.record import (
-        BodyFault,
-        ConfigFault,
-        DestinationFault,
-        LedgerFault,
-        listing,
-        records,
-        set_destination,
-    )
-
     usage = (
         "usage: symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
         "--agent AGENT --session ID [--json]\n"
@@ -442,7 +420,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                 message_fields = tuple(
                     Field(
                         message["message_id"],
-                        f"({message['agent']}, {_local(message['timestamp'])})",
+                        f"({message['agent']}, {local_stamp(message['timestamp'])})",
                         (message["text"],),
                     )
                     for message in messages

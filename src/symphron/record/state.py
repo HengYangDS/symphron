@@ -5,7 +5,6 @@ read safely stops it with StateFault; nothing is guessed."""
 
 from __future__ import annotations
 
-import hashlib
 import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
@@ -13,14 +12,22 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .ledgers import Ledgers
 from .record import append, conventions, entries, form_controls
 from .redact import redacted_matches
+from .rows import (
+    QUESTION_ROW,
+    WORDS_ROW,
+    Row,
+    StateFault,
+    check_row,
+    checked_rows,
+    text_hash,
+)
 
-
-class StateFault(Exception):
-    """A ledger entry the agreement state cannot be computed from."""
+if TYPE_CHECKING:
+    from .ledgers import Ledgers
 
 
 @dataclass(frozen=True)
@@ -109,42 +116,28 @@ def reading_key(entry: dict) -> tuple:
     return ("reading", entry["entry"], entry["version"])
 
 
-def _moment(value, where: str) -> datetime:
-    if not isinstance(value, str):
-        raise StateFault(f"{where} has no time")
-    try:
-        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        raise StateFault(f"{where} has a time that is not a time: {value!r}") from None
-    if moment.tzinfo is None:
-        raise StateFault(f"{where} has a time without a zone: {value!r}")
-    return moment
+def _reading_quotes(row: dict, where: str) -> None:
+    quotes = row.get("quotes", [])
+    if not (isinstance(quotes, list) and all(isinstance(q, str) and q for q in quotes)):
+        raise StateFault(f"{where} has quotes that are not a list of records")
 
 
-def _positive(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+READING_ROW = Row(
+    "reading",
+    identifier="entry",
+    version="version",
+    text="text",
+    time="written_at",
+    optional_text=("action",),
+    check=_reading_quotes,
+)
 
 
 def _checked_reading(row: dict, where: str) -> datetime:
     """The time of one stored version of a reading, after the checks the store and the computation
     share: an identifier as a heading holds it, a positive version, a text with its hash, a time
     with a zone, a list of quoted records, and an action only as a text."""
-    entry = row.get("entry")
-    if not (isinstance(entry, str) and re.fullmatch(r"\S+", entry)):
-        raise StateFault(f"{where} has an entry that is not an identifier: {entry!r}")
-    if not _positive(row.get("version")):
-        raise StateFault(f"{where} has a version that is not a positive number")
-    text = row.get("text")
-    if not (isinstance(text, str) and text.strip()):
-        raise StateFault(f"{where} has no text")
-    if row.get("sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest():
-        raise StateFault(f"{where} carries a hash that is not the hash of its text")
-    quotes = row.get("quotes", [])
-    if not (isinstance(quotes, list) and all(isinstance(q, str) and q for q in quotes)):
-        raise StateFault(f"{where} has quotes that are not a list of records")
-    if "action" in row and not (isinstance(row["action"], str) and row["action"]):
-        raise StateFault(f"{where} has an action that is not a text")
-    return _moment(row.get("written_at"), where)
+    return check_row(row, where, READING_ROW, StateFault)
 
 
 def reading_entry(reading: Reading) -> dict:
@@ -156,7 +149,7 @@ def reading_entry(reading: Reading) -> dict:
         "entry": reading.entry,
         "version": reading.version,
         "text": reading.text,
-        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if text is not None else None,
+        "sha256": text_hash(text) if text is not None else None,
         "written_at": reading.written_at,
         "quotes": list(reading.quotes),
         **({"action": reading.action} if reading.action is not None else {}),
@@ -169,47 +162,6 @@ def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
     """Store each version of a reading once; a stored version never changes. Every version is
     checked before any is written."""
     return append(path, [reading_entry(reading) for reading in readings], key=reading_key)
-
-
-WORDS_FIELDS = {
-    "agent": str,
-    "session": str,
-    "message_id": str,
-    "timestamp": str,
-    "source": str,
-    "text": str,
-    "sha256": str,
-}
-
-QUESTION_FIELDS = {
-    "kind": str,
-    "agent": str,
-    "session": str,
-    "message_id": str,
-    "timestamp": str,
-    "position": int,
-    "text": str,
-    "sha256": str,
-}
-
-
-def checked_rows(rows: list[dict], kind: str, required: dict[str, type]) -> list[dict]:
-    """Rows with their required fields of the right type and their hash matching their text;
-    times parsed."""
-    out = []
-    for number, row in enumerate(rows, start=1):
-        where = f"{kind} entry {number} ({row.get('message_id')!r})"
-        for name, expected in required.items():
-            if not isinstance(row.get(name), expected) or (expected is str and not row[name]):
-                raise StateFault(f"{where} lacks a valid {name}")
-        if "entry" in row and not (isinstance(row["entry"], str) and row["entry"]):
-            raise StateFault(f"{where} has an entry that is not an identifier")
-        if "version" in row and not _positive(row["version"]):
-            raise StateFault(f"{where} has a version that is not a positive number")
-        if hashlib.sha256(row["text"].encode("utf-8")).hexdigest() != row["sha256"]:
-            raise StateFault(f"{where} carries a hash that is not the hash of its text")
-        out.append(row | {"_at": _moment(row["timestamp"], where)})
-    return out
 
 
 def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, list[datetime]]]:
@@ -231,11 +183,11 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
     form_pairs, form_agents = form_controls()
     word_rows = list(entries(ledgers.words) if words is None else words)
     words = sorted(
-        checked_rows(word_rows, "words", WORDS_FIELDS),
+        checked_rows(word_rows, WORDS_ROW, StateFault),
         key=lambda w: w["_at"],
     )
     shown = sorted(
-        checked_rows(list(entries(ledgers.questions)), "question-log", QUESTION_FIELDS),
+        checked_rows(list(entries(ledgers.questions)), QUESTION_ROW, StateFault),
         key=lambda s: (s["_at"], s["position"]),
     )
     for item in shown:

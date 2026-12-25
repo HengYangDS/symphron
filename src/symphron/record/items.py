@@ -6,9 +6,13 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .ledgers import Ledgers
-from .record import conventions, entries
+from .record import conventions, entries, real
+from .rows import Row, check_row, positive
+
+if TYPE_CHECKING:
+    from .ledgers import Ledgers
 
 
 class ItemFault(Exception):
@@ -17,6 +21,10 @@ class ItemFault(Exception):
     def __init__(self, message="", *, impact=None):
         super().__init__(message)
         self.impact = impact
+
+
+class BodyFault(Exception):
+    """A record body states something its grammar does not know."""
 
 
 ACTIONS = ("create", "change", "state", "withdraw", "split")
@@ -36,8 +44,7 @@ def require_ledger(ledgers: Ledgers) -> None:
         raise ItemFault(NO_LEDGER)
 
 
-def _is_number(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+_is_number = positive
 
 
 def pattern_problem(pattern: object) -> str | None:
@@ -63,8 +70,6 @@ def repository_root(body_path: Path) -> Path:
 def normalize_pattern(pattern: str, anchor: Path) -> str:
     """The pattern with `.` and `..` resolved, its trailing slash dropped, and symbolic links and
     letter case resolved; a relative pattern stays relative to the anchor."""
-    from .config import real
-
     pattern = pattern.strip()
     problem = pattern_problem(pattern)
     if problem:
@@ -88,20 +93,8 @@ def _writer(by: object) -> bool:
     return False
 
 
-def checked(entry: object, where: str) -> dict:
-    """One item entry after the checks the reader and the writer share. A malformed entry names
-    its identifier and version when it has them."""
-    if not isinstance(entry, dict):
-        raise ItemFault(f"{where} is not an item entry")
-    ident = entry.get("id")
-    label = f"item {ident!r}" if isinstance(ident, str) and ident else where
-    if isinstance(ident, str) and re.fullmatch(r"\S+", ident):
-        label = f"item {ident} v{entry.get('version')}"
-    else:
-        raise ItemFault(f"{where} has an identifier that is not a text: {ident!r}")
+def _item_rules(entry: dict, label: str) -> None:
     rules = conventions()["body"]
-    if not _is_number(entry.get("version")):
-        raise ItemFault(f"{label} has a version that is not a positive number")
     if entry.get("level") not in rules["levels"]:
         raise ItemFault(f"{label} has a level the conventions do not know: {entry.get('level')!r}")
     if entry.get("state") not in rules["states"]:
@@ -125,10 +118,23 @@ def checked(entry: object, where: str) -> dict:
                 raise ItemFault(f"{label} has {problem}: {pattern!r}")
     if entry.get("action") not in ACTIONS:
         raise ItemFault(f"{label} has an action the ledger does not know: {entry.get('action')!r}")
-    if not (isinstance(entry.get("at"), str) and entry["at"]):
-        raise ItemFault(f"{label} has no time")
     if not _writer(entry.get("by")):
         raise ItemFault(f"{label} has a writer the ledger does not know")
+
+
+ITEM_ROW = Row("item", identifier="id", version="version", time="at", check=_item_rules)
+
+
+def checked(entry: object, where: str) -> dict:
+    """One item entry after the checks the reader and the writer share. A malformed entry names
+    its identifier and version when it has them."""
+    if not isinstance(entry, dict):
+        raise ItemFault(f"{where} is not an item entry")
+    ident = entry.get("id")
+    if not (isinstance(ident, str) and re.fullmatch(r"\S+", ident)):
+        raise ItemFault(f"{where} has an identifier that is not a text: {ident!r}")
+    label = f"item {ident} v{entry.get('version')}"
+    check_row(entry, label, ITEM_ROW, ItemFault)
     return entry
 
 

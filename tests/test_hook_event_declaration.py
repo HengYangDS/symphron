@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from symphron.delivery import EVENTS
-from symphron.install.inspect import ENTRIES
+from symphron.install import ENTRIES
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "symphron"

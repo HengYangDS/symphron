@@ -16,6 +16,7 @@ import time
 import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
+from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
@@ -23,8 +24,43 @@ from symphron import reading
 
 from ..extraction import Message, QuestionLog, conventions
 from .redact import redact_texts, redacted_matches
+from .rows import QUESTION_ROW, WORDS_ROW, StateFault, checked_rows, text_hash
 
 GENESIS = ""
+
+
+def real(value: str) -> Path:
+    """An absolute path with its symbolic links resolved and its letter case as the disk spells
+    it, so that two spellings of one place compare and contain alike."""
+    resolved = Path(os.path.realpath(Path(value).expanduser()))
+    try:
+        handle = os.open(resolved, os.O_RDONLY)
+    except OSError:
+        return resolved
+    try:
+        if hasattr(fcntl, "F_GETPATH"):
+            spelled = fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")
+            if spelled:
+                return Path(os.fsdecode(spelled))
+    except OSError:
+        pass
+    finally:
+        os.close(handle)
+    return resolved
+
+
+def local_stamp(stamp: object) -> str:
+    """The time of a message in the host's local time with its offset; no time stays as stored."""
+    if not isinstance(stamp, str):
+        return ""
+    try:
+        return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
+    except ValueError:
+        return stamp
+
+
+def local_minute(stamp: object) -> str:
+    return local_stamp(stamp)[:16]
 
 
 class LedgerFault(Exception):
@@ -422,8 +458,7 @@ def _store(
     path: Path,
     entries: list[dict],
     *,
-    kind: str,
-    fields: dict[str, type],
+    rules: Row,
     key,
     same,
     present,
@@ -438,10 +473,8 @@ def _store(
     count. With a deadline (a `time.monotonic()` value), the entries scanned by then are stored
     and Unfinished is raised. Returns (added, present) and, with `with_entries`, every entry the
     ledger holds after the store."""
-    from .state import checked_rows
-
     if entries:
-        checked_rows(entries, kind, fields)
+        checked_rows(entries, rules, StateFault)
     fresh = []
     already_present = 0
     for entry in entries:
@@ -462,7 +495,7 @@ def _store(
             stored[name], found = scanned[cursor]
             cursor += 1
             places += found
-        stored["sha256"] = hashlib.sha256(stored["text"].encode("utf-8")).hexdigest()
+        stored["sha256"] = text_hash(stored["text"])
         stored["redacted"] = places
         batch.append(stored)
     if batch:
@@ -558,13 +591,10 @@ def store_words(
             )
         return False
 
-    from .state import WORDS_FIELDS
-
     return _store(
         path,
         entries,
-        kind="words",
-        fields=WORDS_FIELDS,
+        rules=WORDS_ROW,
         key=word_key,
         same=_same_entry,
         present=present,
@@ -598,8 +628,6 @@ def store_questions(
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
     a question is never stored unscanned. Returns (added, already present), and with
     `with_entries` also every entry the question ledger holds after the store."""
-    from .state import QUESTION_FIELDS
-
     wanted = [shown.entry_for_ledger() for shown in log.questions]
     committed, size = committed_entries(path)
     stored = {question_key(e): e for _, e in committed} if wanted else {}
@@ -611,8 +639,7 @@ def store_questions(
     return _store(
         path,
         wanted,
-        kind="question-log",
-        fields=QUESTION_FIELDS,
+        rules=QUESTION_ROW,
         key=question_key,
         same=_same_entry,
         present=present,

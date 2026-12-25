@@ -34,13 +34,13 @@
 
 ## 5. Direct internal imports
 
-- [ ] 5.1 Make the modules of `record` import each other directly at module level and keep the
+- [x] 5.1 Make the modules of `record` import each other directly at module level and keep the
       package surface to what callers outside the package use; done when no function-local import
       breaks a cycle in `record` and the suite passes.
 
 ## 6. One row checker
 
-- [ ] 6.1 In `src/symphron/record/state.py`, validate reading, word/question and item rows through
+- [x] 6.1 In `src/symphron/record/state.py`, validate reading, word/question and item rows through
       one row-checker interface on write and on read, with one hashing helper; done when the
       malformed-row tests pass and the checker has one declaration per ledger.
 

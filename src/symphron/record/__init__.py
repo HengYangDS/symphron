@@ -15,6 +15,7 @@ from .item_commands import (
 )
 from .item_import import adopt
 from .items import (
+    BodyFault,
     ItemFault,
     compare,
     latest_texts,
@@ -54,7 +55,6 @@ from .state import (
     store_readings,
 )
 from .view import (
-    BodyFault,
     Item,
     Projection,
     RecordRead,

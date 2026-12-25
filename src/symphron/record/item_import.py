@@ -5,6 +5,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .ledgers import Ledgers
+
 from .item_commands import _apply, _reading_prepare, _stage_body
 from .items import (
     ItemFault,
@@ -13,15 +18,13 @@ from .items import (
     normalize_pattern,
     repository_root,
 )
-from .ledgers import Ledgers
 from .record import conventions, entries, ledger_lock
+from .view import parse_body
 
 
 def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
     """Read an existing body into version 1 of each item, keep its original bytes read-only, and
     write the generated body. One path for `record init` and `record import`."""
-    from .view import parse_body
-
     if ledgers.items.exists():
         raise ItemFault(f"{ledgers.items} already exists; the body is already imported")
     if ledgers.original.exists():
