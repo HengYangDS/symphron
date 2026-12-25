@@ -6,8 +6,6 @@ file."""
 from __future__ import annotations
 
 import datetime as dt
-import fcntl
-import os
 import re
 import tomllib
 from pathlib import Path

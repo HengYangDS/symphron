@@ -33,7 +33,7 @@ class AgentEvents:
 
 # A turn ends well, in an error or by an interruption, and each client states each by its own event.
 # Hermes has no session-start event: its first `pre_llm_call` is the session's start, and
-# `on_session_end` ends every turn of Hermes where `post_llm_call` before it only one with an answer.
+# `on_session_end` ends every turn of Hermes where `post_llm_call` before it only an answered one.
 EVENTS = {
     "claude-code": AgentEvents(
         "SessionStart",
