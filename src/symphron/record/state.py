@@ -130,6 +130,7 @@ READING_ROW = Row(
     time="written_at",
     optional_text=("action",),
     check=_reading_quotes,
+    non_blank=True,
 )
 
 

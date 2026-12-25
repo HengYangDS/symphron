@@ -274,6 +274,9 @@ class Words(unittest.TestCase):
         added, present, held = store_words(self.path, [], with_entries=True)
         self.assertEqual((added, present, [e["message_id"] for e in held]), (0, 0, ["rec-1"]))
 
+    def test_a_message_of_only_spaces_is_stored(self):
+        self.assertEqual(store_words(self.path, [message(text="   ", record="rec-1")]), (1, 0))
+
     def test_storing_words_reads_the_ledger_once(self):
         from unittest import mock
 

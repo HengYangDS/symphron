@@ -75,6 +75,9 @@ class Row:
     time: str = "timestamp"
     optional_text: tuple[str, ...] = ()
     check: Callable[[dict, str], None] | None = None
+    non_blank: bool = (
+        False  # the text must hold more than spaces; words and questions need only be non-empty
+    )
 
 
 def check_row(row: object, where: str, rules: Row, fault: type[Exception]) -> datetime:
@@ -97,7 +100,7 @@ def check_row(row: object, where: str, rules: Row, fault: type[Exception]) -> da
         raise fault(f"{where} has a version that is not a positive number")
     if rules.text is not None:
         text = row.get(rules.text)
-        if not (isinstance(text, str) and text.strip()):
+        if not (isinstance(text, str) and (text.strip() if rules.non_blank else text)):
             raise fault(f"{where} has no text")
         if row.get("sha256") != text_hash(text):
             raise fault(f"{where} carries a hash that is not the hash of its text")
