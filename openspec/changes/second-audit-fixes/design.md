@@ -32,7 +32,8 @@ declares two code correctness gates, so a partly run proof is blocked as
 - **Ruff is a locked mise tool at 0.17.6.** The version equals the one the ETHOS static gate
   bundles, so the check and the gate report the same findings. The `check` task passes the gate's
   rule set and `--isolated` explicitly, so ambient configuration cannot change the policy.
-  `mise lock` regenerates `.config/mise/mise.lock`, which holds the three supported platforms.
+  `mise lock ruff` adds its entry to `.config/mise/mise.lock`, which holds the three supported
+  platforms.
 - **The lint step runs before the suite.** A lint finding is the cheapest failure and should stop
   the check first.
 - **`_commands` raises on the first unreadable hook entry.** The event's name stays out of the
@@ -41,7 +42,7 @@ declares two code correctness gates, so a partly run proof is blocked as
 
 ## Risks / Trade-offs
 
-- `mise lock` reaching an upstream without network fails; the change then waits for the locked
+- `mise lock ruff` reaching an upstream without network fails; the change then waits for the locked
   `ruff` entry instead of falling back to the host binary.
 
 ## Migration Plan

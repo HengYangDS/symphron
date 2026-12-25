@@ -9,6 +9,8 @@ uv = "0.13.15"
 # The scanner words pass through before they are stored; the suite and the proof run with only the
 # tools declared here on PATH, so the product's scanner has to be one of them.
 gitleaks = "8.30.1"
+# The linter `mise run check` runs, at the version the ETHOS static gate bundles.
+ruff = "0.17.6"
 "github:HengYangDS/ethos" = "0.2.0"
 # The specification validator `mise run check` calls; a standalone binary, so the lock needs no Node.
 "github:Fission-AI/OpenSpec" = "2.4.1"
@@ -24,8 +26,8 @@ description = "Synchronize the Python environment from the tracked lock"
 run = "uv sync --locked"
 
 [tasks.check]
-description = "Verify the lock, run the suite and validate the specifications"
-run = "uv lock --check && PYTHONPATH=src python3.14 -m unittest discover -s tests && openspec validate --all --strict"
+description = "Verify the lock, lint, run the suite and validate the specifications"
+run = "uv lock --check && ruff check --isolated --no-cache --ignore-noqa --line-length 100 --target-version py314 --select E,F,B,I,UP src tests && PYTHONPATH=src python3.14 -m unittest discover -s tests && openspec validate --all --strict"
 
 [tasks.fix]
 description = "Regenerate the lockfiles from their manifests"
