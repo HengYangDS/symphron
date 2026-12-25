@@ -24,7 +24,7 @@ from symphron import reading
 
 from ..extraction import Message, QuestionLog, conventions
 from .redact import redact_texts, redacted_matches
-from .rows import QUESTION_ROW, WORDS_ROW, StateFault, checked_rows, text_hash
+from .rows import QUESTION_ROW, WORDS_ROW, Row, StateFault, checked_rows, text_hash
 
 GENESIS = ""
 
