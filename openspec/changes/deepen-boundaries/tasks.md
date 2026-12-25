@@ -25,10 +25,10 @@
 
 ## 4. One ledger store
 
-- [ ] 4.1 In `tests/test_record.py`, hold that a question stored with a redaction is matched
+- [x] 4.1 In `tests/test_record.py`, hold that a question stored with a redaction is matched
       through its marks and an unredacted one whole, as a word is; done when the test fails on
       the current question store.
-- [ ] 4.2 In `src/symphron/record/record.py`, make `store_words` and `store_questions` share one
+- [x] 4.2 In `src/symphron/record/record.py`, make `store_words` and `store_questions` share one
       store function for the once-only, redaction, deadline and append policy; done when 4.1 and
       the words and question tests pass.
 

@@ -331,7 +331,7 @@ class Secrets(unittest.TestCase):
             scanned.append(list(texts))
             return redact_texts(texts, deadline)
 
-        with mock.patch("symphron.record.redact_texts", side_effect=recorded):
+        with mock.patch("symphron.record.record.redact_texts", side_effect=recorded):
             with self.assertRaises(RewrittenWords):
                 store_questions(
                     questions,
@@ -349,8 +349,8 @@ class Secrets(unittest.TestCase):
 
     def test_a_question_store_cut_at_its_deadline_leaves_the_rest_for_a_reread(self):
 
-        from symphron import record as record_package
         from symphron.record import Unfinished
+        from symphron.record import record as record_module
 
         fields = dict(
             agent="claude-code",
@@ -370,12 +370,12 @@ class Secrets(unittest.TestCase):
             for index, text in enumerate(texts)
         ]
         questions = Path(self.folder.name) / "questions.jsonl"
-        real = record_package.redact_texts
+        real = record_module.redact_texts
 
         def cut(values, deadline=None):
             return real(values, deadline)[:1]
 
-        with mock.patch.object(record_package, "redact_texts", side_effect=cut):
+        with mock.patch.object(record_module, "redact_texts", side_effect=cut):
             with self.assertRaises(Unfinished) as raised:
                 store_questions(questions, QuestionLog(questions=shown))
         self.assertEqual((raised.exception.stored, raised.exception.left), (1, 1))
@@ -386,7 +386,7 @@ class Secrets(unittest.TestCase):
             scanned.append(list(values))
             return real(values, deadline)
 
-        with mock.patch.object(record_package, "redact_texts", side_effect=recorded):
+        with mock.patch.object(record_module, "redact_texts", side_effect=recorded):
             self.assertEqual(store_questions(questions, QuestionLog(questions=shown)), (1, 1))
         self.assertEqual(scanned, [texts[1:]])
 
