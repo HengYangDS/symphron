@@ -79,6 +79,18 @@ class HermesHooks(unittest.TestCase):
         self.assertEqual(text.count(OURS), 3)
         self.assertIn("post_llm_call:", text)
 
+    def test_a_second_symphron_entry_is_reported_stale_and_replaced(self):
+        twice = APPLIED.replace(
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n  output_spill:",
+            "    - command: 'symphron hook hermes'\n      timeout: 5\n"
+            "    - command: 'symphron hook hermes'\n      timeout: 15\n  output_spill:",
+        )
+        self.assertNotEqual(twice, APPLIED)
+        self.write(twice)
+        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "stale")
+        apply(self.home, self.state)
+        self.assertEqual(self.text(), APPLIED)
+
     def test_the_apply_leaves_every_other_line_as_it_was(self):
         before = self.text().splitlines()
         apply(self.home, self.state)

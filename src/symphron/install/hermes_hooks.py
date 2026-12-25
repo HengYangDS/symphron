@@ -197,6 +197,9 @@ def _span_command(lines: list[str], span: tuple[int, int]) -> str | None:
 
 
 def states(text: str, path: Path, events: dict, command: str, timeout: int) -> dict[str, str]:
+    """Each event as `present` (exactly one entry with this command, its timeout the declared
+    one), `stale` (any other number of entries with this command, or one with another timeout) or
+    `missing` (none). A second entry would run the hook twice, so the apply replaces it."""
     lines = _lines_of(text, path)
     report = {event: "missing" for event in events}
     begin, end = _hooks_block(lines, path)
@@ -206,16 +209,15 @@ def states(text: str, path: Path, events: dict, command: str, timeout: int) -> d
         if tail and not tail.startswith("#"):
             raise InstallFault(f"{path}'s `{event}` is not a block list")
         first, stop = _event_area(lines, begin, end, key)
-        found = "missing"
-        for span in _items(lines, first, stop, path, event):
-            fields = _item_fields(lines, *span)
-            if _field(fields, "command") != command:
-                continue
-            if _field(fields, "timeout") == str(timeout):
-                found = "present"
-                break
-            found = "stale"
-        report[event] = found
+        own = [
+            span
+            for span in _items(lines, first, stop, path, event)
+            if _span_command(lines, span) == command
+        ]
+        if len(own) == 1 and _field(_item_fields(lines, *own[0]), "timeout") == str(timeout):
+            report[event] = "present"
+        elif own:
+            report[event] = "stale"
     return report
 
 

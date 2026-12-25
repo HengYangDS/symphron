@@ -10,11 +10,11 @@
 
 ## 2. One Symphron entry per event
 
-- [ ] 2.1 In `tests/test_install.py` and `tests/test_install_hermes.py`, hold that an event
+- [x] 2.1 In `tests/test_install.py` and `tests/test_install_hermes.py`, hold that an event
       holding the declared Symphron entry and a second Symphron entry is reported `stale` by the
       plan and that an apply leaves exactly one declared entry there; done when the new tests fail
       on the current code.
-- [ ] 2.2 In `src/symphron/install/inspect.py` and `src/symphron/install/hermes_hooks.py`, report
+- [x] 2.2 In `src/symphron/install/inspect.py` and `src/symphron/install/hermes_hooks.py`, report
       an event `present` only when it holds exactly one Symphron entry and that entry is the
       declared one; done when 2.1 passes and the install tests pass.
 
