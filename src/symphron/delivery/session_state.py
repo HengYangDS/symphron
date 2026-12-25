@@ -111,6 +111,7 @@ def held(home: Path, agent: str, session: str, name: str) -> dict | None:
         isinstance(mark, list) and len(mark) == 2 for mark in items.values()
     )
     whole = whole and isinstance(waiting, list) and all(isinstance(w, str) for w in waiting)
+    whole = whole and ("prompt" not in found or isinstance(found["prompt"], str))
     return found if whole else None
 
 
@@ -153,6 +154,11 @@ def trouble(
     if state == "running" and _may_still_run(status.get("started_at"), now):
         return None, before.get("unread", "")
     if state == "running":
+        try:
+            datetime.fromisoformat(status.get("started_at"))
+        except TypeError, ValueError:
+            where = status_path(record, session)
+            return f"The ledger status at {where} cannot be read.", before.get("unread", "")
         when = local_time(status.get("started_at"))
         said = f"The ledger update started at {when} has not finished."
         return said, before.get("unread", "")

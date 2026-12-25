@@ -13,6 +13,8 @@ from pathlib import Path
 from .faults import InstallFault
 from .fileio import atomic_bytes, prune_empty, remove_created, sha256
 
+_NOT_GIVEN = object()
+
 
 def prune_created(items: list[dict]) -> None:
     """Remove the folders the run created for a file, deepest first, only while they are empty.
@@ -56,11 +58,13 @@ class Run:
         created: list[str] | None = None,
         block: bool = False,
         folders: list[Path] | None = None,
-    ) -> None:
+        data: bytes | None = _NOT_GIVEN,
+    ) -> bytes | None:
         if any(item["file"] == str(path) for item in self.items):
-            return
-        exists = path.exists()
-        data = path.read_bytes() if exists else None
+            return data if data is not _NOT_GIVEN else None
+        exists = path.exists() if data is _NOT_GIVEN else data is not None
+        if data is _NOT_GIVEN:
+            data = path.read_bytes() if exists else None
         item = {
             "file": str(path),
             "kind": kind,
@@ -82,6 +86,7 @@ class Run:
             item["before"] = name
         self.items.append(item)
         self._persist()
+        return data
 
     def wrote(self, path: Path) -> None:
         for item in self.items:

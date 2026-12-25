@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import functools
 import hashlib
+import json
 import re
 import tomllib
 from collections import Counter
@@ -96,8 +97,12 @@ def _prompt(record: dict) -> bool:
         return False
     if isinstance(content, str):
         return bool(content.strip())
-    return isinstance(content, list) and not any(
-        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+    return (
+        isinstance(content, list)
+        and bool(content)
+        and not any(
+            isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+        )
     )
 
 
@@ -122,13 +127,15 @@ class ClaudeCodeQuestions:
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
         self.phrases = tuple(rules["restatement_phrases"])
-        self.read: dict[tuple, list] = {}  # what each record of this read showed
+        # what each record judged so far showed, by a hash of its identity; a record written
+        # again shows the same and is left out, one that shows something else stops the read
+        self.seen: dict[str, str] = dict((state or {}).get("seen") or {})
         # copied, so that feeding never changes the state the caller passed in
         self.held: list[dict] = copy.deepcopy(list((state or {}).get("held") or []))
 
     def state(self) -> dict:
         """What the next record needs from the ones before it, as JSON values."""
-        return {"held": self.held}
+        return {"held": self.held, "seen": self.seen}
 
     def _named(self, kind: str, text: str) -> tuple[str | None, int | None]:
         """The one entry and version a text names; two or more different ones are ambiguous and
@@ -294,14 +301,21 @@ class ClaudeCodeQuestions:
                 f"assistant record {record.get('uuid')!r} lacks an id, a session or a time, "
                 "so what it showed cannot be cited"
             )
-        before = self.read.setdefault(identity, items)
-        if before is not items:
-            if before == items:
+        key = hashlib.sha256(
+            json.dumps(identity, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()[:16]
+        mark = hashlib.sha256(
+            json.dumps(items, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+        known = self.seen.get(key)
+        if known is not None:
+            if known == mark:
                 return  # the client wrote it again
             raise UnknownFormat(
-                f"assistant record {record.get('uuid')!r} appears twice and shows something else, "
-                "so what it showed is not known"
+                f"assistant record {record.get('uuid')!r} appears twice and shows something "
+                "else, so what it showed is not known"
             )
+        self.seen[key] = mark
         held = {
             "session": identity[0],
             "uuid": identity[1],

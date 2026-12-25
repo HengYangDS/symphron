@@ -47,24 +47,35 @@ def _unusable(home: Path, fault: str) -> str:
     )
 
 
-def handle(
-    payload: dict, home: Path, *, today: str | None = None, now: str | None = None
+def _handle_standard(
+    payload: dict,
+    home: Path,
+    agent: str,
+    *,
+    today: str | None,
+    now: str | None,
+    conversation_of,
+    source_of,
 ) -> dict | None:
-    """The hook's output for one Claude Code payload, or None when there is nothing to say."""
+    """The hook output for an agent whose entries and delivery follow the same pattern: Claude
+    Code and Codex. The agent names its source object for a turn's update and its conversation."""
     if not isinstance(payload, dict):
         return None
     event, session = payload.get("hook_event_name"), payload.get("session_id")
-    if not (isinstance(event, str) and isinstance(session, str) and NAME.fullmatch(session)):
+    each = EVENTS[agent]
+    if not (
+        isinstance(event, str)
+        and (event == each.start or event in (*each.prompts, *each.updates))
+        and isinstance(session, str)
+        and NAME.fullmatch(session)
+    ):
         return None
-    each = EVENTS["claude-code"]
     if event == each.start:
-        session_state.forget(home, "claude-code", session)
+        session_state.forget(home, agent, session)
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
     projects = event in each.prompts or (event == each.start and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
-    conversation = claude_code_conversation()
-    conversation = conversation if conversation and NAME.fullmatch(conversation) else None
-    found = served(home, session, day, payload.get("cwd"), conversation)
+    found = served(home, session, day, payload.get("cwd"), conversation_of())
     if found.fault is not None:
         return (
             {"systemMessage": _unusable(home, found.fault)}
@@ -79,17 +90,14 @@ def handle(
     if event in each.updates:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
-            elsewhere = frozenset(
-                name for each in found.declared if each.in_force(day) for name in each["sessions"]
-            )
-            update_session(record, session, now, ClaudeCodeSource(Path(transcript), elsewhere))
+            update_session(record, session, now, source_of(Path(transcript), found, day))
         return None
     if projects:
         prompt = payload.get("prompt") if event in each.prompts else None
         return deliver(
             home,
             record,
-            "claude-code",
+            agent,
             event,
             source,
             session,
@@ -99,6 +107,32 @@ def handle(
             transcript=_path(payload.get("transcript_path")),
         )
     return None
+
+
+def handle(
+    payload: dict, home: Path, *, today: str | None = None, now: str | None = None
+) -> dict | None:
+    """The hook's output for one Claude Code payload, or None when there is nothing to say."""
+
+    def conversation() -> str | None:
+        found = claude_code_conversation()
+        return found if found and NAME.fullmatch(found) else None
+
+    def source_of(transcript: Path, found, day: date) -> ClaudeCodeSource:
+        elsewhere = frozenset(
+            name for each in found.declared if each.in_force(day) for name in each["sessions"]
+        )
+        return ClaudeCodeSource(transcript, elsewhere)
+
+    return _handle_standard(
+        payload,
+        home,
+        "claude-code",
+        today=today,
+        now=now,
+        conversation_of=conversation,
+        source_of=source_of,
+    )
 
 
 def _hermes_store() -> Path:
@@ -183,51 +217,12 @@ def handle_codex(
     """The hook's output for one Codex payload, or None when there is nothing to say. Codex reads
     `hookSpecificOutput.additionalContext` from `SessionStart` and `UserPromptSubmit`, and treats an
     empty output from `Stop` as success, where the turn's update runs."""
-    if not isinstance(payload, dict):
-        return None
-    event, session = payload.get("hook_event_name"), payload.get("session_id")
-    each = EVENTS["codex"]
-    if not (
-        isinstance(event, str)
-        and (event == each.start or event in (*each.prompts, *each.updates))
-        and isinstance(session, str)
-        and NAME.fullmatch(session)
-    ):
-        return None
-    if event == each.start:
-        session_state.forget(home, "codex", session)
-    source = payload.get("source") if isinstance(payload.get("source"), str) else None
-    projects = event in each.prompts or (event == each.start and source in PROJECTED_STARTS)
-    day = date.fromisoformat(today) if today else date.today()
-    found = served(home, session, day, payload.get("cwd"))
-    if found.fault is not None:
-        return (
-            {"systemMessage": _unusable(home, found.fault)}
-            if projects or event == each.start
-            else None
-        )
-    if found.record is None:
-        line = found.outside_note if event == each.start else None
-        return {"systemMessage": line} if line else None
-    now = now or _now()
-    record = found.record
-    if event in each.updates:
-        transcript = payload.get("transcript_path")
-        if isinstance(transcript, str):
-            update_session(record, session, now, CodexSource(Path(transcript)))
-        return None
-    if projects:
-        prompt = payload.get("prompt") if event in each.prompts else None
-        return deliver(
-            home,
-            record,
-            "codex",
-            event,
-            source,
-            session,
-            now,
-            cwd=_text(payload.get("cwd")),
-            prompt=_text(prompt),
-            transcript=_path(payload.get("transcript_path")),
-        )
-    return None
+    return _handle_standard(
+        payload,
+        home,
+        "codex",
+        today=today,
+        now=now,
+        conversation_of=lambda: None,
+        source_of=lambda transcript, found, day: CodexSource(transcript),
+    )

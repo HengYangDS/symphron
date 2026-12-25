@@ -6,7 +6,7 @@ import unicodedata
 import unittest
 from unittest import mock
 
-from symphron.screen import Field, Problem, Result, emit
+from symphron.screen import Field, Problem, Result, emit, wrap
 
 
 class Terminal(io.StringIO):
@@ -241,6 +241,16 @@ class Colour(unittest.TestCase):
     def test_a_pipe_gets_no_colour(self):
         text = self.emit_text(io.StringIO(), terminal_environment())
         self.assertNotIn("\x1b", text)
+
+    def test_no_color_set_to_empty_removes_colour(self):
+        text = self.emit_text(Terminal(), terminal_environment(NO_COLOR=""))
+        self.assertNotIn("\x1b", text)
+
+
+class WrapAtWidthOne(unittest.TestCase):
+    def test_a_wide_character_at_width_one_adds_no_empty_line(self):
+        self.assertEqual(wrap("漢", 1), ["漢"])
+        self.assertEqual(wrap("ab漢", 1), ["a", "b", "漢"])
 
 
 if __name__ == "__main__":

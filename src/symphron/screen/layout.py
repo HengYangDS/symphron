@@ -49,7 +49,7 @@ def terminal_width(out, env):
 
 
 def colour_enabled(out, env):
-    return is_terminal(out) and not env.get("NO_COLOR") and env.get("TERM") != "dumb"
+    return is_terminal(out) and "NO_COLOR" not in env and env.get("TERM") != "dumb"
 
 
 def wrap(text, width):
@@ -73,7 +73,8 @@ def _wrap_paragraph(paragraph, width):
         rest = remaining[cut:].lstrip()
         total -= display_width(remaining[: len(remaining) - len(rest)])
         remaining = rest
-    lines.append(remaining)
+    if remaining:
+        lines.append(remaining)
     return lines
 
 

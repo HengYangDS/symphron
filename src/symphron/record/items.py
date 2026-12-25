@@ -34,14 +34,16 @@ HEADER = (
 )
 
 
-NO_LEDGER = (
-    "the record has no items ledger; import its body with `symphron record import --record NAME`"
-)
+def no_ledger(name: str) -> str:
+    return (
+        "the record has no items ledger; import its body with "
+        f"`symphron record import --record {name}`"
+    )
 
 
-def require_ledger(ledgers: Ledgers) -> None:
+def require_ledger(ledgers: Ledgers, name: str | None = None) -> None:
     if not ledgers.items.exists():
-        raise ItemFault(NO_LEDGER)
+        raise ItemFault(no_ledger(name or ledgers.folder.name))
 
 
 _is_number = positive

@@ -36,7 +36,7 @@ from .items import (
     repository_root,
     require_ledger,
 )
-from .record import append, conventions, ledger_lock
+from .record import LedgerFault, append, conventions, ledger_lock
 from .state import Reading, StateFault, reading_entry, reading_key
 from .view import items_of, read_record
 
@@ -47,7 +47,9 @@ def _now() -> str:
     return datetime.now(UTC).strftime(STAMP)
 
 
-def item_key(entry: dict) -> tuple:
+def item_key(entry: dict) -> tuple | None:
+    if entry.get("kind") != "item":
+        return None
     return ("item", entry["id"], entry["version"])
 
 
@@ -177,7 +179,7 @@ def _apply(
     raised."""
     data, target, scratch = staged if staged is not None else _stage_body(body_path, items, texts)
     versions: list[int] = []
-    if item_batch:
+    if item_batch or not ledgers.items.exists():
         try:
             append(ledgers.items, item_batch, key=item_key, lock_held=True)
         except BaseException:
@@ -543,7 +545,7 @@ def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     item = next(found for found in items_of(items, texts) if found.id == ident)
     try:
         standing = read_record(body_path, ledgers).standing(item)
-    except StateFault as fault:
+    except (StateFault, LedgerFault) as fault:
         standing = f"How it stands cannot be told: {fault}"
     return f"{text}\n\n{standing}" if standing else text
 

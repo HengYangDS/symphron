@@ -181,7 +181,7 @@ class DestinationCommand(unittest.TestCase):
             "s-1",
         )
         self.assertEqual(code, 1)
-        self.assertIn("record import --record NAME", out)
+        self.assertIn("record import --record invented", out)
         self.assertEqual(self.stored(), [])
 
     def test_list_applies_the_rule_and_lists_the_rest_oldest_first(self):

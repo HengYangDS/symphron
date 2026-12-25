@@ -16,24 +16,29 @@ from importlib import metadata
 from pathlib import Path
 
 from symphron import reading, screen
-from symphron.record import destinations, item_cli
+from symphron.record import DESTINATION_USAGE, ITEM_USAGE, destination_command, item_command
 from symphron.screen import Field, Problem, Result
 
 HOOKS = (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"])
+
+RECORD_COMMANDS = (
+    "symphron record init --body PATH (--scope DIR | --session ID | --conversation ID)... "
+    "[--name NAME] [--budget CHARS] [--new] --until YYYY-MM-DD [--json]",
+    "symphron record extend --name NAME --until YYYY-MM-DD [--json]",
+    "symphron record import --record NAME [--json]",
+    "symphron record render --record NAME [--json]",
+    "symphron record status [--json]",
+)
+RECORD_USAGE = "usage: " + "\n       ".join(RECORD_COMMANDS)
 
 USAGE = (
     "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard input)\n"
     "       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
     "[--output-style PATH] [--json]\n"
     "       symphron convention [--json]  (prints the convention for agents)\n"
-    "       symphron record init --body PATH (--scope DIR | --session ID | --conversation ID)... "
-    "[--new] --until YYYY-MM-DD [--json]\n"
-    "       symphron record extend --name NAME --until YYYY-MM-DD [--json]\n"
-    "       symphron record import --record NAME [--json]\n"
-    "       symphron record render --record NAME [--json]\n"
-    "       symphron record status [--json]\n"
-    + destinations.DESTINATION_USAGE
-    + item_cli.ITEM_USAGE
+    + "".join(f"       {line}\n" for line in RECORD_COMMANDS)
+    + DESTINATION_USAGE
+    + ITEM_USAGE
     + "       symphron --version [--json]"
 )
 
@@ -58,9 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["record"]:
         return _record(argv[1:], as_json)
     if argv[:1] == ["destination"]:
-        return destinations.command(argv[1:], _home(), as_json, out=sys.stdout)
+        return destination_command(argv[1:], _home(), as_json, out=sys.stdout)
     if argv[:1] == ["item"]:
-        return item_cli.command(argv[1:], _home(), as_json, out=sys.stdout)
+        return item_command(argv[1:], _home(), as_json, out=sys.stdout)
     known = ("--version", "convention", "hook", "install", "record", "destination", "item")
     if not argv:
         title = "no command is named"
@@ -78,17 +83,17 @@ def main(argv: list[str] | None = None) -> int:
 def _hook(which: str) -> int:
     try:
         payload = reading.load(sys.stdin)
-    except ValueError, RecursionError:
+    except ValueError, RecursionError, OSError, AttributeError:
         return 0
     try:
-        from symphron.delivery import hook
+        from symphron.delivery import EVENTS, handle, handle_codex, handle_hermes
 
         if which == "hermes":
-            output = hook.handle_hermes(payload, _home())
+            output = handle_hermes(payload, _home())
         elif which == "codex":
-            output = hook.handle_codex(payload, _home())
+            output = handle_codex(payload, _home())
         else:
-            output = hook.handle(payload, _home())
+            output = handle(payload, _home())
     except Exception as error:
         # never block the turn; where the client shows the output, show the failure to the agent
         from symphron.delivery import EVENTS
@@ -151,14 +156,7 @@ def _record(argv: list[str], as_json: bool) -> int:
     record a later end date; `status` reports every record, its body's hashes and its items."""
     from symphron.record import BodyFault, RecordFault, declare, extend, states
 
-    usage = (
-        "usage: symphron record init --body PATH (--scope DIR | --session ID | --conversation ID)"
-        "... [--name NAME] [--budget CHARS] [--new] --until YYYY-MM-DD [--json]\n"
-        "       symphron record extend --name NAME --until YYYY-MM-DD [--json]\n"
-        "       symphron record import --record NAME [--json]\n"
-        "       symphron record render --record NAME [--json]\n"
-        "       symphron record status [--json]"
-    )
+    usage = RECORD_USAGE
     if not argv or argv[0] not in ("init", "extend", "status", "import", "render"):
         return screen.refuse_usage("symphron record", argv, usage, as_json=as_json, out=sys.stdout)
     sub = argv[0]

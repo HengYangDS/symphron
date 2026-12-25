@@ -123,13 +123,14 @@ def parse_body(text: str) -> list[Item]:
             items.append(current)
         elif indent < 4 and stripped.startswith(rules["section_prefix"]):
             current, opened = None, None
-        elif (
-            current is not None and indent > 0 and stripped.startswith("- ") and opened is not None
-        ):
-            # an indented list under an open field continues that field's value, as text
-            current.fields[opened] = f"{current.fields[opened].rstrip()} {stripped.strip()}".strip()
         elif current is not None and indent < 4 and stripped.startswith("- "):
             found = labelled.match(stripped)
+            if indent > 0 and opened is not None and found is None:
+                # an indented list under an open field continues that field's value, as text
+                current.fields[opened] = (
+                    f"{current.fields[opened].rstrip()} {stripped.strip()}".strip()
+                )
+                continue
             if found:
                 label, value = found.group(1) or found.group(2), found.group(3)
             elif bold_grammar.match(stripped):
@@ -274,12 +275,17 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
         if "/" not in token or "://" in token:
             continue
         token = re.sub(r"(?::\d+){1,2}$", "", token)  # `file:line` and `file:line:column`
+        if "\x00" in token:
+            continue  # a byte a path cannot hold names no place
         path = Path(token)
         if not path.is_absolute():
             if cwd is None:
                 continue
             path = Path(cwd) / path
-        resolved = real(str(path))
+        try:
+            resolved = real(str(path))
+        except ValueError, OSError:
+            continue
         # the filesystem root covers every absolute path, so it is never a named path
         if resolved == resolved.parent or resolved in above:
             continue
