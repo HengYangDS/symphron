@@ -1,6 +1,6 @@
 ## 1. The mocked deadline
 
-- [ ] 1.1 In `tests/test_install_trust.py`, mock `DEADLINE` to 5 seconds in both timing tests and
+- [x] 1.1 In `tests/test_install_trust.py`, mock `DEADLINE` to 5 seconds in both timing tests and
       derive their expected message and elapsed bound from it; done when the two tests pass
       repeatedly and the install trust tests pass.
 
