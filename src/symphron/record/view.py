@@ -262,8 +262,9 @@ def _sentence(text: str, limit: int) -> str:
 
 def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     """The paths named in the prompt: tokens holding `/` and no `://`, with surrounding punctuation
-    dropped, a relative one resolved against the session's directory (skipped without one). One
-    above the session's directory is not named: it holds every place beside it and tells none."""
+    and a trailing line and column number dropped, a relative one resolved against the session's
+    directory (skipped without one). One above the session's directory is not named: it holds every
+    place beside it and tells none."""
     above = real(str(cwd)).parents if cwd is not None else ()
     opening = "\"'`“‘([{<「『（【《*—–"
     closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
@@ -272,6 +273,7 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
         token = raw.lstrip(opening).rstrip(closing)
         if "/" not in token or "://" in token:
             continue
+        token = re.sub(r"(?::\d+){1,2}$", "", token)  # `file:line` and `file:line:column`
         path = Path(token)
         if not path.is_absolute():
             if cwd is None:

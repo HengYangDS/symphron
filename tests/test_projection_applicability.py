@@ -111,6 +111,19 @@ class Selection(Base):
                 self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
                 self.assertEqual(result.not_selected, 1)
 
+    def test_a_prompt_path_with_a_line_number_selects_the_item(self):
+        body = BODY.replace("- Applies to: src\n", "- Applies to: src/app.py\n")
+        self.import_body(body)
+        for prompt in (
+            "look at src/app.py:42 now",
+            "see `src/app.py:42:7` too",
+            "(src/app.py:42), then report",
+        ):
+            with self.subTest(prompt=prompt):
+                result = self.run_projection(cwd=self.root, prompt=prompt)
+                self.assertEqual(sorted(shown(result)), ["D-1", "G-1"])
+                self.assertEqual(result.not_selected, 1)
+
     def test_a_prompt_path_in_bold_selects_the_item(self):
         body = BODY.replace("- Applies to: src\n", "- Applies to: src/app.py\n")
         self.import_body(body)
