@@ -333,7 +333,9 @@ class Incremental(Reach):
         found = read_claude_code(self.record_of(FIRST))
         path = self.ledgers / "questions.jsonl"
         self.assertEqual(store_questions(path, found_log(found)), (1, 0))
-        with mock.patch("symphron.record.redact_texts", side_effect=AssertionError("scanned")):
+        with mock.patch(
+            "symphron.record.record.redact_texts", side_effect=AssertionError("scanned")
+        ):
             self.assertEqual(store_questions(path, found_log(found)), (0, 1))
 
     def test_a_question_whose_call_never_had_a_result_is_logged_at_the_next_prompt(

@@ -368,27 +368,33 @@ def word_key(entry: dict) -> tuple:
     )
 
 
-def word_matches(entry: dict, fields: dict) -> bool:
-    """Whether a stored words entry is the incoming message: identical when it was stored without
-    a redaction, or the same when each redaction mark of the stored entry stands for any text.
-    Evidence is what the read saw when the message was stored, not part of its identity."""
-    if "index" not in entry:
-        # a form answer stored before its position was kept holds its raw question, which tells
-        # the answers apart
-        fields = {name: value for name, value in fields.items() if name != "index"}
+def _entry_matches(entry: dict, fields: dict, *, kind: str) -> bool:
+    """Whether a stored entry is the incoming one (its kind and fields, without its kind):
+    identical when it was stored without a redaction, or the same when each redaction mark of the
+    stored entry stands for any text of its text and question. Evidence is what the read saw when
+    the entry was stored, not part of its identity."""
     entry = {name: value for name, value in entry.items() if name != "evidence"}
     fields = {name: value for name, value in fields.items() if name != "evidence"}
-    plain = {"kind": "words"} | fields | {"redacted": 0}
-    if entry.get("redacted") == 0:
-        return entry == plain
-    kept = ("text", "question", "sha256")
-    stored = {k: v for k, v in entry.items() if k not in (*kept, "redacted")}
-    incoming = {"kind": "words", **{k: v for k, v in fields.items() if k not in kept}}
+    if entry.get("redacted", 0) == 0:
+        stored = {name: value for name, value in entry.items() if name != "redacted"}
+        return stored == {"kind": kind} | fields
+    kept = ("text", "question", "sha256", "redacted")
+    stored = {k: v for k, v in entry.items() if k not in kept}
+    incoming = {"kind": kind, **{k: v for k, v in fields.items() if k not in kept}}
     if stored != incoming or ("question" in entry) != ("question" in fields):
         return False
     if "question" in entry and not redacted_matches(entry["question"], fields["question"]):
         return False
     return redacted_matches(entry["text"], fields["text"])
+
+
+def word_matches(entry: dict, fields: dict) -> bool:
+    """Whether a stored words entry is the incoming message, whose kind is `words`."""
+    if "index" not in entry:
+        # a form answer stored before its position was kept holds its raw question, which tells
+        # the answers apart
+        fields = {name: value for name, value in fields.items() if name != "index"}
+    return _entry_matches(entry, fields, kind="words")
 
 
 def _alias_matches(entry: dict, fields: dict) -> bool:
@@ -401,15 +407,80 @@ def _alias_matches(entry: dict, fields: dict) -> bool:
     )
 
 
-def _same_words(stored: dict, incoming: dict) -> bool:
-    """Whether a stored words entry and an incoming one are the same message, comparing through
-    the redaction marks of each side, so two stores of one message that redacted it differently
-    count the second as present."""
+def _same_entry(stored: dict, incoming: dict) -> bool:
+    """Whether a stored entry and an incoming one are the same entry, comparing through the
+    redaction marks of each side, so two stores of one entry that redacted it differently count
+    the second as present."""
     for first, second in ((stored, incoming), (incoming, stored)):
         fields = {k: v for k, v in second.items() if k not in ("kind", "redacted")}
-        if word_matches(first, fields):
+        if _entry_matches(first, fields, kind=first.get("kind")):
             return True
     return False
+
+
+def _store(
+    path: Path,
+    entries: list[dict],
+    *,
+    kind: str,
+    fields: dict[str, type],
+    key,
+    same,
+    present,
+    committed: tuple[list[tuple[str, dict]], int],
+    deadline: float | None,
+    with_entries: bool,
+    scan: tuple[str, ...],
+):
+    """Store entries once each with secrets redacted, for every ledger: refuse a malformed entry
+    before scanning, report one already stored present without scanning it again, scan only what
+    is new within the deadline, and append what was scanned with its text, hash and redaction
+    count. With a deadline (a `time.monotonic()` value), the entries scanned by then are stored
+    and Unfinished is raised. Returns (added, present) and, with `with_entries`, every entry the
+    ledger holds after the store."""
+    from .state import checked_rows
+
+    if entries:
+        checked_rows(entries, kind, fields)
+    fresh = []
+    already_present = 0
+    for entry in entries:
+        if present(entry):
+            already_present += 1
+        else:
+            fresh.append(entry)
+    texts = [entry[name] for entry in fresh for name in scan if name in entry]
+    scanned = redact_texts(texts, deadline) if texts else []
+    batch, cursor = [], 0
+    for entry in fresh:
+        names = [name for name in scan if name in entry]
+        if cursor + len(names) > len(scanned):
+            break
+        stored = dict(entry)
+        places = 0
+        for name in names:
+            stored[name], found = scanned[cursor]
+            cursor += 1
+            places += found
+        stored["sha256"] = hashlib.sha256(stored["text"].encode("utf-8")).hexdigest()
+        stored["redacted"] = places
+        batch.append(stored)
+    if batch:
+        added, already, *held = append(
+            path,
+            batch,
+            key=key,
+            same=same,
+            seen=committed,
+            with_entries=with_entries,
+        )
+    else:
+        added, already, held = 0, 0, [tuple(entry for _, entry in committed[0])]
+    if len(batch) < len(fresh):
+        raise Unfinished(added, len(fresh) - len(batch))
+    if with_entries:
+        return added, already_present + already, *held[:1]
+    return added, already_present + already
 
 
 def store_words(
@@ -441,14 +512,20 @@ def store_words(
         by_record.setdefault(
             (entry.get("agent"), entry.get("session"), entry.get("message_id")), []
         ).append(entry)
-    fresh, present = [], 0
+    entries, aliases = [], {}
     for message in messages:
         fields = {
             name: value
             for name, value in asdict(message).items()
             if value is not None and name != "completed_id"
         }
-        alias = getattr(message, "completed_id", None)
+        entry = {"kind": "words"} | fields
+        entries.append(entry)
+        aliases[id(entry)] = getattr(message, "completed_id", None)
+
+    def present(entry: dict) -> bool:
+        fields = {name: value for name, value in entry.items() if name != "kind"}
+        alias = aliases.get(id(entry))
         identity = (
             fields.get("agent"),
             fields.get("session"),
@@ -459,70 +536,43 @@ def store_words(
         if alias is not None:
             # a stored Codex message may keep the id of its completed item instead of its own
             # record's: the same session, agent and id find it
-            for entry in by_record.get((fields.get("agent"), fields.get("session"), alias), []):
-                if entry not in candidates:
-                    candidates.append(entry)
+            for known in by_record.get((fields.get("agent"), fields.get("session"), alias), []):
+                if known not in candidates:
+                    candidates.append(known)
         matched = any(
-            word_matches(entry, fields)
+            word_matches(known, fields)
             or (
                 alias is not None
-                and entry.get("message_id") == alias
-                and _alias_matches(entry, fields)
+                and known.get("message_id") == alias
+                and _alias_matches(known, fields)
             )
-            for entry in candidates
+            for known in candidates
         )
         if matched:
-            present += 1
-            continue
+            return True
         is_form = _form_answer(fields.get("agent"), fields.get("control"))
         if candidates and not is_form:
             raise RewrittenWords(
                 f"{path.name}: {identity!r} is stored with a different entry; "
                 "stored entries are never rewritten"
             )
-        fresh.append((message, fields))
-    if fresh:
-        from .state import WORDS_FIELDS, checked_rows
+        return False
 
-        checked_rows([{"kind": "words"} | fields for _, fields in fresh], "words", WORDS_FIELDS)
-    texts = []
-    for _, fields in fresh:
-        texts.append(fields["text"])
-        if "question" in fields:
-            texts.append(fields["question"])
-    scanned = redact_texts(texts, deadline) if texts else []
-    batch, cursor, done = [], 0, 0
-    for _, fields in fresh:
-        needs = 1 + ("question" in fields)
-        if cursor + needs > len(scanned):
-            break
-        taken = scanned[cursor : cursor + needs]
-        cursor += needs
-        done += 1
-        text, places = taken[0]
-        if "question" in fields:
-            fields["question"], question_places = taken[1]
-            places += question_places
-        fields |= {
-            "text": text,
-            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            "redacted": places,
-        }
-        batch.append({"kind": "words"} | fields)
-    if batch:
-        added, already, *held = append(
-            path,
-            batch,
-            key=word_key,
-            same=_same_words,
-            seen=(committed, size),
-            with_entries=with_entries,
-        )
-    else:
-        added, already, held = 0, 0, [tuple(entry for _, entry in committed)]
-    if done < len(fresh):
-        raise Unfinished(added, len(fresh) - done)
-    return (added, present + already, *held[:1]) if with_entries else (added, present + already)
+    from .state import WORDS_FIELDS
+
+    return _store(
+        path,
+        entries,
+        kind="words",
+        fields=WORDS_FIELDS,
+        key=word_key,
+        same=_same_entry,
+        present=present,
+        committed=(committed, size),
+        deadline=deadline,
+        with_entries=with_entries,
+        scan=("text", "question"),
+    )
 
 
 def question_key(entry: dict) -> tuple:
@@ -548,52 +598,26 @@ def store_questions(
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
     a question is never stored unscanned. Returns (added, already present), and with
     `with_entries` also every entry the question ledger holds after the store."""
-    from symphron.record import (
-        Unfinished,
-        append,
-        committed_entries,
-        redact_texts,
-        redacted_matches,
-    )
+    from .state import QUESTION_FIELDS
 
     wanted = [shown.entry_for_ledger() for shown in log.questions]
-    if wanted:
-        from ..record.state import QUESTION_FIELDS, checked_rows
-
-        checked_rows(wanted, "question-log", QUESTION_FIELDS)
     committed, size = committed_entries(path)
     stored = {question_key(e): e for _, e in committed} if wanted else {}
-    present, to_scan = 0, []
 
-    def matches(known: dict, entry: dict) -> bool:
-        kept = ("text", "sha256")
-        mine = {k: v for k, v in known.items() if k not in (*kept, "redacted")}
-        theirs = {k: v for k, v in entry.items() if k not in kept}
-        return mine == theirs and redacted_matches(known["text"], entry["text"])
-
-    # a question stored as it is, unredacted, is compared whole; one stored with a redaction is
-    # matched through its marks, and neither is scanned again
-    for entry in wanted:
+    def present(entry: dict) -> bool:
         known = stored.get(question_key(entry))
-        if known == entry or (
-            known is not None and known.get("redacted", 0) > 0 and matches(known, entry)
-        ):
-            present += 1
-        else:
-            to_scan.append(entry)
-    scanned = redact_texts([e["text"] for e in to_scan], deadline) if to_scan else []
-    for entry, (text, places) in zip(to_scan, scanned, strict=False):
-        if text != entry["text"]:
-            entry["text"] = text
-            entry["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            entry["redacted"] = places
-    added, already, *held = append(
+        return known is not None and _same_entry(known, entry)
+
+    return _store(
         path,
-        to_scan[: len(scanned)],
+        wanted,
+        kind="question-log",
+        fields=QUESTION_FIELDS,
         key=question_key,
-        seen=(committed, size),
+        same=_same_entry,
+        present=present,
+        committed=(committed, size),
+        deadline=deadline,
         with_entries=with_entries,
+        scan=("text",),
     )
-    if len(scanned) < len(to_scan):
-        raise Unfinished(added, len(to_scan) - len(scanned))
-    return (added, already + present, *held) if with_entries else (added, already + present)

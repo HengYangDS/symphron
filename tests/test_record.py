@@ -582,6 +582,27 @@ class Carry(unittest.TestCase):
             stored[0]["sha256"], hashlib.sha256(stored[0]["text"].encode()).hexdigest()
         )
 
+    def test_a_question_stored_without_a_secret_states_no_redaction(self):
+        from symphron.extraction import QuestionLog, Shown
+        from symphron.record import store_questions
+
+        text = "is this right?"
+        question = Shown(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2031-01-02T03:01:00.000Z",
+            position=0,
+            text=text,
+            sha256=hashlib.sha256(text.encode()).hexdigest(),
+            kind="question",
+        )
+        questions = Path(self.folder.name) / "questions.jsonl"
+        self.assertEqual(store_questions(questions, QuestionLog(questions=[question])), (1, 0))
+        stored = next(entries(questions))
+        self.assertEqual((stored["text"], stored["redacted"]), (text, 0))
+        self.assertEqual(store_questions(questions, QuestionLog(questions=[question])), (0, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
