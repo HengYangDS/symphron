@@ -47,8 +47,15 @@ KEYWORDS = frozenset(
         "exit",
         "true",
         "false",
+        "export",
+        "nohup",
+        "sudo",
+        "time",
+        "nice",
     }
 )
+# Builtins whose next word is an operand, not a program this line runs.
+OPERAND_WORDS = frozenset({"cd", "pushd", "popd", "source", "."})
 PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
 
 
@@ -59,8 +66,15 @@ def program(command: str) -> str:
         tokens = shlex.split(command)
     except ValueError:
         tokens = None
+    skip_operand = False
     for token in tokens or ():
+        if skip_operand:
+            skip_operand = False
+            continue
         if token in KEYWORDS or token.startswith("-"):
+            continue
+        if token in OPERAND_WORDS:
+            skip_operand = True
             continue
         head = token.strip("'\"")
         before, equals, _ = head.partition("=")

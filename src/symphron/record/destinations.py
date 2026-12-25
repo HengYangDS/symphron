@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import tempfile
 import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
@@ -18,6 +19,7 @@ from symphron.screen import Field, Problem, Result
 from .config import ConfigFault, records
 from .items import BodyFault, ItemFault, load, require_ledger
 from .record import LedgerFault, append, conventions, entries, local_minute, local_stamp
+from .rows import moment
 
 if TYPE_CHECKING:
     from .ledgers import Ledgers
@@ -79,13 +81,21 @@ def _own_words(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list
 
 
 def undestined(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
-    """The person's own typed words with no destination, oldest first, with their index."""
+    """The person's own typed words with no destination, oldest first by their time, with their
+    ledger index."""
     have = latest(entries(ledgers.destinations))
-    return [
+    found = [
         (index, word)
         for index, word in _own_words(ledgers, words=words)
         if _destination(word, have) is None
     ]
+    return sorted(
+        found,
+        key=lambda pair: (
+            moment(pair[1].get("timestamp"), "a word", LedgerFault),
+            pair[0],
+        ),
+    )
 
 
 def decided(text: object) -> str | None:
@@ -108,26 +118,51 @@ def decided(text: object) -> str | None:
 
 def mark(ledgers: Ledgers) -> None:
     """Mark the record as having destinations enabled, once: the words held now are older than
-    the mark, and messages stored later count as new."""
+    the mark, and messages stored later count as new. The mark is written whole and moved into
+    place beside the ledger, so a reader sees it complete or not at all."""
     path = ledgers.destination_mark
     if path.exists():
         return
     ledgers.folder.mkdir(parents=True, exist_ok=True)
+    content = (json.dumps({"after": len(list(entries(ledgers.words)))}) + "\n").encode("utf-8")
+    descriptor, scratch = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=ledgers.folder
+    )
+    scratch_path = Path(scratch)
     try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        return
-    with os.fdopen(descriptor, "w", encoding="utf-8") as out:
-        out.write(json.dumps({"after": len(list(entries(ledgers.words)))}) + "\n")
+        with os.fdopen(descriptor, "wb") as out:
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(scratch_path, 0o600)
+        try:
+            os.link(scratch_path, path)
+        except FileExistsError:
+            return
+    except BaseException:
+        scratch_path.unlink(missing_ok=True)
+        raise
+    scratch_path.unlink(missing_ok=True)
 
 
 def _after(ledgers: Ledgers, count: int) -> int:
+    """The number of words the mark says are older than it. A mark that cannot be read is a fault
+    naming it, not a reason to count every message as old."""
+    path = ledgers.destination_mark
     try:
-        kept = reading.loads(ledgers.destination_mark.read_text(encoding="utf-8"))
-    except OSError, ValueError:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return count
+    except (OSError, UnicodeDecodeError) as error:
+        raise DestinationFault(f"the destination mark {path} cannot be read ({error})") from None
+    try:
+        kept = reading.loads(text)
+    except ValueError as error:
+        raise DestinationFault(f"the destination mark {path} cannot be read ({error})") from None
     value = kept.get("after") if isinstance(kept, dict) else None
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else count
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise DestinationFault(f"the destination mark {path} cannot be read (no `after` count)")
 
 
 def awaiting(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> tuple[list[dict], int]:
@@ -203,6 +238,8 @@ def set_destination(
     now: str,
 ) -> dict:
     """Validate and append one agent-written destination; return the entry."""
+    if not (isinstance(agent, str) and agent) or not (isinstance(session, str) and session):
+        raise DestinationFault("a destination needs a non-empty agent and session")
     if (item is None) == (none is None):
         raise DestinationFault("a destination needs exactly one of an item and a reason code")
     if none is not None:

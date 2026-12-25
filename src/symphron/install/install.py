@@ -30,6 +30,7 @@ from .inspect import (
     read_json,
     skill_path,
     skill_text,
+    states,
 )
 from .install_run import Run, prune_created
 
@@ -41,7 +42,8 @@ def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
         matcher = ENTRIES[agent]["events"][event]
         # An entry of this agent declared another way would run beside the one written now; the
         # declared entry replaces it at this event.
-        hooks = _hooks_of(_without_entries(document, agent, [event]))
+        document, _ = _without_entries(document, agent, [event])
+        hooks = _hooks_of(document)
         entry = {"type": "command", "command": command(agent), "timeout": TIMEOUT}
         group: dict = {"hooks": [entry]}
         if matcher:
@@ -52,43 +54,71 @@ def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
 
 def _hooks_of(document: dict) -> dict:
     """The document's `hooks` object, created in the document when absent."""
-    hooks = document.get("hooks")
-    if hooks is None:
+    if "hooks" not in document:
         document["hooks"] = {}
-        hooks = document["hooks"]
+    hooks = document["hooks"]
     if not isinstance(hooks, dict):
         raise InstallFault("the `hooks` value is not an object")
     return hooks
 
 
-def _without_entries(document: dict, agent: str, events: list[str]) -> dict:
+def _without_entries(document: dict, agent: str, events: list[str]) -> tuple[dict, bool]:
+    """The document with Symphron's entries at these events removed, and whether any was removed.
+    A group that held none of them keeps its entries, even an empty list or an empty hooks list."""
     hooks = document.get("hooks")
     if not isinstance(hooks, dict):
-        return document
+        return document, False
+    changed = False
     for event in events:
         groups = hooks.get(event)
         if not isinstance(groups, list):
             continue
         kept = []
+        removed = False
         for group in groups:
             if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
                 kept.append(group)
                 continue
+            entries = group["hooks"]
             remaining = [
                 entry
-                for entry in group["hooks"]
+                for entry in entries
                 if not (isinstance(entry, dict) and entry.get("command") == command(agent))
             ]
-            if remaining:
+            if len(remaining) == len(entries):
+                kept.append(group)
+            elif remaining:
                 group["hooks"] = remaining
                 kept.append(group)
-        if kept:
-            hooks[event] = kept
-        else:
-            hooks.pop(event, None)
-    if not hooks:
+                removed = True
+            else:
+                removed = True
+        if removed:
+            changed = True
+            if kept:
+                hooks[event] = kept
+            else:
+                hooks.pop(event, None)
+    if changed and not hooks:
         document.pop("hooks", None)
-    return document
+    return document, changed
+
+
+def _document_of(path: Path, data: bytes) -> dict:
+    try:
+        value = reading.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise InstallFault(f"{path} cannot be read as JSON ({error})") from None
+    if not isinstance(value, dict):
+        raise InstallFault(f"{path} is not a JSON object")
+    return value
+
+
+def _text_of(path: Path, data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise InstallFault(f"{path} cannot be read as UTF-8 text ({error})") from None
 
 
 def _with_block(text: str, body: str) -> str:
@@ -195,8 +225,9 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 results.append({"name": agent, "file": str(path), "status": "absent"})
                 continue
             try:
+                data = path.read_bytes()
                 if spec.get("kind") == "yaml":
-                    text = read_text(path)
+                    text = _text_of(path, data)
                     updated, added, created, block = hermes_hooks.with_entries(
                         text, path, spec["events"], command(agent), TIMEOUT
                     )
@@ -210,6 +241,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                         added=added,
                         created=created,
                         block=block,
+                        data=data,
                     )
                     atomic_text(path, updated)
                     run.wrote(path)
@@ -217,15 +249,16 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                     continue
                 if each.fault is not None:
                     raise InstallFault(each.fault)
-                added = [e for e, s in each.entries.items() if s != "present"]
+                document = _document_of(path, data)
+                added = [e for e, s in states(document, agent).items() if s != "present"]
                 if not added:
                     results.append({"name": agent, "file": str(path), "status": "present"})
                     continue
-                wanted = _with_entries(copy.deepcopy(each.document), agent, added)
+                wanted = _with_entries(copy.deepcopy(document), agent, added)
             except InstallFault as fault:
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
-            run.record(path, kind="hooks", agent=agent, added=added)
+            run.record(path, kind="hooks", agent=agent, added=added, data=data)
             atomic_text(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
             run.wrote(path)
             results.append({"name": agent, "file": str(path), "status": "written"})
@@ -253,7 +286,8 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
             for carrier, relative in BLOCKS.items():
                 path = home / relative
                 try:
-                    text = read_text(path) if path.exists() else ""
+                    data = path.read_bytes() if path.exists() else None
+                    text = _text_of(path, data) if data is not None else ""
                     updated = _with_block(text, body)
                 except InstallFault as fault:
                     results.append(
@@ -267,16 +301,22 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 if updated == text:
                     results.append({"name": carrier, "file": str(path), "status": "present"})
                     continue
-                run.record(path, kind="block", agent=carrier, added=[])
+                folders = [path.parent] if not path.parent.exists() else []
+                run.record(path, kind="block", agent=carrier, added=[], folders=folders, data=data)
                 atomic_text(path, updated)
                 run.wrote(path)
                 results.append({"name": carrier, "file": str(path), "status": "written"})
         run.finish()
-    except InstallFault:
-        run.rollback()
-        raise
     except BaseException as error:
-        run.rollback()
+        try:
+            run.rollback()
+        except InstallFault as rollback:
+            if isinstance(error, Exception):
+                raise InstallFault(
+                    f"the apply failed ({type(error).__name__}: {error}); {rollback}",
+                    impact=rollback.impact,
+                ) from error
+            raise error from rollback
         if not isinstance(error, Exception):
             raise
         raise InstallFault(
@@ -354,7 +394,16 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
             "now_sha256": current,
         }
     if item["kind"] == "hooks":
-        document = _without_entries(copy.deepcopy(read_json(path)), item["agent"], item["added"])
+        document, changed = _without_entries(
+            copy.deepcopy(read_json(path)), item["agent"], item["added"]
+        )
+        if not changed:
+            return {
+                "file": str(path),
+                "status": "mismatch",
+                "before_sha256": item["before_sha256"],
+                "now_sha256": current,
+            }
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     elif item["kind"] == "hooks-yaml":
         text = hermes_hooks.without_entries(

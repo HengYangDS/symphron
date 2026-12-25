@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+from collections import deque
 from pathlib import Path
 
 from symphron import reading
@@ -126,7 +127,7 @@ class _CodexWalk:
         # a place written before this rule holds message text; it is reduced to its fingerprint
         self.completed = _completed_items(dict(kept.get("completed") or {}))
         self.awaiting = {
-            turn: list(hashes) for turn, hashes in (kept.get("awaiting") or {}).items() if hashes
+            turn: deque(hashes) for turn, hashes in (kept.get("awaiting") or {}).items() if hashes
         }
         self.last_said = kept.get("last_said")
         self.seen = dict(kept.get("seen") or {})
@@ -143,7 +144,7 @@ class _CodexWalk:
             "message_ids": sorted(self.message_ids),
             "item_ids": sorted(self.item_ids),
             "completed": _completed_items(self.completed),
-            "awaiting": {turn: hashes for turn, hashes in self.awaiting.items() if hashes},
+            "awaiting": {turn: list(hashes) for turn, hashes in self.awaiting.items() if hashes},
             "last_said": self.last_said,
             "seen": self.seen,
         }
@@ -226,6 +227,8 @@ class _CodexWalk:
             )
             if not found or found in self.message_ids:
                 raise UnknownFormat(f"user message {found!r} has no id or repeats one")
+            if found in self.item_ids:
+                raise UnknownFormat(f"user message {found!r} has the id of a completed item")
             self.message_ids.add(found)
             if copied:
                 primitives.leave_out(self.result, "copied from the forked thread")
@@ -274,6 +277,7 @@ class _CodexWalk:
                 "is marked as copied": copied,
                 "does not name this thread": payload.get("thread_id") != self.thread,
                 "has no id or repeats one": not found or found in self.item_ids,
+                "has the id of a user message": found in self.message_ids,
                 "holds a content part that is not an object": not isinstance(parts, list)
                 or not all(isinstance(part, dict) for part in parts),
             }
@@ -290,7 +294,7 @@ class _CodexWalk:
                         f"turn {turn}: completed user message {found} matches no message "
                         "handed to the model as the user's text"
                     )
-                waiting.pop(0)
+                waiting.popleft()
                 if not waiting:
                     del self.awaiting[turn]
             else:
@@ -309,8 +313,11 @@ class _CodexWalk:
         for a later read; a whole read stops on one that never matches, because the message it
         belonged to was already returned and is never rewritten."""
         agent, parent = self.agent, self.parent
+        by_sha: dict[object, dict[str, list[int]]] = {}
         for message in self.said:
             turn, final = message["turn"], None
+            first = not self.seen.get(turn)
+            self.seen[turn] = self.seen.get(turn, 0) + 1
             if message["kind"] in self.paired:
                 trigger, done = self.triggers.get(turn), self.completed.get(turn, [])
                 clues = [
@@ -319,21 +326,28 @@ class _CodexWalk:
                     else "no turn trigger stated",
                     f"thread source={self.source}",
                 ]
-                if self.seen.get(turn):
+                if not first:
                     clues.append("not the first message of its turn")
-                self.seen[turn] = self.seen.get(turn, 0) + 1
                 sha = _fingerprint(message["text"])
-                index = next(
-                    (number for number, item in enumerate(done) if item.get("sha256") == sha),
-                    None,
-                )
-                if index is not None:
-                    final = {**done.pop(index), "text": message["text"]}
+                positions = by_sha.get(turn)
+                if positions is None:
+                    positions = {}
+                    for number in range(len(done) - 1, -1, -1):
+                        if done[number]:
+                            positions.setdefault(done[number].get("sha256"), []).append(number)
+                    by_sha[turn] = positions
+                found_positions = positions.get(sha)
+                if found_positions:
+                    index = found_positions.pop()
+                    final = {**done[index], "text": message["text"]}
+                    done[index] = None
                 else:
                     clues.append("no completed item for this message")
-                    self.awaiting.setdefault(turn, []).append(sha)
+                    self.awaiting.setdefault(turn, deque()).append(sha)
             else:
                 clues = [f"content kind={message['kind']}", f"thread source={self.source}"]
+                if not first:
+                    clues.append("not the first message of its turn")
             if message["not_text"]:
                 clues.append(f"{message['not_text']} content part(s) that are not text")
             if parent:
@@ -376,7 +390,11 @@ class _CodexWalk:
                 completed_id=final["id"] if final else None,
             )
         self.said = []
-        self.completed = {turn: items for turn, items in self.completed.items() if items}
+        self.completed = {
+            turn: kept
+            for turn, items in self.completed.items()
+            if (kept := [item for item in items if item])
+        }
         self.awaiting = {turn: waits for turn, waits in self.awaiting.items() if waits}
         if whole:
             for turn, done in self.completed.items():

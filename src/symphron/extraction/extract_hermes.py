@@ -185,7 +185,13 @@ def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
     if not isinstance(parts, list):
         msg = f"message {message_id!r} holds structured content that is not a list of parts"
         raise UnknownFormat(msg)
-    texts = [part for part in parts if isinstance(part, dict) and part.get("type") == "text"]
+    texts = [
+        part
+        for part in parts
+        if isinstance(part, dict)
+        and part.get("type") == "text"
+        and isinstance(part.get("text"), str)
+    ]
     return primitives.joined_text(texts), len(parts) - len(texts)
 
 
@@ -230,6 +236,7 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
             if kind not in typed and kind not in generated:
                 msg = f"display kind {kind!r} is not in the criteria for {agent}"
                 raise UnknownFormat(msg)
+            message_id = _uid(row)
             reasons = {
                 "delegate session": session["delegated"],
                 f"display kind {kind}": kind in generated,
@@ -241,7 +248,6 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                     result, next(reason for reason, holds in reasons.items() if holds)
                 )
                 continue
-            message_id = _uid(row)
             stored = row["content"] or ""
             steered = kind == steer_kind
             if steered:
@@ -297,6 +303,8 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
         if outcome not in control["outcomes"]:
             msg = f"question control outcome {outcome!r} is not in the criteria for {agent}"
             raise UnknownFormat(msg)
+        if responses is None:
+            continue  # a known outcome with no responses states nothing
         if not isinstance(responses, list):
             msg = f"question control row {message_id!r} holds responses that are not a list"
             raise UnknownFormat(msg)
@@ -351,8 +359,12 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
 def _groups(events: list[dict], sessions: dict) -> dict[tuple, list[dict]]:
     """The copies of each message, in the order they were said."""
     said: dict[tuple, list[dict]] = {}
+    lineage: dict[str, tuple[str, int]] = {}
     for event in events:
-        root, _ = _lineage(sessions, event["session"])
+        sid = event["session"]
+        if sid not in lineage:
+            lineage[sid] = _lineage(sessions, sid)
+        root, _ = lineage[sid]
         said.setdefault((root, event["uid"], event["question"]), []).append(event)
     return said
 
@@ -373,13 +385,18 @@ def _said(
     group whose copy was already returned by `session` (its uid in `prior`) counts its new rows
     as another stored copy, not as the message again."""
     agent = criteria["agent"]
+    lineage: dict[str, tuple[str, int]] = {}
+
+    def depth(sid: str) -> int:
+        if sid not in lineage:
+            lineage[sid] = _lineage(sessions, sid)
+        return lineage[sid][1]
+
     for copies in _groups(events, sessions).values():
         if len({copy["content"].strip() for copy in copies}) > 1:
             msg = f"rows that share the message uid {copies[0]['uid']!r} hold different texts"
             raise UnknownFormat(msg)
-        holder = min(
-            (copy["session"] for copy in copies), key=lambda sid: _lineage(sessions, sid)[1]
-        )
+        holder = min((copy["session"] for copy in copies), key=depth)
         kept = [copy for copy in copies if copy["session"] == holder]
         standing = [copy for copy in kept if copy["standing"]]
         chosen = (standing or kept)[-1]

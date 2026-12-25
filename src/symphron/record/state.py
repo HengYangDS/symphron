@@ -112,7 +112,9 @@ def answer_text(text: str) -> str:
     return _SENTENCE_END.sub("", collapse(text)).casefold()
 
 
-def reading_key(entry: dict) -> tuple:
+def reading_key(entry: dict) -> tuple | None:
+    if entry.get("kind") != "reading":
+        return None
     return ("reading", entry["entry"], entry["version"])
 
 
@@ -441,7 +443,10 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
             continue
         if text in reject:
             # only block when this is the first own message after the *latest* restatement
-            if latest.get(key) is restated[-1]:
+            if (latest[key]["message_id"], latest[key].get("position")) == (
+                restated[-1]["message_id"],
+                restated[-1].get("position"),
+            ):
                 typed_rejections.add(key)
             continue
         candidates[key].append(

@@ -265,7 +265,7 @@ class DestinationLedger(unittest.TestCase):
         for suffix in ("", ".head"):
             (self.ledgers / f"items.jsonl{suffix}").unlink()
         error = self.refused("m-1", item="G-1")
-        self.assertIn("record import --record NAME", error)
+        self.assertIn("record import --record ledgers", error)
 
     def test_refuses_a_reason_outside_the_conventions(self):
         self.add_words(word("m-1", "继续"))

@@ -107,6 +107,20 @@ class RefusedFlags(CliCase, unittest.TestCase):
         self.assertTrue(out.startswith("symphron record status: refused\n"), out)
         self.assertIn("is not valid TOML", out)
 
+    def test_an_expired_record_names_the_command_that_extends_it(self):
+        (self.home / "config.toml").write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.inside}"]\nuntil = "2020-01-01"\n',
+            encoding="utf-8",
+        )
+        for argv in (
+            ("record", "render", "--record", "invented"),
+            ("record", "import", "--record", "invented"),
+        ):
+            code, out = self.run_cli(*argv)
+            self.assertEqual(code, 1, out)
+            self.assertIn("symphron record extend --name invented --until <YYYY-MM-DD>", out)
+
     def test_top_level_usage_lists_every_command_and_its_flags(self):
         (self.home / "config.toml").unlink()
         code, out = self.run_cli()
@@ -118,7 +132,8 @@ class RefusedFlags(CliCase, unittest.TestCase):
             " [--output-style PATH] [--json]",
             "       symphron convention [--json]  (prints the convention for agents)",
             "       symphron record init --body PATH (--scope DIR | --session ID |"
-            " --conversation ID)... [--new] --until YYYY-MM-DD [--json]",
+            " --conversation ID)... [--name NAME] [--budget CHARS] [--new]"
+            " --until YYYY-MM-DD [--json]",
             "       symphron record extend --name NAME --until YYYY-MM-DD [--json]",
             "       symphron record import --record NAME [--json]",
             "       symphron record render --record NAME [--json]",

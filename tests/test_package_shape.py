@@ -73,6 +73,27 @@ class Layout(unittest.TestCase):
 
         self.assertEqual(offenders, [], message)
 
+    def test_a_package_import_in_src_names_only_what_the_package_declares(self):
+        import ast
+
+        offenders = []
+        for path in sorted(SRC.rglob("*.py")):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom) or not node.module:
+                    continue
+                parts = node.module.split(".")
+                if len(parts) != 2 or parts[0] != "symphron" or parts[1] not in CAPABILITIES:
+                    continue
+                declared = set(_declared_names(SRC / parts[1] / "__init__.py"))
+                for alias in node.names:
+                    if alias.name not in declared:
+                        offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}: {alias.name}")
+
+        message = "imports of names a package does not declare:\n" + "\n".join(offenders)
+
+        self.assertEqual(offenders, [], message)
+
     def test_only_the_screen_package_writes_the_screen(self):
         offenders = []
         for path in sorted(SRC.rglob("*.py")):

@@ -126,10 +126,11 @@ def _event_area(lines: list[str], begin: int, end: int, key: int) -> tuple[int, 
 
 
 def _items(
-    lines: list[str], first: int, stop: int, path: Path, event: str
+    lines: list[str], first: int, stop: int, path: Path, event: str, *, strict: bool = True
 ) -> list[tuple[int, int]]:
-    """The half-open line spans of one event's list items, refusing any content line that is
-    neither an item at the list's indent nor a continuation indented deeper."""
+    """The half-open line spans of one event's list items. Strictly, any content line that is
+    neither an item at the list's indent nor a continuation indented deeper is refused; a lenient
+    scan names the other programs in an event this editor does not write and skips other lines."""
     spans: list[tuple[int, int]] = []
     for index in range(first, stop):
         line = lines[index]
@@ -139,13 +140,16 @@ def _items(
         indent = len(line) - len(body)
         if indent > len(ITEM_INDENT):
             if not spans:
-                raise InstallFault(f"{path}'s `{event}` is not a block list")
+                if strict:
+                    raise InstallFault(f"{path}'s `{event}` is not a block list")
+                continue
             spans[-1] = (spans[-1][0], index + 1)
             continue
         if indent == len(ITEM_INDENT) and (body.startswith("- ") or body.rstrip() == "-"):
             spans.append((index, index + 1))
             continue
-        raise InstallFault(f"{path}'s `{event}` is not a block list")
+        if strict:
+            raise InstallFault(f"{path}'s `{event}` is not a block list")
     for position, (start, last) in enumerate(spans):
         limit = spans[position + 1][0] if position + 1 < len(spans) else stop
         while (
@@ -158,10 +162,12 @@ def _items(
     return spans
 
 
-def _item_fields(lines: list[str], first: int, last: int) -> list[str]:
+def _item_fields(lines: list[str], first: int, last: int, path: Path, event: str) -> list[str]:
     """The top-level fields of one list item: the text after the dash, and the lines indented two
-    spaces past the dash."""
+    spaces past the dash. A flow-style item is refused: this editor reads only block mappings."""
     inline = lines[first][len(ITEM_INDENT) + 1 :].strip()
+    if inline[:1] in ("{", "["):
+        raise InstallFault(f"{path}'s `{event}` holds a flow-style item this editor cannot read")
     fields = [inline] if inline and not inline.startswith("#") else []
     for line in lines[first + 1 : last]:
         if not line.startswith(ITEM_INDENT + "  "):
@@ -192,8 +198,8 @@ def _field(fields: list[str], name: str) -> str | None:
     return None
 
 
-def _span_command(lines: list[str], span: tuple[int, int]) -> str | None:
-    return _field(_item_fields(lines, *span), "command")
+def _span_command(lines: list[str], span: tuple[int, int], path: Path, event: str) -> str | None:
+    return _field(_item_fields(lines, *span, path, event), "command")
 
 
 def states(text: str, path: Path, events: dict, command: str, timeout: int) -> dict[str, str]:
@@ -212,27 +218,15 @@ def states(text: str, path: Path, events: dict, command: str, timeout: int) -> d
         own = [
             span
             for span in _items(lines, first, stop, path, event)
-            if _span_command(lines, span) == command
+            if _span_command(lines, span, path, event) == command
         ]
-        if len(own) == 1 and _field(_item_fields(lines, *own[0]), "timeout") == str(timeout):
+        if len(own) == 1 and _field(_item_fields(lines, *own[0], path, event), "timeout") == str(
+            timeout
+        ):
             report[event] = "present"
         elif own:
             report[event] = "stale"
     return report
-
-
-def _item_spans(lines: list[str], first: int, stop: int) -> list[tuple[int, int]]:
-    """Every list item at the list's indent in one event area, with its continuation lines."""
-    spans: list[tuple[int, int]] = []
-    for index in range(first, stop):
-        line = lines[index]
-        if line.startswith(ITEM_INDENT) and not line.startswith(ITEM_INDENT + " "):
-            body = line[len(ITEM_INDENT) :]
-            if body.startswith("- ") or body.rstrip() == "-":
-                spans.append((index, index + 1))
-        elif spans and line.startswith(ITEM_INDENT + " "):
-            spans[-1] = (spans[-1][0], index + 1)
-    return spans
 
 
 def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
@@ -258,8 +252,8 @@ def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
     for event, key in spots:
         first, stop = _event_area(lines, begin, end, key)
         names = set()
-        for span in _item_spans(lines, first, stop):
-            value = _span_command(lines, span)
+        for span in _items(lines, first, stop, path, event, strict=False):
+            value = _span_command(lines, span, path, event)
             if value and value != command:
                 names.add(entry_name.program(value))
         if names:
@@ -295,7 +289,7 @@ def with_entries(
             own = [
                 span
                 for span in _items(lines, first, stop, path, event)
-                if _span_command(lines, span) == command
+                if _span_command(lines, span, path, event) == command
             ]
             if own:
                 at = own[0][0]
@@ -342,7 +336,7 @@ def without_entries(
         own = [
             span
             for span in _items(lines, first, stop, path, event)
-            if _span_command(lines, span) == command
+            if _span_command(lines, span, path, event) == command
         ]
         removed = 0
         for start, last in reversed(own):

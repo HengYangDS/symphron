@@ -326,13 +326,21 @@ def append(
             _write_head(path, 0, GENESIS)
         prev, count = (committed[-1][0] if committed else GENESIS), len(committed)
         batch = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
-        stored = {key(entry): entry for _, entry in committed} if key is not None else {}
+        stored = {}
+        if key is not None:
+            for _, entry in committed:
+                identity = key(entry)
+                if identity is not None:
+                    stored[identity] = entry
         new, present = [], 0
         for entry in batch:
             if key is None:
                 new.append(entry)
                 continue
             identity = key(entry)
+            if identity is None:
+                new.append(entry)
+                continue
             if identity in stored:
                 if stored[identity] != entry and (
                     same is None or not same(stored[identity], entry)
@@ -387,10 +395,13 @@ def _form_answer(agent: str | None, control: str | None) -> bool:
     return (agent, control) in pairs or (control is not None and agent in agents)
 
 
-def word_key(entry: dict) -> tuple:
+def word_key(entry: dict) -> tuple | None:
     """What identifies a message: its agent, session, record id and time; for an answer of a form,
     which answers several questions in one record, its question and, when stored, the answer's
-    position among the form's answers, which redaction cannot merge."""
+    position among the form's answers, which redaction cannot merge. None for another kind of
+    entry, which the ledger may hold beside the words."""
+    if entry.get("kind") != "words":
+        return None
     question = entry.get("question") if _form_answer(entry["agent"], entry.get("control")) else None
     index = (entry["index"],) if question is not None and "index" in entry else ()
     return (

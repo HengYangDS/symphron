@@ -281,7 +281,7 @@ class Hook(HookCase):
         printed = io.StringIO()
         with (
             mock.patch(
-                "symphron.delivery.hook.handle",
+                "symphron.delivery.handle",
                 side_effect=RuntimeError("broken install"),
             ),
             mock.patch.object(sys, "stdin", io.StringIO(payload)),

@@ -66,6 +66,8 @@ class ClaudeCodeWords:
         self.carriers = criteria["user_role_records"]
         self.checked = set(criteria["checked_versions"])
         self.refused_markers = criteria["assistant"]["refused_before_shown"]
+        self.unshown_flags = criteria["assistant"]["unshown_flags"]
+        self.unshown_models = set(criteria["assistant"]["unshown_models"])
         state = state or {}
         self.asked: dict[str, str] = dict(state.get("asked") or {})  # form call id -> control
         # buttons shown just before the next reply, with the id and the time of the call;
@@ -122,12 +124,16 @@ class ClaudeCodeWords:
         criteria, result, reminder = self.criteria, self.result, self.reminder
         controls, generated, prefixes = self.controls, self.generated, self.prefixes
         carriers, checked = self.carriers, self.checked
-        if record.get("type") == "system" and record.get("version") not in checked:
+        if record.get("version") is not None and record["version"] not in checked:
             result.counts["unchecked_version"] += 1
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
         content = message.get("content")
 
         if record.get("type") == "assistant":
+            if any(record.get(flag) for flag in self.unshown_flags) or (
+                message.get("model") in self.unshown_models
+            ):
+                return  # never shown to the person: no offer it makes reaches them
             calls = [
                 (controls[block["name"]], block)
                 for block in (content if isinstance(content, list) else [])
@@ -210,7 +216,7 @@ class ClaudeCodeWords:
                 result, "tool result"
             )  # part of the agent's own turn: an offer made in it stays open
             return
-        if self._again(record, content):
+        if self._again(record, [content, answers] if answers is not None else content):
             primitives.leave_out(result, "written again")
             return True
         live, self.offered = (
@@ -276,6 +282,10 @@ class ClaudeCodeWords:
             primitives.leave_out(result, "no typed text")
             return
         origin = record.get("origin")
+        if origin is not None and not isinstance(origin, dict):
+            raise UnknownFormat(
+                f"record {record.get('uuid')!r} states an origin that is not an object: {origin!r}"
+            )
         if isinstance(origin, dict):
             kind = origin.get("kind")
             if kind not in criteria["origin"]:

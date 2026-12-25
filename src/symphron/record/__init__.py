@@ -2,7 +2,17 @@
 
 from .changes import changes, held_items
 from .config import ConfigFault, records
-from .destinations import DestinationFault, listing, set_destination
+from .destinations import (
+    DESTINATION_USAGE,
+    DestinationFault,
+    listing,
+    set_destination,
+)
+from .destinations import (
+    command as destination_command,
+)
+from .item_cli import ITEM_USAGE
+from .item_cli import command as item_command
 from .item_commands import (
     add,
     change,
@@ -68,6 +78,8 @@ from .view import (
 
 __all__ = [
     "BodyFault",
+    "DESTINATION_USAGE",
+    "ITEM_USAGE",
     "ConfigFault",
     "DestinationFault",
     "Item",
@@ -99,10 +111,12 @@ __all__ = [
     "compare",
     "compute",
     "declare",
+    "destination_command",
     "entries",
     "extend",
     "in_force",
     "latest_texts",
+    "item_command",
     "items_of",
     "ledger_lock",
     "listing",

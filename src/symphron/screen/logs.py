@@ -31,8 +31,7 @@ class _Formatter(logging.Formatter):
             for key, value in attributes.items():
                 line += f" {key}={value}"
             return line
-        payload = {"level": level, "logger": record.name, "message": message}
-        payload.update(attributes)
+        payload = {**attributes, "level": level, "logger": record.name, "message": message}
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 

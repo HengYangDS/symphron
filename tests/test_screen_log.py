@@ -45,6 +45,15 @@ class Logger(unittest.TestCase):
         self.assertEqual(record["record"], "invented")
         self.assertEqual(record["items"], 2)
 
+    def test_the_header_fields_win_over_attributes_of_the_same_name(self):
+        err = io.StringIO()
+        self.configure(err)
+        logger.error("real", extra={"level": "info", "logger": "other"})
+        record = json.loads(err.getvalue())
+        self.assertEqual(record["level"], "error")
+        self.assertEqual(record["logger"], "symphron")
+        self.assertEqual(record["message"], "real")
+
     def test_a_terminal_gets_a_readable_record(self):
         err = Terminal()
         self.configure(err)

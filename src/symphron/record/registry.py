@@ -66,7 +66,7 @@ def _report(record: dict, today: dt.date) -> dict:
     declared = _declared(record)
     current = "unknown"
     try:
-        require_ledger(ledger)
+        require_ledger(ledger, record["name"])
         stored = load(ledger)
         readings = latest_texts(ledger)
         expected = render(stored, readings)
@@ -162,8 +162,9 @@ def _deliveries(record: dict) -> dict:
         if not isinstance(entry, dict):
             continue
         agent = entry.get("agent")
-        if isinstance(agent, str) and agent:
-            agents.add(agent)
+        if not (isinstance(agent, str) and agent):
+            continue
+        agents.add(agent)
         if isinstance(entry.get("at"), str):
             at = entry["at"]
             size = entry.get("chars")
@@ -192,7 +193,7 @@ def _update_state(record: dict) -> str:
             continue
         stamp = status.get("updated_at") or status.get("failed_at") or status.get("started_at")
         if isinstance(stamp, str) and stamp > latest and isinstance(status.get("state"), str):
-            behind = status.get("behind")
+            behind, rows = status.get("behind"), status.get("behind_rows")
             latest, state = (
                 stamp,
                 f"{local_time(stamp)} {status['state']}"
@@ -200,7 +201,8 @@ def _update_state(record: dict) -> str:
                     f", {behind} bytes still to be read"
                     if isinstance(behind, int) and behind
                     else ""
-                ),
+                )
+                + (f", {rows} rows still to be read" if isinstance(rows, int) and rows else ""),
             )
     return state
 
@@ -214,7 +216,10 @@ def in_force(home: Path, name: str | None) -> dict:
     for record in records(home, today):
         if record["name"] == name:
             if not record.in_force(today):
-                raise RecordFault(f"record {name} expired on {record['until'].isoformat()}")
+                raise RecordFault(
+                    f"record {name} expired on {record['until'].isoformat()}",
+                    fix=f"symphron record extend --name {name} --until <YYYY-MM-DD>",
+                )
             return record
     raise RecordFault(f"no record named {name}")
 

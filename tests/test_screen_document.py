@@ -205,5 +205,34 @@ class Refusals(unittest.TestCase):
         self.assertEqual(out.text.getvalue(), "")
 
 
+class _Broken:
+    def write(self, data):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self):
+        pass
+
+
+class ClosedPipe(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.buffer = _Broken()
+
+    def flush(self):
+        pass
+
+
+class BrokenOutput(unittest.TestCase):
+    def test_text_to_a_closed_pipe_is_dropped_without_an_error(self):
+        emit_text("x" * 10, out=ClosedPipe())
+
+    def test_a_result_to_a_closed_pipe_keeps_its_exit_code(self):
+        result = Result(command="symphron x", state="waiting")
+        self.assertEqual(emit(result, out=ClosedPipe()), 0)
+
+    def test_a_hook_output_to_a_closed_pipe_is_dropped_without_an_error(self):
+        emit_hook({"hookSpecificOutput": {"additionalContext": "hello"}}, out=ClosedPipe())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -235,7 +235,7 @@ def _approvals(path: Path) -> tuple[set[tuple[str, str]], bool]:
     try:
         raw = reading.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        return set(), True
+        return set(), not path.is_symlink()
     except ValueError, OSError, UnicodeDecodeError:
         return set(), False
     if not isinstance(raw, dict) or not isinstance(raw.get("approvals"), list):

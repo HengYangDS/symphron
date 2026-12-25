@@ -192,7 +192,7 @@ class ReportingTheRecord(Case):
             (ledgers / f"items.jsonl{suffix}").unlink()
         code, out = self.run_cli("record", "status")
         self.assertEqual(code, 0, out)
-        self.assertIn("symphron record import --record NAME", out)
+        self.assertIn("symphron record import --record invented", out)
         self.assertIsNone(field(out, "items"))
         self.assertIsNone(field(out, "body defects"))
 

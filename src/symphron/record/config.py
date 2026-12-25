@@ -29,9 +29,10 @@ class Record(dict):
 class ConfigFault(Exception):
     """The person's configuration cannot be used as it is."""
 
-    def __init__(self, message="", *, impact=None):
+    def __init__(self, message="", *, impact=None, fix=None):
         super().__init__(message)
         self.impact = impact
+        self.fix = fix
 
 
 def path_of(home: Path) -> Path:

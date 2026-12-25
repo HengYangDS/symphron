@@ -17,7 +17,7 @@ from .items import (
     normalize_pattern,
     repository_root,
 )
-from .record import conventions, entries, ledger_lock
+from .record import committed_entries, conventions, entries, ledger_lock
 from .view import parse_body
 
 
@@ -88,13 +88,16 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
         texts = {**latest_texts(ledgers), **dict(readings_pairs)}
         staged = _stage_body(body_path, items, texts)
         original = ledgers.original
+        scratch = staged[2]
         try:
-            descriptor = os.open(original, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+            descriptor = os.open(original, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
         except FileExistsError:
+            scratch.unlink(missing_ok=True)
             raise ItemFault(
                 f"{original} already exists; move it away before importing the body"
             ) from None
         except OSError as error:
+            scratch.unlink(missing_ok=True)
             raise ItemFault(f"the original body {original} cannot be written ({error})") from None
         try:
             remaining = data
@@ -103,11 +106,31 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
         except OSError as error:
             os.close(descriptor)
             original.unlink(missing_ok=True)
+            scratch.unlink(missing_ok=True)
             raise ItemFault(f"the original body {original} cannot be written ({error})") from None
         except BaseException:
             os.close(descriptor)
             original.unlink(missing_ok=True)
+            scratch.unlink(missing_ok=True)
             raise
         os.close(descriptor)
-        _apply(ledgers, body_path, items, texts, batch, readings_pairs, now, staged=staged)
+        try:
+            _apply(ledgers, body_path, items, texts, batch, readings_pairs, now, staged=staged)
+        except BaseException:
+            _discard_before_commit(ledgers, original)
+            raise
     return len(batch)
+
+
+def _discard_before_commit(ledgers: Ledgers, original: Path) -> None:
+    """After a failed import, remove the backup and the ledgers the run created when no item was
+    committed, so the import can run again and the record reads as not imported."""
+    try:
+        committed, _ = committed_entries(ledgers.items)
+    except OSError, ValueError, Exception:
+        committed = []
+    if committed:
+        return
+    original.unlink(missing_ok=True)
+    for path in (ledgers.items, ledgers.items.with_name(ledgers.items.name + ".head")):
+        path.unlink(missing_ok=True)

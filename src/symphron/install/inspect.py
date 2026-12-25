@@ -140,20 +140,16 @@ def _held_as_declared(groups: list, agent: str, event: str) -> bool:
             continue
         if group.get("matcher") != wanted:
             continue
-        if any(
-            isinstance(entry, dict)
-            and all(entry.get(key) == value for key, value in declared.items())
-            for entry in group["hooks"]
-        ):
+        if any(isinstance(entry, dict) and entry == declared for entry in group["hooks"]):
             return True
     return False
 
 
 def hook_events(document: dict) -> dict:
     """The document's `hooks` object, every event in it checked to be a list of matcher groups."""
-    events = document.get("hooks")
-    if events is None:
+    if "hooks" not in document:
         return {}
+    events = document["hooks"]
     if not isinstance(events, dict):
         raise InstallFault("the `hooks` value is not an object")
     for groups in events.values():
@@ -256,7 +252,7 @@ class Inspect:
 
     def runs(self) -> list[Path]:
         root = self.state / "install" if self.state is not None else None
-        if root is None or not root.exists():
+        if root is None or not root.is_dir():
             return []
         return sorted(path for path in root.iterdir() if path.is_dir())
 

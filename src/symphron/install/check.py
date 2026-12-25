@@ -69,7 +69,12 @@ def _compared(
             fix = f"the file {file} cannot be read; compare the block by hand"
         return {"state": "not verified", "file": str(file), "fix": fix}
     if block is None:
-        return {"state": "absent", "file": str(file), "source": _digest(source.strip())}
+        return {
+            "state": "absent",
+            "file": str(file),
+            "source": _digest(source.strip()),
+            "block": "absent",
+        }
     same = block.strip() == source.strip()
     verdict = {
         "state": "matching" if same else "different",

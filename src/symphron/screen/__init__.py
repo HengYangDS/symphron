@@ -1,10 +1,12 @@
 """The screen surface: one result value, presented as a human frame or a JSON document."""
 
+import errno
 import json
+import os
 import sys
 from dataclasses import dataclass
 
-from .layout import Field, frame
+from .layout import Field, frame, wrap
 from .logs import configure_logging, logger
 
 SCHEMA_VERSION = 1
@@ -24,6 +26,7 @@ __all__ = [
     "refuse",
     "refuse_fault",
     "refuse_usage",
+    "wrap",
 ]
 
 
@@ -119,7 +122,8 @@ def refuse_usage(command, argv, usage, *, as_json=False, out=None):
 
 def refuse_fault(command, fault, impact, *, as_json=False, out=None):
     stated = getattr(fault, "impact", None) or impact
-    problem = Problem(title=str(fault), impact=stated, fix=DEFAULT_FIX)
+    fix = getattr(fault, "fix", None) or DEFAULT_FIX
+    problem = Problem(title=str(fault), impact=stated, fix=fix)
     return refuse(command, problem, exit_code=1, as_json=as_json, out=out)
 
 
@@ -131,11 +135,33 @@ def emit_hook(output, out=None):
 
 
 def _write_text(out, text):
+    """Write whole text to a stream; a reader that closed the pipe is not an error."""
     binary = getattr(out, "buffer", None)
-    if binary is None:
-        out.write(text)
+    try:
+        if binary is None:
+            out.write(text)
+            out.flush()
+            return
         out.flush()
+        binary.write(text.encode("utf-8"))
+        binary.flush()
+    except OSError as error:
+        if not isinstance(error, BrokenPipeError) and error.errno != errno.EPIPE:
+            raise
+        _silence_pipe(out)
+
+
+def _silence_pipe(out):
+    """Point the stream's descriptor at the null device, so the interpreter's last flush does
+    not report the closed pipe a second time."""
+    try:
+        descriptor = out.fileno()
+        null = os.open(os.devnull, os.O_WRONLY)
+    except AttributeError, OSError, ValueError:
         return
-    out.flush()
-    binary.write(text.encode("utf-8"))
-    binary.flush()
+    try:
+        os.dup2(null, descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(null)
