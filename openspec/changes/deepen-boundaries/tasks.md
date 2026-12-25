@@ -7,10 +7,10 @@
 
 ## 2. Items built from the ledger
 
-- [ ] 2.1 In `tests/test_item_show_label.py`, hold that `item show` read an item from the ledger
+- [x] 2.1 In `tests/test_item_show_label.py`, hold that `item show` read an item from the ledger
       without rendering and parsing it back, and that a field label is refused by the body
       grammar's label rule; done when the tests fail on the current code.
-- [ ] 2.2 Make `item show` take its item from `items_of` and the label check use a `view`
+- [x] 2.2 Make `item show` take its item from `items_of` and the label check use a `view`
       function built on the body grammar's label rule; done when 2.1 passes and the item tests
       pass.
 
