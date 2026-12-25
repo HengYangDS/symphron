@@ -54,7 +54,7 @@ class Projection:
 
 def parse_body(text: str) -> list[Item]:
     rules = conventions()["body"]
-    heading, quote = re.compile(rules["heading"]), re.compile(rules["quote"])
+    heading = re.compile(rules["heading"])
     grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
     names = "|".join(map(re.escape, grammar))
     # A grammar field: `- Label: value`, or in bold, `- **Label** — value`, where the bold label
@@ -127,21 +127,27 @@ def parse_body(text: str) -> list[Item]:
         else:
             opened = None
     for item in items:
-        words = item.fields.get(rules["words_label"], "")
-        item.quotes = quote.findall(words)
-        item.reading = item.fields.get(rules["reading_label"])
-        relations = item.fields.get(rules["relations_label"], "")
-        item.serves = [
-            i
-            for group in re.findall(rules["serves"], relations)
-            for i in re.findall(rules["item_id"], group)
-        ]
-        item.limited_by = [
-            i
-            for group in re.findall(rules["limited_by"], relations)
-            for i in re.findall(rules["item_id"], group)
-        ]
+        _annotate(item, rules)
     return items
+
+
+def _annotate(item: Item, rules: dict) -> None:
+    """The quote and relation lists and the reading a body's fields imply, read from the fields
+    the same way whether they came from the body or from the items ledger."""
+    quote = re.compile(rules["quote"])
+    item.quotes = quote.findall(item.fields.get(rules["words_label"], ""))
+    item.reading = item.fields.get(rules["reading_label"])
+    relations = item.fields.get(rules["relations_label"], "")
+    item.serves = [
+        found
+        for group in re.findall(rules["serves"], relations)
+        for found in re.findall(rules["item_id"], group)
+    ]
+    item.limited_by = [
+        found
+        for group in re.findall(rules["limited_by"], relations)
+        for found in re.findall(rules["item_id"], group)
+    ]
 
 
 def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> list[str]:
@@ -365,10 +371,10 @@ class RecordRead:
 
 
 def items_of(loaded: dict[str, dict], readings: dict[str, str]) -> list[Item]:
-    """The items built from the items ledger and the latest reading of each, in ledger order: the
-    values a rendered body would parse to, without the round trip through Markdown."""
+    """The items built from the items ledger and the latest reading of each, in ledger order,
+    without the round trip through Markdown: the ledger's stored fields, numbered by ledger order,
+    with the reading, quotes and relations derived as the body parser derives them."""
     rules = conventions()["body"]
-    quote = re.compile(rules["quote"])
     items = []
     for number, (ident, entry) in enumerate(loaded.items(), start=1):
         fields = dict(entry["fields"])
@@ -376,19 +382,7 @@ def items_of(loaded: dict[str, dict], readings: dict[str, str]) -> list[Item]:
         if reading is not None:
             fields[rules["reading_label"]] = reading
         item = Item(ident, entry["level"], entry["state"], number, fields)
-        item.reading = reading
-        item.quotes = quote.findall(fields.get(rules["words_label"], ""))
-        relations = fields.get(rules["relations_label"], "")
-        item.serves = [
-            found
-            for group in re.findall(rules["serves"], relations)
-            for found in re.findall(rules["item_id"], group)
-        ]
-        item.limited_by = [
-            found
-            for group in re.findall(rules["limited_by"], relations)
-            for found in re.findall(rules["item_id"], group)
-        ]
+        _annotate(item, rules)
         items.append(item)
     return items
 
