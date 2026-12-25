@@ -38,7 +38,7 @@
 
 ## 4. Install inspection
 
-- [ ] 4.1 Add `install/inspect.py` with `Inspect.agent(name)` and `Inspect.runs()`; plan, check
+- [x] 4.1 Add `install/inspect.py` with `Inspect.agent(name)` and `Inspect.runs()`; plan, check
       and apply read it; `check.py` imports no private name from `install.py`; done when the
       install test files pass.
 

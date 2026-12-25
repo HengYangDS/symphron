@@ -12,33 +12,10 @@ from pathlib import Path
 from ..extraction import hermes_chats
 from ..record import RecordFault
 from ..record import states as record_states
-from . import hermes_hooks, trust
+from . import trust
 from .faults import InstallFault
 from .fileio import read_text
-from .install import (
-    BEGIN,
-    BLOCKS,
-    END,
-    ENTRIES,
-    TIMEOUT,
-    _agent_entry,
-    _block_state,
-    _command,
-    _other_json,
-    _read_json,
-    _runs,
-    _skill_path,
-    _skill_states,
-    _states,
-    block_body,
-)
-
-
-def _block_text(text: str) -> str | None:
-    """The text between the reply-form markers, or None when they do not pair."""
-    if _block_state(text) != "present":
-        return None
-    return text[text.index(BEGIN) + len(BEGIN) : text.index(END)].strip()
+from .inspect import BLOCKS, ENTRIES, Inspect, agent_entry, block_body, command, skill_path
 
 
 def _source(path: Path | None) -> str | None:
@@ -117,60 +94,36 @@ def check(
     and any unreleased run."""
     source = _source(reply_form)
     expected = block_body(source) if source is not None else None
+    inspect = Inspect(home, state)
     agents = []
-    for agent, spec in ENTRIES.items():
-        path = home / spec["file"]
-        if not path.exists():
-            agents.append(_agent_entry(agent, present=False, entries={}, reply_form="absent"))
+    for agent in ENTRIES:
+        each = inspect.agent(agent)
+        if not each.present:
+            agents.append(agent_entry(agent, present=False, entries={}, reply_form="absent"))
             continue
-        text = ""
-        other: dict[str, str] = {}
-        try:
-            style = "—"
-            if spec.get("kind") == "yaml":
-                text = read_text(path)
-                entries = hermes_hooks.states(text, path, spec["events"], _command(agent), TIMEOUT)
-                other = hermes_hooks.other_commands(text, path, _command(agent))
-            else:
-                document = _read_json(path)
-                entries = _states(document, agent)
-                other = _other_json(document, agent)
-                if agent == "claude-code":
-                    style = document.get("outputStyle")
-        except InstallFault:
-            entries = {event: "unreadable" for event in spec["events"]}
-            style = "—"
         skills = {
-            name: {"state": state, "file": str(_skill_path(home, agent, name))}
-            for name, state in _skill_states(home, agent).items()
+            name: {"state": found, "file": str(skill_path(home, agent, name))}
+            for name, found in each.skills.items()
         }
         agents.append(
-            _agent_entry(
+            agent_entry(
                 agent,
                 present=True,
-                entries=entries,
+                entries=each.entries,
                 reply_form="—",
-                other_entries=other,
-                output_style=style,
+                other_entries=each.other,
+                output_style=each.output_style,
                 skills=skills,
-                **_trust(agent, home, codex, entries, text, path),
+                **_trust(agent, home, codex, each.entries, each.text, each.path),
             )
         )
-    for carrier, relative in BLOCKS.items():
-        path = home / relative
-        if not path.exists():
-            state_text, block = "absent", None
-        else:
-            try:
-                carrier_text = read_text(path)
-                state_text = _block_state(carrier_text)
-                block = _block_text(carrier_text)
-            except InstallFault:
-                state_text, block = "unreadable", None
-        verdict = _compared(block, expected, path, reply_form, state_text)
+    for carrier in BLOCKS:
+        block = inspect.agent(carrier).block
+        state_text, body = (block.state, block.body) if block.exists else ("absent", None)
+        verdict = _compared(body, expected, block.path, reply_form, state_text)
         named = next(a for a in agents if a["name"] == carrier)
         named["reply_form"] = state_text
-        named["block_file"] = str(path)
+        named["block_file"] = str(block.path)
         named["reply_form_check"] = verdict
     claude = next(a for a in agents if a["name"] == "claude-code")
     if output_style is None:
@@ -213,7 +166,7 @@ def check(
         chats = [each for each in hermes_chats(store) if each[0] not in served or not each[2]]
     except sqlite3.Error as fault:
         chats_fault = str(fault)
-    runs = _runs(state)
+    runs = inspect.runs()
     report = {
         "agents": agents,
         "chats": chats,
@@ -241,8 +194,8 @@ def _trust(agent: str, home: Path, codex: str | None, entries: dict, text: str, 
     if not present or agent not in trust.FIXES:
         return {}
     if agent == "codex":
-        states = trust.codex(home, codex, present, _command(agent))
+        states = trust.codex(home, codex, present, command(agent))
     else:
-        states = trust.hermes(home, text, path, present, _command(agent))
+        states = trust.hermes(home, text, path, present, command(agent))
     step = trust.fix(agent, states)
     return {"trust": states, **({"trust_fix": step} if step else {})}
