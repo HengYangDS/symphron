@@ -164,11 +164,12 @@ def _apply(
     now: str,
     *,
     refuse_same: bool = False,
+    staged: tuple[bytes, Path, Path] | None = None,
 ) -> list[int]:
-    """Stage the body, append the item versions and reading versions, then replace the body and
-    its declared hash. A failure before the first append writes nothing; a failure after it puts
-    the body back in step with the ledger before the error is raised."""
-    data, target, scratch = _stage_body(body_path, items, texts)
+    """Stage the body (or take it already staged), append the item versions and reading versions,
+    then replace the body and its declared hash. A failure before the first append writes nothing;
+    a failure after it puts the body back in step with the ledger before the error is raised."""
+    data, target, scratch = staged if staged is not None else _stage_body(body_path, items, texts)
     versions: list[int] = []
     try:
         if item_batch:
@@ -216,6 +217,18 @@ def _locked(ledgers: Ledgers):
     require_ledger(ledgers)
     with ledger_lock(ledgers):
         yield
+
+
+@contextlib.contextmanager
+def _editing(ledgers: Ledgers, body_path: Path, by: dict):
+    """Hold the ledger lock for one item change and refuse a hand-edited body or a writer the
+    ledger does not know; then give the loaded items and their latest readings."""
+    with _locked(ledgers):
+        items, texts = load(ledgers), latest_texts(ledgers)
+        _guard_body(ledgers, body_path, items, texts)
+        if not _writer(by):
+            raise ItemFault("a writer is not one the ledger knows")
+        yield items, texts
 
 
 def _snapshot(current: dict, version: int, **changes) -> dict:
@@ -272,11 +285,7 @@ def add(
     by: dict,
     now: str,
 ) -> dict:
-    with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        _guard_body(ledgers, body_path, items, texts)
-        if not _writer(by):
-            raise ItemFault("a writer is not one the ledger knows")
+    with _editing(ledgers, body_path, by) as (items, texts):
         _check_id(id)
         if id in items:
             raise ItemFault(f"item {id} already exists")
@@ -326,11 +335,7 @@ def change(
     by: dict,
     now: str,
 ) -> dict:
-    with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        _guard_body(ledgers, body_path, items, texts)
-        if not _writer(by):
-            raise ItemFault("a writer is not one the ledger knows")
+    with _editing(ledgers, body_path, by) as (items, texts):
         current = _current(items, id, changeable=True)
         if applies and everywhere:
             raise ItemFault("give --applies or --everywhere, not both")
@@ -372,11 +377,7 @@ def change(
 
 
 def read(ledgers: Ledgers, body_path: Path, *, id: str, text: str, by: dict, now: str) -> dict:
-    with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        _guard_body(ledgers, body_path, items, texts)
-        if not _writer(by):
-            raise ItemFault("a writer is not one the ledger knows")
+    with _editing(ledgers, body_path, by) as (items, texts):
         _current(items, id, changeable=True)
         text = _reading_text(text)
         if texts.get(id) == text:
@@ -391,11 +392,7 @@ def read(ledgers: Ledgers, body_path: Path, *, id: str, text: str, by: dict, now
 def set_state(
     ledgers: Ledgers, body_path: Path, *, id: str, state: str, by: dict, now: str
 ) -> dict:
-    with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        _guard_body(ledgers, body_path, items, texts)
-        if not _writer(by):
-            raise ItemFault("a writer is not one the ledger knows")
+    with _editing(ledgers, body_path, by) as (items, texts):
         current = _current(items, id)
         rules = conventions()["body"]
         _check_choice(state, "state", rules["states"])
@@ -412,11 +409,7 @@ def set_state(
 
 
 def withdraw(ledgers: Ledgers, body_path: Path, *, id: str, by: dict, now: str) -> dict:
-    with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        _guard_body(ledgers, body_path, items, texts)
-        if not _writer(by):
-            raise ItemFault("a writer is not one the ledger knows")
+    with _editing(ledgers, body_path, by) as (items, texts):
         current = _current(items, id)
         if current["state"] == "withdrawn":
             raise ItemFault(f"item {id} is already withdrawn")
@@ -435,11 +428,7 @@ def withdraw(ledgers: Ledgers, body_path: Path, *, id: str, by: dict, now: str) 
 def split(
     ledgers: Ledgers, body_path: Path, *, id: str, into: Iterable[str], by: dict, now: str
 ) -> list[dict]:
-    with _locked(ledgers):
-        items, texts = load(ledgers), latest_texts(ledgers)
-        _guard_body(ledgers, body_path, items, texts)
-        if not _writer(by):
-            raise ItemFault("a writer is not one the ledger knows")
+    with _editing(ledgers, body_path, by) as (items, texts):
         current = _current(items, id, changeable=True)
         children = list(into)
         if len(children) < 2:

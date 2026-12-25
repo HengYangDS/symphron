@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .item_commands import _finish_body, _reading_prepare, _stage_body, item_key
+from .item_commands import _apply, _reading_prepare, _stage_body
 from .items import (
     ItemFault,
     checked,
@@ -14,8 +14,7 @@ from .items import (
     repository_root,
 )
 from .ledgers import Ledgers
-from .record import append, conventions, entries, ledger_lock
-from .state import reading_key
+from .record import conventions, entries, ledger_lock
 
 
 def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
@@ -108,18 +107,5 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
             original.unlink(missing_ok=True)
             raise
         os.close(descriptor)
-        data_out, target, scratch = staged
-        try:
-            if batch:
-                append(ledgers.items, batch, key=item_key, lock_held=True)
-            if readings_pairs:
-                append(
-                    ledgers.readings,
-                    prepare=_reading_prepare(readings_pairs, now, False),
-                    key=reading_key,
-                )
-        except BaseException:
-            scratch.unlink(missing_ok=True)
-            raise
-        _finish_body(ledgers, target, scratch, data_out, body_path)
+        _apply(ledgers, body_path, items, texts, batch, readings_pairs, now, staged=staged)
     return len(batch)

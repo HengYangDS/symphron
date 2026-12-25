@@ -16,10 +16,10 @@
 
 ## 3. One item transaction; import uses it
 
-- [ ] 3.1 In `tests/test_item_transaction.py`, hold that `record import` puts the body back in
+- [x] 3.1 In `tests/test_item_transaction.py`, hold that `record import` puts the body back in
       step with the ledger when a failure follows its first append; done when the test fails on
       the current code.
-- [ ] 3.2 In `src/symphron/record/item_commands.py`, give the item commands one editing transaction
+- [x] 3.2 In `src/symphron/record/item_commands.py`, give the item commands one editing transaction
       that owns the lock, body guard and writer check, and make `record import` stage, append and
       recover through `_apply`; done when 3.1 passes and the item and record tests pass.
 
