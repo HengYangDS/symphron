@@ -52,9 +52,10 @@ Appending to a ledger SHALL hold an exclusive lock on it, so that concurrent wri
 ### Requirement: Words are stored once and never rewritten
 
 The words ledger SHALL store each extracted message once under its key, and SHALL refuse a
-message whose key is stored with different text or question. For a stored message whose text or
-question was redacted, a text or question that differs only where a mark stands is the same one;
-any other difference is different.
+message whose key is stored with different text or question. A stored message whose text or
+question was redacted matches one that differs only where a mark stands. Evidence is not part of
+a message's identity, and a Codex message stored under its completed item's id matches it under
+its message record's id.
 
 #### Scenario: The same extraction stored twice
 
@@ -71,6 +72,17 @@ any other difference is different.
 
 - **WHEN** a stored message holds a redaction mark and the same message is stored again as it came
   before the redaction
+- **THEN** it is the same message: the store adds nothing and reports it as present
+
+#### Scenario: A message stored again with other evidence
+
+- **WHEN** a stored message comes back with the same key and text but other evidence
+- **THEN** it is the same message: the store adds nothing and reports it as present
+
+#### Scenario: A Codex message stored under its completed item's id
+
+- **WHEN** a stored Codex message was kept under the id of its completed item and comes back
+  under its own message record's id and time
 - **THEN** it is the same message: the store adds nothing and reports it as present
 
 #### Scenario: A button reply seen under another question

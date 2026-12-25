@@ -91,7 +91,11 @@ The extraction SHALL accept one second session header only when it is the parent
 
 ### Requirement: A Codex user message is read from two records that agree
 
-The extraction SHALL take a user message from the message the client handed to the model. A completed user message of a turn SHALL match a message of that turn marked as the user's text with the same text; one that matches none, does not name the log's thread, sits in another envelope, is marked as copied or repeats an id SHALL stop the run, except that a continued read keeps an unmatched completed item in the place for a later message.
+The extraction SHALL take a user message from the message the client handed to the model, giving
+it that record's id and time whether or not a completed item reports it. A completed item of its
+turn with the same text SHALL match a message marked as the user's text; one that matches none,
+names another thread or none, sits in another envelope, is copied or repeats an id SHALL stop the
+run, except that a continued read keeps an unmatched item for a later message.
 
 #### Scenario: A message with no completed item
 
@@ -101,7 +105,8 @@ The extraction SHALL take a user message from the message the client handed to t
 #### Scenario: The id and time of a message a completed item reports
 
 - **WHEN** a message marked as the user's text has a completed item of its turn with the same text
-- **THEN** the returned message carries that completed item's id and time
+- **THEN** the returned message carries its own message record's id and time, and the completed
+  item confirms its text
 
 #### Scenario: The id and time of a message no completed item reports
 
@@ -136,7 +141,8 @@ The extraction SHALL take a user message from the message the client handed to t
 #### Scenario: A completed item that arrives before its message in a continued read
 
 - **WHEN** a continued read holds a completed user message whose turn has no message waiting for it
-- **THEN** the item waits in the place without its text, and a later read holding the message returns it with the item's id and time
+- **THEN** the item waits in the place without its text, and a later read holding the message
+  returns it with the message record's id and time, the item confirming its text
 
 #### Scenario: A carried item that matches no waiting message
 
