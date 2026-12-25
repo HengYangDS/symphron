@@ -102,6 +102,26 @@ class ApplyFaults(unittest.TestCase):
         self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
 
+    def test_a_hook_entry_without_a_command_is_refused_by_plan_check_and_apply(self):
+        for entry in ("oops", {"command": 5}, {"type": "command"}):
+            with self.subTest(entry=entry):
+                (self.home / CLAUDE).write_text(
+                    json.dumps({"hooks": {"Stop": [{"hooks": [entry]}]}}) + "\n",
+                    encoding="utf-8",
+                )
+                before = (self.home / CLAUDE).read_bytes()
+                report = plan(self.home)
+                claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+                self.assertEqual(claude["status"], "refused")
+                self.assertEqual(set(claude["entries"].values()), {"unknown"})
+                report = check(self.home, self.state)
+                claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+                self.assertEqual(set(claude["entries"].values()), {"unreadable"})
+                report = apply(self.home, self.state)
+                claude = next(a for a in report["agents"] if a["name"] == "claude-code")
+                self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
+                self.assertEqual((self.home / CLAUDE).read_bytes(), before)
+
     def test_an_unexpected_error_part_way_restores_every_file(self):
         before = {path: (self.home / path).read_bytes() for path in (CLAUDE, CODEX_HOOKS)}
         original = install_module.atomic_text
