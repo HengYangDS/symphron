@@ -404,3 +404,17 @@ installation whose skills are not all matching as waiting.
 
 - **WHEN** an installed skill's text differs from the package's
 - **THEN** the check reports it `different` with its file named and the installation as waiting
+
+### Requirement: An event holds Symphron's entry as declared
+
+An event SHALL be reported as holding its entry only when it holds exactly one entry whose command
+is `symphron hook <agent>` and that entry is the declared one. Any other number of entries with that
+command SHALL be reported as stale, and an apply SHALL leave exactly one of them, the declared one,
+with every other tool's entry unchanged.
+
+#### Scenario: A second Symphron entry at an event
+
+- **WHEN** an event holds the declared Symphron entry and a second entry whose command is
+  `symphron hook <agent>`, under another matcher or with another timeout
+- **THEN** the plan and the check report that event as stale, and the apply leaves exactly one
+  Symphron entry there, the declared one, with every other tool's entries unchanged
