@@ -47,6 +47,9 @@ through it.
   owns them rather than by function-local imports.
 - **One row checker.** A row descriptor names a ledger's required fields, optional fields and
   their checks; one function validates a row for write and read, and one helper hashes text.
+- **Survey.** `tool-survey` for the hook-event declaration (2026-12-25) listed the installed
+  skills, the library and the host CLIs; none covers Symphron's own hook events, so the
+  declaration is built in the repository.
 
 ## Risks / Trade-offs
 

@@ -10,6 +10,7 @@ from importlib import resources
 from pathlib import Path
 
 from .. import reading
+from ..delivery import EVENTS
 from ..extraction import conventions
 from . import entry_name, hermes_hooks
 from .faults import InstallFault
@@ -20,36 +21,31 @@ END = "<!-- symphron:reply-form:end -->"
 # Each hook entry's timeout, as the conventions declare it for the hook's update to fit inside.
 TIMEOUT = conventions()["hook"]["timeout_seconds"]
 
-# The events each agent's delivery answers on; a matcher, when stated, narrows `SessionStart`.
-# Both clients state the session's start source as one of `startup`, `resume`, `clear`, `compact`
-# or `fork`, and match a matcher against it; the hook projects on the sources after which no
-# earlier projection stands, and answers every source when no record covers the directory, so
-# `startup` is listed though it receives no projection. Codex opens a new thread for a clear, whose
-# first prompt receives the projection, so its entry leaves `clear` out.
-START_SOURCES = "startup|resume|compact|fork"
+
+def _events(agent: str) -> dict:
+    """The events one agent's installed hook entries name, with the start entry's matcher, as
+    `delivery.events` declares the events the hook answers."""
+    each = EVENTS[agent]
+    events: dict[str, str | None] = {event: None for event in each.prompts}
+    if each.start is not None:
+        events[each.start] = "|".join(each.start_sources)
+    for event in each.updates:
+        events[event] = None
+    return events
+
+
+# The events each agent's installed hook entries name; a matcher, when stated, narrows
+# `SessionStart`. Both clients state the session's start source as one of `startup`, `resume`,
+# `clear`, `compact` or `fork`, and match a matcher against it; the hook projects on the sources
+# after which no earlier projection stands, and answers every source when no record covers the
+# directory, so `startup` is listed though it receives no projection. Codex opens a new thread for
+# a clear, whose first prompt receives the projection, so its entry leaves `clear` out.
 ENTRIES = {
-    "claude-code": {
-        "file": ".claude/settings.json",
-        "events": {
-            "UserPromptSubmit": None,
-            "SessionStart": f"{START_SOURCES}|clear",
-            "Stop": None,
-            "StopFailure": None,
-            "Interrupt": None,
-        },
-    },
-    "codex": {
-        "file": ".codex/hooks.json",
-        "events": {
-            "UserPromptSubmit": None,
-            "SessionStart": START_SOURCES,
-            "Stop": None,
-            "Interrupt": None,
-        },
-    },
+    "claude-code": {"file": ".claude/settings.json", "events": _events("claude-code")},
+    "codex": {"file": ".codex/hooks.json", "events": _events("codex")},
     "hermes": {
         "file": ".hermes/config.yaml",
-        "events": {"pre_llm_call": None, "post_llm_call": None, "on_session_end": None},
+        "events": _events("hermes"),
         "kind": "yaml",
     },
 }

@@ -16,7 +16,8 @@ from ..extraction import claude_code_conversation
 from ..record.config import NAME
 from ..record.registry import STAMP
 from . import session_state
-from .context import PROJECTED_STARTS, context_of, deliver
+from .context import context_of, deliver
+from .events import EVENTS, PROJECTED_STARTS
 from .sources import (
     ClaudeCodeSource,
     CodexSource,
@@ -25,13 +26,6 @@ from .sources import (
     served,
     update_session,
 )
-
-# A turn ends well, in an error or by an interruption, and each client states each by its own event.
-CLAUDE_PROJECTS, CLAUDE_UPDATES = "UserPromptSubmit", ("Stop", "StopFailure", "Interrupt")
-# `on_session_end` ends every turn of Hermes, `post_llm_call` before it only one with an answer.
-HERMES_PROJECTS, HERMES_UPDATES = "pre_llm_call", ("post_llm_call", "on_session_end")
-CODEX_START, CODEX_PROJECTS = "SessionStart", "UserPromptSubmit"
-CODEX_UPDATES = ("Stop", "Interrupt")
 
 
 def _now() -> str:
@@ -62,10 +56,11 @@ def handle(
     event, session = payload.get("hook_event_name"), payload.get("session_id")
     if not (isinstance(event, str) and isinstance(session, str) and NAME.fullmatch(session)):
         return None
-    if event == "SessionStart":
+    each = EVENTS["claude-code"]
+    if event == each.start:
         session_state.forget(home, "claude-code", session)
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
-    projects = event == CLAUDE_PROJECTS or (event == "SessionStart" and source in PROJECTED_STARTS)
+    projects = event in each.prompts or (event == each.start and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
     conversation = claude_code_conversation()
     conversation = conversation if conversation and NAME.fullmatch(conversation) else None
@@ -73,15 +68,15 @@ def handle(
     if found.fault is not None:
         return (
             {"systemMessage": _unusable(home, found.fault)}
-            if projects or event == "SessionStart"
+            if projects or event == each.start
             else None
         )
     if found.record is None:
-        line = found.outside_note if event == "SessionStart" else None
+        line = found.outside_note if event == each.start else None
         return {"systemMessage": line} if line else None
     now = now or _now()
     record = found.record
-    if event in CLAUDE_UPDATES:
+    if event in each.updates:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             elsewhere = frozenset(
@@ -90,7 +85,7 @@ def handle(
             update_session(record, session, now, ClaudeCodeSource(Path(transcript), elsewhere))
         return None
     if projects:
-        prompt = payload.get("prompt") if event == CLAUDE_PROJECTS else None
+        prompt = payload.get("prompt") if event in each.prompts else None
         return deliver(
             home,
             record,
@@ -125,14 +120,15 @@ def handle_hermes(
     if not isinstance(payload, dict):
         return None
     event, session = payload.get("hook_event_name"), payload.get("session_id")
+    each = EVENTS["hermes"]
     if not (
         isinstance(event, str)
-        and event in (HERMES_PROJECTS, *HERMES_UPDATES)
+        and event in (*each.prompts, *each.updates)
         and isinstance(session, str)
         and NAME.fullmatch(session)
     ):
         return None
-    projects = event == HERMES_PROJECTS
+    projects = event in each.prompts
     day = date.fromisoformat(today) if today else date.today()
     store = store or _hermes_store()
     found = hermes_served(home, session, day, store, payload.get("cwd"))
@@ -162,7 +158,7 @@ def handle_hermes(
         return {"context": line} if line else None
     now = now or _now()
     record = found.record
-    if event in HERMES_UPDATES:
+    if event in each.updates:
         update_session(record, session, now, HermesSource(store))
         return None
     context, _ = context_of(
@@ -190,37 +186,38 @@ def handle_codex(
     if not isinstance(payload, dict):
         return None
     event, session = payload.get("hook_event_name"), payload.get("session_id")
+    each = EVENTS["codex"]
     if not (
         isinstance(event, str)
-        and event in (CODEX_START, CODEX_PROJECTS, *CODEX_UPDATES)
+        and (event == each.start or event in (*each.prompts, *each.updates))
         and isinstance(session, str)
         and NAME.fullmatch(session)
     ):
         return None
-    if event == CODEX_START:
+    if event == each.start:
         session_state.forget(home, "codex", session)
     source = payload.get("source") if isinstance(payload.get("source"), str) else None
-    projects = event == CODEX_PROJECTS or (event == CODEX_START and source in PROJECTED_STARTS)
+    projects = event in each.prompts or (event == each.start and source in PROJECTED_STARTS)
     day = date.fromisoformat(today) if today else date.today()
     found = served(home, session, day, payload.get("cwd"))
     if found.fault is not None:
         return (
             {"systemMessage": _unusable(home, found.fault)}
-            if projects or event == CODEX_START
+            if projects or event == each.start
             else None
         )
     if found.record is None:
-        line = found.outside_note if event == CODEX_START else None
+        line = found.outside_note if event == each.start else None
         return {"systemMessage": line} if line else None
     now = now or _now()
     record = found.record
-    if event in CODEX_UPDATES:
+    if event in each.updates:
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str):
             update_session(record, session, now, CodexSource(Path(transcript)))
         return None
     if projects:
-        prompt = payload.get("prompt") if event == CODEX_PROJECTS else None
+        prompt = payload.get("prompt") if event in each.prompts else None
         return deliver(
             home,
             record,
