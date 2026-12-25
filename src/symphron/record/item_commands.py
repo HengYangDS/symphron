@@ -34,7 +34,7 @@ from .items import (
 )
 from .ledgers import Ledgers
 from .record import append, conventions, ledger_lock
-from .state import Reading, reading_entry, reading_key
+from .state import Reading, StateFault, reading_entry, reading_key
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -534,16 +534,17 @@ def render_body(ledgers: Ledgers, body_path: Path) -> tuple[int, Path | None]:
 
 def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     """One item as the body writes it, whole, and what the body does not say of it."""
-    from .state import StateFault
-    from .view import parse_body, read_record
+    from .view import items_of, read_record
 
     require_ledger(ledgers)
     items = load(ledgers)
     if ident not in items:
         raise ItemFault(f"no item {ident} in the record")
-    text = render({ident: items[ident]}, latest_texts(ledgers)).split("\n\n", 1)[1].rstrip("\n")
+    texts = latest_texts(ledgers)
+    text = render({ident: items[ident]}, texts).split("\n\n", 1)[1].rstrip("\n")
+    item = next(found for found in items_of(items, texts) if found.id == ident)
     try:
-        standing = read_record(body_path, ledgers).standing(parse_body(text)[0])
+        standing = read_record(body_path, ledgers).standing(item)
     except StateFault as fault:
         standing = f"How it stands cannot be told: {fault}"
     return f"{text}\n\n{standing}" if standing else text

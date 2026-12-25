@@ -22,18 +22,10 @@ def writer(agent: str | None, session: str | None) -> dict:
 
 
 def _check_label(label: str) -> None:
-    """A field label must read back unchanged from the body the parser reads."""
-    from .view import BodyFault, parse_body
+    """A field label must be one the body grammar reads back unchanged."""
+    from .view import label_reads_back
 
-    rules = conventions()["body"]
-    sample = (
-        f"{HEADER}\n\n### G-1 · {rules['levels'][0]} · {rules['states'][0]}\n\n- {label}: probe\n"
-    )
-    try:
-        parsed = parse_body(sample)
-    except BodyFault:
-        parsed = []
-    if len(parsed) != 1 or parsed[0].fields != {label: "probe"}:
+    if not label_reads_back(label):
         raise ItemFault(f"a field label must read back unchanged in the body: {label!r}")
 
 

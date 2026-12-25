@@ -52,17 +52,47 @@ class Projection:
     not_selected: int = 0
 
 
+def _grammar(rules: dict) -> tuple[re.Pattern, re.Pattern]:
+    """The field line's patterns: a grammar field (`- Label: value`, or in bold,
+    `- **Label** — value`, where the bold label may carry a qualifier in parentheses and the value
+    may follow a colon instead of the dash), and a bold grammar label in any form."""
+    grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
+    names = "|".join(map(re.escape, grammar))
+    labelled = re.compile(
+        rf"^- (?:({names}):|\*\*({names})(?:\s*[（(][^）)]*[）)])?\*\*\s*[—:：])\s*(.*)$"
+    )
+    bold_grammar = re.compile(rf"^- \*\*({names})\b")
+    return labelled, bold_grammar
+
+
+def _cut_label(label: str) -> str:
+    """A plain field label as the grammar reads it: only up to a parenthetical or ` of `."""
+    return label.split(" (")[0].split(" of ")[0]
+
+
+def label_reads_back(label: str) -> bool:
+    """Whether the body grammar reads a plain field written with this label back as the same
+    label."""
+    rules = conventions()["body"]
+    labelled, bold_grammar = _grammar(rules)
+    line = f"- {label}: probe"
+    found = labelled.match(line)
+    if found:
+        read = found.group(1) or found.group(2)
+    elif bold_grammar.match(line):
+        return False
+    elif ": " in line:
+        read = _cut_label(line[2:].split(": ", 1)[0])
+    else:
+        return False
+    return read == label
+
+
 def parse_body(text: str) -> list[Item]:
     rules = conventions()["body"]
     heading = re.compile(rules["heading"])
     grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
-    names = "|".join(map(re.escape, grammar))
-    # A grammar field: `- Label: value`, or in bold, `- **Label** — value`, where the bold label
-    # may carry a qualifier in parentheses and the value may follow a colon instead of the dash.
-    labelled = re.compile(
-        rf"^- (?:({names}):|\*\*({names})(?:\s*[（(][^）)]*[）)])?\*\*\s*[—:：])\s*(.*)$"
-    )
-    bold_grammar = re.compile(rf"^- \*\*({names})\b")  # a bold grammar label, in any form
+    labelled, bold_grammar = _grammar(rules)
     item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(\s|$)")
     items: list[Item] = []
     ids: set[str] = set()
@@ -110,7 +140,7 @@ def parse_body(text: str) -> list[Item]:
                 )
             elif ": " in stripped:
                 label, value = stripped[2:].split(": ", 1)
-                label = label.split(" (")[0].split(" of ")[0]
+                label = _cut_label(label)
             else:
                 opened = None
                 continue
