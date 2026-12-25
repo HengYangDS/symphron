@@ -209,7 +209,7 @@ def _lock(descriptor: int, path: Path, wait: float | None) -> None:
         except BlockingIOError:
             if time.monotonic() >= deadline:
                 raise LedgerBusy(
-                    f"{path.name}: another writer held the lock for more than {wait} s"
+                    f"{Path(path).name}: another writer held the lock for more than {wait} s"
                 ) from None
             time.sleep(0.05)
 

@@ -108,6 +108,18 @@ class TwoRecordsOfAMessage(CodexCase):
 
         self.stops(records, "m-79")
 
+    def test_a_message_whose_record_id_is_anothers_completed_item_id_stops_the_run(self):
+        records = [
+            meta(),
+            turn("composer", "t-1"),
+            stated("A plain message.", "i-80", "t-1"),
+            turn("composer", "t-2"),
+            stated("Completed.", "m-80", "t-2"),
+            completed("Completed.", "i-80", "t-2"),
+        ]
+
+        self.stops(records, "i-80")
+
     def test_completed_message_with_a_part_that_is_not_text_stops_the_run(self):
         record = completed("Mine.", "i-81")
         record["payload"]["item"]["content"].append(None)

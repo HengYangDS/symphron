@@ -30,9 +30,12 @@ dependency; no new capability. The projection's body grammar stays as it is.
   (`destinations.ledger_path`, `destinations.mark_path`, `items.ledger_path`,
   `items.original_path`) and `context._ledgers` are deleted.
 - **One pipeline, three sources.** `delivery/sources.py` holds a `Served` value (record, cwd,
-  fault, the config's declared records, and the outside note for a start), a `served()`
-  function that makes the one serving decision, and one `SessionSource` class per agent whose
-  `update(record, session, deadline)` returns the status fields. `update_session()` writes the
+  fault, the config's declared records, the outside note for a start, and `no_directory` for a
+  Hermes conversation served by a private chat), a `served()` function that makes the one
+  serving decision, and one `SessionSource` class per agent whose
+  `update(record, session, deadline)` returns the status fields. A session with
+  `no_directory` is shown only the items that apply everywhere, and a path named in its prompt
+  selects none; `read_record` takes that flag instead of the old `cwd="/"` stand-in. `update_session()` writes the
   status around `source.update`, marks destinations, and turns `Unfinished` into a failure
   status; the three `handle_*` entry points keep their payload parsing and output shapes.
 - **`in_force(day)` on the record value.** `config.records()` returns `Record` dicts that answer

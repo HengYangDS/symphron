@@ -60,5 +60,5 @@
 
 - [x] 7.1 Run the whole suite, formatting, lint, `openspec validate --all --strict` and the
       readiness proof; done when each reports pass.
-- [ ] 7.2 One independent read-only review of the Change; done when each finding is answered in
+- [x] 7.2 One independent read-only review of the Change; done when each finding is answered in
       code or in the design.
