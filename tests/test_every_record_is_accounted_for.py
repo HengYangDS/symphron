@@ -323,7 +323,8 @@ class EveryRecordIsAccountedFor(unittest.TestCase):
 
     def test_claude_code_question_log(self):
         """What the person was shown is logged once each, citable, or the run stops."""
-        from symphron.extraction import question_key, read_claude_code_questions
+        from symphron.extraction import read_claude_code_questions
+        from symphron.record import question_key
 
         form = claude_code.assistant_tool_use(
             "AskUserQuestion",

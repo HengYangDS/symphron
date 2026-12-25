@@ -15,16 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import reading
+from . import primitives
 from .extract import ClaudeCodeWords
-from .extraction import (
-    Extraction,
-    Message,
-    _criteria,
-    _stops_on_an_unexpected_shape,
-)
-from .extraction import (
-    _still_there as _still_there_from,
-)
+from .extraction import Extraction, Message
 from .questions import ClaudeCodeQuestions, QuestionLog, Shown
 
 
@@ -80,7 +73,7 @@ class SessionRead:
 
 def claude_code_conversation(environ=os.environ) -> str | None:
     """The conversation id the client states for this process, or None when it states none."""
-    value = environ.get(_criteria("claude-code")["conversation_variable"])
+    value = environ.get(primitives.criteria("claude-code")["conversation_variable"])
     return value if isinstance(value, str) and value else None
 
 
@@ -88,7 +81,7 @@ def claude_code_started_by_client(environ=os.environ) -> bool:
     """Whether the client process that runs this hook was itself started by a client process, which
     passed it the conversation id of its own. False when the client states no process id or its
     environment cannot be read: the conversation id then names the session, as before."""
-    criteria = _criteria("claude-code")
+    criteria = primitives.criteria("claude-code")
     pid = environ.get(criteria["client_process_variable"], "")
     if not (pid.isascii() and pid.isdigit()):
         return False
@@ -141,16 +134,18 @@ def _names_in(block: bytes) -> frozenset[str] | None:
 
 def claude_code_record_beside(transcript: Path, session: str) -> Path:
     """Where the client keeps a session's record, beside the record of another of its sessions."""
-    return transcript.parent / _criteria("claude-code")["session_record"].format(session=session)
+    return transcript.parent / primitives.criteria("claude-code")["session_record"].format(
+        session=session
+    )
 
 
 def still_there(path: Path, cursor: Cursor, size: int) -> bool:
     """Whether the record still holds, where the cursor stopped, the line it read last."""
     place = (cursor.offset, cursor.last_length, cursor.last_sha256)
-    return all(_still_there_from(path, *known, size) for known in (place, cursor.stored))
+    return all(primitives.still_there(path, *known, size) for known in (place, cursor.stored))
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def read_claude_code(
     path: Path, cursor: Cursor | None = None, *, deadline: float | None = None
 ) -> SessionRead:

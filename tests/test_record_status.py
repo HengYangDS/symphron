@@ -5,8 +5,7 @@ import json
 from local_zone import OFFSET, local_zone
 from test_record_in_force import BODY, Case
 
-from symphron.extraction import question_key
-from symphron.record import append, word_key
+from symphron.record import append, question_key, word_key
 
 
 def field(out, label):

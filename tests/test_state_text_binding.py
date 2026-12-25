@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import question_key, read_claude_code_questions
+from symphron.extraction import read_claude_code_questions
 from symphron.record import Ledgers as RecordLedgers
-from symphron.record import Reading, Unresolved, append, store_readings, word_key
+from symphron.record import Reading, Unresolved, append, question_key, store_readings, word_key
 
 AGENT, SESSION = "claude-code", "sess-invented"
 

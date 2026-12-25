@@ -8,19 +8,8 @@ from pathlib import Path
 
 from symphron import reading
 
-from .extraction import (
-    Extraction,
-    Message,
-    Read,
-    UnknownFormat,
-    _criteria,
-    _joined_text,
-    _keep,
-    _leave_out,
-    _records,
-    _still_there,
-    _stops_on_an_unexpected_shape,
-)
+from . import primitives
+from .extraction import Extraction, Message, Read, UnknownFormat
 
 _UNDERSTOOD = {"session_meta", "event_msg", "response_item"}  # the record types this reads
 
@@ -119,7 +108,7 @@ class _CodexWalk:
     seen. A read of the whole log and a read from a place both feed it one line at a time."""
 
     def __init__(self, result: Extraction, state: dict | None = None):
-        criteria, kept = _criteria("codex"), state or {}
+        criteria, kept = primitives.criteria("codex"), state or {}
         self.result, self.criteria = result, criteria
         self.agent = criteria["agent"]
         self.paired = set(criteria["user_text_kinds"])
@@ -239,12 +228,12 @@ class _CodexWalk:
                 raise UnknownFormat(f"user message {found!r} has no id or repeats one")
             self.message_ids.add(found)
             if copied:
-                _leave_out(self.result, "copied from the forked thread")
+                primitives.leave_out(self.result, "copied from the forked thread")
                 return
             if payload.get("thread_id", self.thread) != self.thread:
                 raise UnknownFormat(f"user message {found!r} names another thread")
             if isinstance(kinds, list) and kinds and set(kinds) <= self.injected:
-                _leave_out(self.result, "injected content")
+                primitives.leave_out(self.result, "injected content")
                 return
             if not (
                 isinstance(kinds, list)
@@ -273,7 +262,7 @@ class _CodexWalk:
                     "id": found,
                     "turn": turn,
                     "kind": kinds[0],
-                    "text": _joined_text(parts),
+                    "text": primitives.joined_text(parts),
                     "timestamp": record.get("timestamp", ""),
                     "not_text": not_text,
                 }
@@ -292,7 +281,7 @@ class _CodexWalk:
                 raise UnknownFormat(f"completed user message {found!r} {problem}")
             self.item_ids.add(found)
             turn = payload.get("turn_id")
-            text = _joined_text(parts)
+            text = primitives.joined_text(parts)
             sha = _fingerprint(text)
             waiting = self.awaiting.get(turn)
             if waiting:
@@ -354,9 +343,9 @@ class _CodexWalk:
             if replies is not None:
                 answered = [reply for reply in replies if reply["answer"].strip()]
                 if not answered:
-                    _leave_out(self.result, "no answer")
+                    primitives.leave_out(self.result, "no answer")
                 for index, reply in enumerate(answered):
-                    _keep(
+                    primitives.keep(
                         self.result,
                         agent,
                         self.thread,
@@ -371,9 +360,9 @@ class _CodexWalk:
                     )
                 continue
             if not kept["text"].strip():
-                _leave_out(self.result, "no text")
+                primitives.leave_out(self.result, "no text")
                 continue
-            _keep(
+            primitives.keep(
                 self.result,
                 agent,
                 self.thread,
@@ -397,7 +386,7 @@ class _CodexWalk:
         return self.result.messages
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def extract_codex(path: Path) -> Extraction:
     """No record of a Codex log shows who sent a message, so every message is returned as origin
     pending, in the order the client handed them to the model, with what the log states as clues.
@@ -406,13 +395,13 @@ def extract_codex(path: Path) -> Extraction:
     A record the criteria cannot place stops the run."""
     result = Extraction()
     walk = _CodexWalk(result)
-    for record in _records(path, result):
+    for record in primitives.records(path, result):
         walk.feed(record)
     walk.finish(whole=True)
     return result
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def read_codex(path: Path, place: dict | None = None, *, deadline: float | None = None) -> Read:
     """Read a Codex log from where `place` stopped, or from its start when the log was rewritten or
     replaced since, until its end or `deadline` (a `time.monotonic()` value), at least one line
@@ -423,7 +412,9 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
     offset = int(place["offset"]) if place is not None else 0
     last_length = int(place["last_length"]) if place is not None else 0
     last_sha256 = str(place["last_sha256"]) if place is not None else ""
-    if place is not None and not _still_there(path, offset, last_length, last_sha256, size):
+    if place is not None and not primitives.still_there(
+        path, offset, last_length, last_sha256, size
+    ):
         # the log was rewritten or replaced: it is read from its start, and what is stored twice is
         # kept once by the words store
         offset, last_length, last_sha256, place = 0, 0, "", None

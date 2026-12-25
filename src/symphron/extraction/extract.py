@@ -8,19 +8,10 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from . import primitives
 from .extract_codex import extract_codex
 from .extract_hermes import extract_hermes
-from .extraction import (
-    Extraction,
-    Message,
-    UnknownFormat,
-    _criteria,
-    _keep,
-    _leave_out,
-    _records,
-    _stops_on_an_unexpected_shape,
-    _tool_results,
-)
+from .extraction import Extraction, Message, UnknownFormat
 
 __all__ = [
     "Message",
@@ -64,7 +55,7 @@ class ClaudeCodeWords:
     read from a cursor feeds it the new ones with the state the previous read left."""
 
     def __init__(self, result: Extraction, state: dict | None = None):
-        criteria = _criteria("claude-code")
+        criteria = primitives.criteria("claude-code")
         tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
         self.criteria, self.result = criteria, result
         self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.S)
@@ -114,7 +105,7 @@ class ClaudeCodeWords:
         return again
 
     def keep(self, record: dict, source: str, text: str, evidence: str, **more) -> None:
-        _keep(
+        primitives.keep(
             self.result,
             self.criteria["agent"],
             record.get("sessionId", ""),
@@ -209,18 +200,18 @@ class ClaudeCodeWords:
         )
         form = isinstance(answers, dict) and isinstance(content, list)
         if tool_result and self.offered:
-            if _tool_results(record, self.refused_markers).get(self.offered[3]):
+            if primitives.tool_results(record, self.refused_markers).get(self.offered[3]):
                 self.offered = None  # refused before it ran: the buttons were never shown
         if tool_result and not form:
             for block in content:
                 if isinstance(block, dict) and block.get("type") == "tool_result":
                     self.asked.pop(block.get("tool_use_id"), None)
-            _leave_out(
+            primitives.leave_out(
                 result, "tool result"
             )  # part of the agent's own turn: an offer made in it stays open
             return
         if self._again(record, content):
-            _leave_out(result, "written again")
+            primitives.leave_out(result, "written again")
             return True
         live, self.offered = (
             self.offered,
@@ -263,7 +254,7 @@ class ClaudeCodeWords:
                     )
             answers = {question: answer for question, answer in answers.items() if answer.strip()}
             if tool is None or not answers:
-                _leave_out(
+                primitives.leave_out(
                     result,
                     "form returned with no answer"
                     if tool
@@ -282,7 +273,7 @@ class ClaudeCodeWords:
                 )
             return
         if not text.strip():
-            _leave_out(result, "no typed text")
+            primitives.leave_out(result, "no typed text")
             return
         origin = record.get("origin")
         if isinstance(origin, dict):
@@ -321,12 +312,12 @@ class ClaudeCodeWords:
             source, evidence = "pending", "no origin stated"
 
         if source == "other" or text.lstrip().startswith(prefixes):
-            _leave_out(
+            primitives.leave_out(
                 result, evidence if source == "other" else "starts with a prefix the client writes"
             )
             return
         if text.strip() in self.marks:
-            _leave_out(result, "a mark the client writes")
+            primitives.leave_out(result, "a mark the client writes")
             return
         if others:
             evidence += f"; {others} content block(s) that are not text"
@@ -351,10 +342,10 @@ class ClaudeCodeWords:
             self.keep(record, source, text, evidence)
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def extract_claude_code(path: Path) -> Extraction:
     result = Extraction()
     words = ClaudeCodeWords(result)
-    for record in _records(path, result):
+    for record in primitives.records(path, result):
         words.feed(record)
     return result
