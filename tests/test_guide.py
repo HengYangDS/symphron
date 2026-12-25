@@ -218,6 +218,16 @@ class GuideFiles(unittest.TestCase):
                 )
                 self.assertIn("CHANGELOG.md", text)
 
+    def test_each_guide_names_the_line_suffix_removed_from_a_prompt_path(self):
+        phrases = {
+            "en": "a trailing `:line` or `:line:column` removed",
+            "zh": "结尾的 `:行号` 或 `:行号:列号` 会被去掉",
+        }
+        for language, phrase in phrases.items():
+            with self.subTest(language=language):
+                text = (DOCS / language / "guide.md").read_text(encoding="utf-8")
+                self.assertIn(phrase, text)
+
     def test_the_readmes_and_guides_name_the_destinations_section(self):
         pages = {
             ROOT / "README.md": "destinations",
