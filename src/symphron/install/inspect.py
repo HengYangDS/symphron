@@ -123,8 +123,9 @@ def _commands(groups: object) -> list[str]:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
             raise InstallFault("a matcher group has no `hooks` list")
         for entry in group["hooks"]:
-            if isinstance(entry, dict) and isinstance(entry.get("command"), str):
-                commands.append(entry["command"])
+            if not isinstance(entry, dict) or not isinstance(entry.get("command"), str):
+                raise InstallFault("a hook entry has no string `command`")
+            commands.append(entry["command"])
     return commands
 
 
