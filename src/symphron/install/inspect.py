@@ -115,17 +115,6 @@ def read_json(path: Path) -> dict:
     return value
 
 
-def _events(document: dict) -> dict:
-    """The document's `hooks` object, created in the document when absent."""
-    hooks = document.get("hooks")
-    if hooks is None:
-        document["hooks"] = {}
-        hooks = document["hooks"]
-    if not isinstance(hooks, dict):
-        raise InstallFault("the `hooks` value is not an object")
-    return hooks
-
-
 def _commands(groups: object) -> list[str]:
     if not isinstance(groups, list):
         raise InstallFault("a hook event is not a list of matcher groups")

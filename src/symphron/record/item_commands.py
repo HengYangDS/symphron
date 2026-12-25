@@ -172,18 +172,24 @@ def _apply(
     staged: tuple[bytes, Path, Path] | None = None,
 ) -> list[int]:
     """Stage the body (or take it already staged), append the item versions and reading versions,
-    then replace the body and its declared hash. A failure before the first append writes nothing;
-    a failure after it puts the body back in step with the ledger before the error is raised."""
+    then replace the body and its declared hash. A failure before the items append commits writes
+    nothing; a failure after it puts the body back in step with the ledger before the error is
+    raised."""
     data, target, scratch = staged if staged is not None else _stage_body(body_path, items, texts)
     versions: list[int] = []
-    try:
-        if item_batch:
+    if item_batch:
+        try:
             append(ledgers.items, item_batch, key=item_key, lock_held=True)
+        except BaseException:
+            scratch.unlink(missing_ok=True)
+            raise
+    try:
         if reading_pairs:
             versions = _store_readings(ledgers, reading_pairs, now, refuse_same=refuse_same)
     except BaseException:
         scratch.unlink(missing_ok=True)
-        _roll_forward(ledgers, body_path)
+        if item_batch:
+            _roll_forward(ledgers, body_path)
         raise
     _finish_body(ledgers, target, scratch, data, body_path)
     return versions

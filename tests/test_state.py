@@ -113,6 +113,19 @@ class ReadingsLedger(unittest.TestCase):
         with self.assertRaises(RewrittenWords):
             self.ledgers.add(readings=[reading(text="Something else.")])
 
+    def test_a_words_text_of_only_spaces_is_read_as_before(self):
+        self.ledgers.add(words=[said("   ", 1, "rec-w1")])
+        self.assertEqual(self.ledgers.state(), {})
+
+    def test_a_question_text_of_only_spaces_is_read_as_before(self):
+        self.ledgers.add(questions=[shown("   ", 1, "rec-q1")])
+        self.assertEqual(self.ledgers.state(), {})
+
+    def test_a_reading_text_of_only_spaces_is_refused(self):
+        with self.assertRaises(StateFault) as raised:
+            self.ledgers.add(readings=[reading(text="   ")])
+        self.assertIn("has no text", str(raised.exception))
+
 
 class AgreementState(unittest.TestCase):
     def setUp(self):

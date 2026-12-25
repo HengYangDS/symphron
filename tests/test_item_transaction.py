@@ -52,6 +52,21 @@ class AdoptRecovery(unittest.TestCase):
         current = "sha256:" + hashlib.sha256(self.body.read_bytes()).hexdigest()
         self.assertEqual(declared["body"], current)
 
+    def test_an_import_that_fails_at_its_first_append_leaves_the_body_as_it_was(self):
+        def full(path, *args, **kwargs):
+            if Path(path).name == "items.jsonl":
+                raise OSError("disk full")
+            raise AssertionError("no ledger after the first is written")
+
+        with (
+            mock.patch("symphron.record.item_commands.append", side_effect=full),
+            self.assertRaises(OSError),
+        ):
+            adopt(self.ledgers, self.body, NOW)
+        self.assertEqual(self.body.read_text(encoding="utf-8"), BODY)
+        self.assertFalse((self.ledgers / "items.jsonl").exists())
+        self.assertFalse((self.ledgers / "declared.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
