@@ -4,6 +4,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-26
+
+### Changed
+
+- The guides say a path named in the prompt that ends in `:line` or `:line:column` selects the
+  items for the file without that suffix, as 0.10.3 already did.
+
+### Fixed
+
+- `symphron install`: a hook entry that is not an object with a string `command` now makes the
+  plan and the check report the file unreadable and an apply refuse to write it. Before, the
+  entry was skipped: the plan reported the file present, and an apply wrote the Symphron entries
+  beside the broken one.
+
 ## [0.10.3] - 2026-12-25
 
 ### Changed
