@@ -23,9 +23,8 @@ from ..extraction import (
     read_codex,
     read_hermes,
     still_there,
-    store_questions,
 )
-from ..record import Unfinished, destinations, store_words
+from ..record import Unfinished, destinations, store_questions, store_words
 from ..record.config import ConfigFault, outside, records, serving
 from . import session_state
 

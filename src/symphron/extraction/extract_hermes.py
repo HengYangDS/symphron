@@ -11,16 +11,8 @@ from pathlib import Path
 
 from symphron import reading
 
-from .extraction import (
-    Extraction,
-    Read,
-    UnknownFormat,
-    _criteria,
-    _joined_text,
-    _keep,
-    _leave_out,
-    _stops_on_an_unexpected_shape,
-)
+from . import primitives
+from .extraction import Extraction, Read, UnknownFormat
 
 
 def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) -> None:
@@ -75,7 +67,7 @@ def hermes_directory(store: Path, session: str, stated: object) -> object:
 
 def chat_sources() -> list[str]:
     """The messaging channels whose private chats a record may name."""
-    return _criteria("hermes")["chat_sources"]
+    return primitives.criteria("hermes")["chat_sources"]
 
 
 def _direct() -> str:
@@ -194,7 +186,7 @@ def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
         msg = f"message {message_id!r} holds structured content that is not a list of parts"
         raise UnknownFormat(msg)
     texts = [part for part in parts if isinstance(part, dict) and part.get("type") == "text"]
-    return _joined_text(texts), len(parts) - len(texts)
+    return primitives.joined_text(texts), len(parts) - len(texts)
 
 
 def _steered(content: str, message_id: str, opening: str, closing: str) -> str:
@@ -245,7 +237,9 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                 "observed only": row["observed"],
             }
             if any(reasons.values()):
-                _leave_out(result, next(reason for reason, holds in reasons.items() if holds))
+                primitives.leave_out(
+                    result, next(reason for reason, holds in reasons.items() if holds)
+                )
                 continue
             message_id = _uid(row)
             stored = row["content"] or ""
@@ -255,7 +249,7 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
             else:
                 text, _ = _text(stored, prefix, message_id)
             if not text.strip():
-                _leave_out(result, "no text")
+                primitives.leave_out(result, "no text")
                 continue
             events.append(
                 {
@@ -284,7 +278,9 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
             "observed only": row["observed"],
         }
         if any(client_marks.values()):
-            _leave_out(result, next(reason for reason, holds in client_marks.items() if holds))
+            primitives.leave_out(
+                result, next(reason for reason, holds in client_marks.items() if holds)
+            )
             continue
         try:
             payload = reading.loads(row["content"] or "")
@@ -328,7 +324,7 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                     )
                     raise UnknownFormat(msg)
             elif status in control["unanswered_statuses"]:
-                _leave_out(result, "no answer")
+                primitives.leave_out(result, "no answer")
                 continue
             else:
                 msg = f"answer status {status!r} is not in the criteria for {agent}"
@@ -390,15 +386,15 @@ def _said(
         if session is not None and holder == session and chosen["uid"] in (prior or ()):
             for copy in kept:
                 if copy["row"] > through:
-                    _leave_out(result, "another stored copy of the same message")
+                    primitives.leave_out(result, "another stored copy of the same message")
             continue
         if wanted is not None and chosen["row"] not in wanted:
             continue
         for copy in copies:
             if copy["session"] != holder:
-                _leave_out(result, "a copy in a branch session")
+                primitives.leave_out(result, "a copy in a branch session")
         for _ in kept[1:]:
-            _leave_out(result, "another stored copy of the same message")
+            primitives.leave_out(result, "another stored copy of the same message")
         if chosen["source"] == "control":
             text, evidence = chosen["text"], chosen["evidence"]
         else:
@@ -423,7 +419,7 @@ def _said(
                 evidence += f"; {not_text} content part(s) that are not text"
             if not standing:
                 evidence += "; taken back (rewind, edit or retry)"
-        _keep(
+        primitives.keep(
             result,
             agent,
             holder,
@@ -436,7 +432,7 @@ def _said(
         )
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def extract_hermes(path: Path) -> Extraction:
     """Every message a Hermes session store states, read-only. The store states no author for a
     message, so a user row is returned as origin pending with the source of its session as a clue,
@@ -445,7 +441,7 @@ def extract_hermes(path: Path) -> Extraction:
     message, and a copy the client made for a branch session is returned once, where it was
     first said.
     """
-    criteria = _criteria("hermes")
+    criteria = primitives.criteria("hermes")
     result = Extraction()
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
@@ -505,7 +501,7 @@ def _rows_until(db: sqlite3.Connection, session: str, through: int, deadline: fl
     return rows, total - len(rows)
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def read_hermes(
     path: Path,
     session: str,
@@ -519,7 +515,7 @@ def read_hermes(
     copies of a message this read sees are the store's rows of that message in the session and the
     sessions it branched from, the ones the client writes a branch's copy beside. A row changed in
     place states the same text, so it is not read again."""
-    criteria = _criteria("hermes")
+    criteria = primitives.criteria("hermes")
     through = int(place["through"]) if place is not None else 0
     result = Extraction()
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)

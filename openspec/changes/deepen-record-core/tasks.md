@@ -44,9 +44,9 @@
 
 ## 5. Questions and extraction primitives
 
-- [ ] 5.1 Move `store_questions` into `record/record.py` beside `store_words`; `extraction` no
+- [x] 5.1 Move `store_questions` into `record/record.py` beside `store_words`; `extraction` no
       longer imports `record`; done when `tests/test_questions.py` and the hook tests pass.
-- [ ] 5.2 Move the shared primitives into `extraction/primitives.py` under public names; the
+- [x] 5.2 Move the shared primitives into `extraction/primitives.py` under public names; the
       three readers and the question walker import from it; done when no cross-module import of
       an underscore name remains.
 

@@ -569,7 +569,8 @@ class Carry(unittest.TestCase):
         run.assert_not_called()
 
     def test_a_question_holding_a_secret_is_stored_redacted(self):
-        from symphron.extraction import QuestionLog, Shown, store_questions
+        from symphron.extraction import QuestionLog, Shown
+        from symphron.record import store_questions
 
         question = Shown(
             agent="claude-code",

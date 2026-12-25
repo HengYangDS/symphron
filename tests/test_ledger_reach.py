@@ -327,7 +327,7 @@ class Incremental(Reach):
         self.assertEqual((self.cursor()["offset"], self.status()["behind"]), (size, 0))
 
     def test_questions_already_stored_are_not_scanned_again(self):
-        from symphron.extraction import store_questions
+        from symphron.record import store_questions
 
         self.write(FIRST, [replied("a-1", text("Shall I go on?"))])
         found = read_claude_code(self.record_of(FIRST))

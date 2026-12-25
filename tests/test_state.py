@@ -5,13 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import conventions, question_key
+from symphron.extraction import conventions
 from symphron.record import Ledgers as RecordLedgers
 from symphron.record import (
     Reading,
     RewrittenWords,
     StateFault,
     append,
+    question_key,
     store_readings,
     word_key,
 )

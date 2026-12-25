@@ -10,8 +10,8 @@ from unittest import mock
 
 import test_record as record_tests
 
-from symphron.extraction import QuestionLog, Shown, store_questions
-from symphron.record import entries, store_words
+from symphron.extraction import QuestionLog, Shown
+from symphron.record import entries, store_questions, store_words
 
 TOKEN = record_tests.TOKEN
 message = record_tests.message

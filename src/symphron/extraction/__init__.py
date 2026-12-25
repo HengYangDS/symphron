@@ -25,9 +25,7 @@ from .questions import (
     QuestionLog,
     Shown,
     conventions,
-    question_key,
     read_claude_code_questions,
-    store_questions,
 )
 
 __all__ = [
@@ -48,7 +46,6 @@ __all__ = [
     "extract_claude_code",
     "extract_codex",
     "extract_hermes",
-    "question_key",
     "read_claude_code",
     "read_claude_code_questions",
     "read_codex",
@@ -59,5 +56,4 @@ __all__ = [
     "read_hermes",
     "still_there",
     "turn_ended",
-    "store_questions",
 ]

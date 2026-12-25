@@ -14,13 +14,8 @@ from dataclasses import asdict, dataclass, field
 from importlib import resources
 from pathlib import Path
 
-from .extract import (
-    UnknownFormat,
-    _criteria,
-    _records,
-    _stops_on_an_unexpected_shape,
-)
-from .extraction import _tool_results
+from . import primitives
+from .extraction import UnknownFormat
 
 
 @dataclass(frozen=True)
@@ -74,18 +69,6 @@ def conventions() -> dict:
     return rules
 
 
-def question_key(entry: dict) -> tuple:
-    return (
-        "shown",
-        entry["agent"],
-        entry["session"],
-        entry["message_id"],
-        entry["timestamp"],
-        entry["position"],
-        entry["kind"],
-    )
-
-
 def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[str]:
     """A reply text cut into the pieces that can each be a restatement or a question: lines; a
     line holding a restatement phrase is cut before its first phrase, whose text runs to the end
@@ -127,7 +110,7 @@ class ClaudeCodeQuestions:
     read, and by the store across reads."""
 
     def __init__(self, log: QuestionLog, state: dict | None = None):
-        criteria, rules = _criteria("claude-code"), conventions()
+        criteria, rules = primitives.criteria("claude-code"), conventions()
         seen_rules = criteria["assistant"]
         self.criteria, self.log = criteria, log
         self.shown, self.unshown = (
@@ -232,7 +215,7 @@ class ClaudeCodeQuestions:
         self.held = []
 
     def _results(self, record: dict) -> None:
-        for call, refused in _tool_results(record, self.refused_markers).items():
+        for call, refused in primitives.tool_results(record, self.refused_markers).items():
             self._result(call, refused)
 
     def _control_questions(self, control: dict, asks) -> list[str]:
@@ -333,73 +316,11 @@ class ClaudeCodeQuestions:
             self._log(held)
 
 
-@_stops_on_an_unexpected_shape
+@primitives.stops_on_an_unexpected_shape
 def read_claude_code_questions(path: Path) -> QuestionLog:
     log = QuestionLog()
     questions = ClaudeCodeQuestions(log)
-    for record in _records(path, log):
+    for record in primitives.records(path, log):
         questions.feed(record)
     questions.finish()
     return log
-
-
-def store_questions(
-    path: Path,
-    log: QuestionLog,
-    *,
-    deadline: float | None = None,
-    with_entries: bool = False,
-):
-    """Store the logged questions once each, with secrets redacted. With a deadline (a
-    `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
-    a question is never stored unscanned. Returns (added, already present), and with
-    `with_entries` also every entry the question ledger holds after the store."""
-    from symphron.record import (
-        Unfinished,
-        append,
-        committed_entries,
-        redact_texts,
-        redacted_matches,
-    )
-
-    wanted = [shown.entry_for_ledger() for shown in log.questions]
-    if wanted:
-        from ..record.state import QUESTION_FIELDS, checked_rows
-
-        checked_rows(wanted, "question-log", QUESTION_FIELDS)
-    committed, size = committed_entries(path)
-    stored = {question_key(e): e for _, e in committed} if wanted else {}
-    present, to_scan = 0, []
-
-    def matches(known: dict, entry: dict) -> bool:
-        kept = ("text", "sha256")
-        mine = {k: v for k, v in known.items() if k not in (*kept, "redacted")}
-        theirs = {k: v for k, v in entry.items() if k not in kept}
-        return mine == theirs and redacted_matches(known["text"], entry["text"])
-
-    # a question stored as it is, unredacted, is compared whole; one stored with a redaction is
-    # matched through its marks, and neither is scanned again
-    for entry in wanted:
-        known = stored.get(question_key(entry))
-        if known == entry or (
-            known is not None and known.get("redacted", 0) > 0 and matches(known, entry)
-        ):
-            present += 1
-        else:
-            to_scan.append(entry)
-    scanned = redact_texts([e["text"] for e in to_scan], deadline) if to_scan else []
-    for entry, (text, places) in zip(to_scan, scanned, strict=False):
-        if text != entry["text"]:
-            entry["text"] = text
-            entry["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            entry["redacted"] = places
-    added, already, *held = append(
-        path,
-        to_scan[: len(scanned)],
-        key=question_key,
-        seen=(committed, size),
-        with_entries=with_entries,
-    )
-    if len(scanned) < len(to_scan):
-        raise Unfinished(added, len(to_scan) - len(scanned))
-    return (added, already + present, *held) if with_entries else (added, already + present)
