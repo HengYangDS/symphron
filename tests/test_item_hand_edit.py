@@ -5,7 +5,7 @@ from unittest import mock
 
 from test_item_commands import Base
 
-from symphron.record import ItemFault, entries, ledger_path, render_body
+from symphron.record import ItemFault, entries, render_body
 
 
 class HandEdit(Base):
@@ -13,13 +13,13 @@ class HandEdit(Base):
         self.add(id="T-1")
         edited = self.body.read_text(encoding="utf-8").replace("「do it」", "「change it」")
         self.body.write_text(edited, encoding="utf-8")
-        lines = len(list(entries(ledger_path(self.ledgers))))
+        lines = len(list(entries(self.ledgers.items)))
         with self.assertRaises(ItemFault) as raised:
             self.add(id="T-2")
         said = str(raised.exception)
         self.assertIn("line", said)
         self.assertLess(said.index("symphron record render"), said.index("`symphron item`"))
-        self.assertEqual(len(list(entries(ledger_path(self.ledgers)))), lines)
+        self.assertEqual(len(list(entries(self.ledgers.items))), lines)
         self.assertEqual(self.body.read_text(encoding="utf-8"), edited)
 
     def test_render_writes_the_body_from_the_ledger_after_a_hand_edit(self):
@@ -41,7 +41,7 @@ class HandEdit(Base):
         self.body.unlink()
         self.assertEqual(render_body(self.ledgers, self.body), (1, None))
         self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
-        self.assertEqual(list(self.ledgers.glob("body.replaced-*")), [])
+        self.assertEqual(list(self.ledgers.folder.glob("body.replaced-*")), [])
 
     def test_render_leaves_the_body_when_the_copy_cannot_be_written(self):
         self.add(id="T-1")
@@ -66,7 +66,7 @@ class HandEdit(Base):
             self.assertRaises(ItemFault) as raised,
         ):
             render_body(self.ledgers, self.body)
-        (kept,) = self.ledgers.glob("body.replaced-*.md")
+        (kept,) = self.ledgers.folder.glob("body.replaced-*.md")
         self.assertIn(f"the edited body is kept at {kept}", str(raised.exception))
         self.assertEqual(raised.exception.impact, "the ledger and the body hold the new version")
 

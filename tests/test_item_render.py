@@ -11,7 +11,6 @@ from symphron.record import (
     append,
     change,
     latest_texts,
-    ledger_path,
     load,
     reading_entry,
     reading_key,
@@ -28,7 +27,7 @@ BODY = (
 class Render(Base):
     def setUp(self):
         super().setUp()
-        ledger_path(self.ledgers).unlink()  # adopt only takes a record without an items ledger
+        self.ledgers.items.unlink()  # adopt only takes a record without an items ledger
 
     def test_adopt_writes_the_text_the_ledger_generates(self):
         self.body.write_text(BODY, encoding="utf-8")

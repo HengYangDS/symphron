@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import adopt
+from symphron.record import Ledgers, adopt
 
 BODY = """### D-1 · decision · active
 
@@ -31,7 +31,7 @@ class CheckOutput(unittest.TestCase):
             f'scope = ["{self.home}"]\nuntil = "2099-12-31"\n',
             encoding="utf-8",
         )
-        adopt(self.state / "records" / "invented", self.body, "2026-12-19T08:00:00Z")
+        adopt(Ledgers(self.state / "records" / "invented"), self.body, "2026-12-19T08:00:00Z")
 
     def tearDown(self):
         self.folder.cleanup()

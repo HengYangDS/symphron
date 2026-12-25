@@ -15,6 +15,7 @@ from symphron import reading, screen
 from symphron.screen import Field, Problem, Result
 
 from .items import ItemFault, load, require_ledger
+from .ledgers import Ledgers
 from .record import LedgerFault, append, conventions, entries
 
 DESTINATION_USAGE = (
@@ -26,14 +27,6 @@ DESTINATION_USAGE = (
 
 class DestinationFault(Exception):
     """A destination that cannot be recorded: the message, item or reason it names is not there."""
-
-
-def ledger_path(ledgers: Path) -> Path:
-    return ledgers / "destinations.jsonl"
-
-
-def mark_path(ledgers: Path) -> Path:
-    return ledgers / "destinations.json"
 
 
 def needs_destination(word: dict) -> bool:
@@ -65,11 +58,11 @@ def _destination(word: dict, have: dict) -> dict | None:
     return have.get(pair) if pair is not None else None
 
 
-def _own_words(ledgers: Path, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
+def _own_words(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
     """The person's own typed words, each message once at its first index."""
     seen: set[tuple[str, str]] = set()
     out = []
-    rows = entries(ledgers / "words.jsonl") if words is None else words
+    rows = entries(ledgers.words) if words is None else words
     for index, word in enumerate(rows):
         if not isinstance(word, dict) or not needs_destination(word):
             continue
@@ -81,9 +74,9 @@ def _own_words(ledgers: Path, *, words: Iterable[dict] | None = None) -> list[tu
     return out
 
 
-def undestined(ledgers: Path, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
+def undestined(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
     """The person's own typed words with no destination, oldest first, with their index."""
-    have = latest(entries(ledger_path(ledgers)))
+    have = latest(entries(ledgers.destinations))
     return [
         (index, word)
         for index, word in _own_words(ledgers, words=words)
@@ -109,33 +102,33 @@ def decided(text: object) -> str | None:
     )
 
 
-def mark(ledgers: Path) -> None:
+def mark(ledgers: Ledgers) -> None:
     """Mark the record as having destinations enabled, once: the words held now are older than
     the mark, and messages stored later count as new."""
-    path = mark_path(ledgers)
+    path = ledgers.destination_mark
     if path.exists():
         return
-    ledgers.mkdir(parents=True, exist_ok=True)
+    ledgers.folder.mkdir(parents=True, exist_ok=True)
     try:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         return
     with os.fdopen(descriptor, "w", encoding="utf-8") as out:
-        out.write(json.dumps({"after": len(list(entries(ledgers / "words.jsonl")))}) + "\n")
+        out.write(json.dumps({"after": len(list(entries(ledgers.words)))}) + "\n")
 
 
-def _after(ledgers: Path, count: int) -> int:
+def _after(ledgers: Ledgers, count: int) -> int:
     try:
-        kept = reading.loads(mark_path(ledgers).read_text(encoding="utf-8"))
+        kept = reading.loads(ledgers.destination_mark.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return count
     value = kept.get("after") if isinstance(kept, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else count
 
 
-def awaiting(ledgers: Path, *, words: Iterable[dict] | None = None) -> tuple[list[dict], int]:
+def awaiting(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> tuple[list[dict], int]:
     """The undestined own typed messages stored after the mark, and the count of those before it."""
-    rows = list(entries(ledgers / "words.jsonl")) if words is None else list(words)
+    rows = list(entries(ledgers.words)) if words is None else list(words)
     after = _after(ledgers, len(rows))
     fresh, older = [], 0
     for index, word in undestined(ledgers, words=rows):
@@ -157,7 +150,7 @@ def _rule_entry(word: dict, reason: str, version: int, now: str) -> dict:
     }
 
 
-def applied(ledgers: Path, now: str) -> int:
+def applied(ledgers: Ledgers, now: str) -> int:
     """Apply the acknowledgement rule under the ledger lock to every own typed message without a
     destination; return how many entries it appended."""
     rules = conventions()["destinations"]
@@ -174,13 +167,13 @@ def applied(ledgers: Path, now: str) -> int:
         return batch
 
     return append(
-        ledger_path(ledgers), prepare=prepare, wait=conventions()["ledger"]["lock_wait_seconds"]
+        ledgers.destinations, prepare=prepare, wait=conventions()["ledger"]["lock_wait_seconds"]
     )[0]
 
 
-def counts(ledgers: Path) -> dict:
+def counts(ledgers: Ledgers) -> dict:
     """Destination counts over the person's own typed messages."""
-    have = latest(entries(ledger_path(ledgers)))
+    have = latest(entries(ledgers.destinations))
     destined = rule = missing = 0
     for _, word in _own_words(ledgers):
         entry = _destination(word, have)
@@ -195,7 +188,7 @@ def counts(ledgers: Path) -> dict:
 
 
 def set_destination(
-    ledgers: Path,
+    ledgers: Ledgers,
     body_path: Path,
     *,
     message: str,
@@ -216,7 +209,7 @@ def set_destination(
             )
     named = [
         word
-        for word in entries(ledgers / "words.jsonl")
+        for word in entries(ledgers.words)
         if isinstance(word, dict) and word.get("message_id") == message
     ]
     own = [word for word in named if needs_destination(word)]
@@ -245,11 +238,11 @@ def set_destination(
         "at": now,
     }
     mark(ledgers)
-    append(ledger_path(ledgers), [entry], wait=conventions()["ledger"]["lock_wait_seconds"])
+    append(ledgers.destinations, [entry], wait=conventions()["ledger"]["lock_wait_seconds"])
     return entry
 
 
-def listing(ledgers: Path, now: str) -> list[dict]:
+def listing(ledgers: Ledgers, now: str) -> list[dict]:
     """Apply the acknowledgement rule, then return the own typed messages that still have no
     destination, oldest first."""
     mark(ledgers)
@@ -279,7 +272,7 @@ def _excerpt(text: object, limit: int) -> str:
 
 
 def section(
-    ledgers: Path,
+    ledgers: Ledgers,
     name: str,
     *,
     agent: str,

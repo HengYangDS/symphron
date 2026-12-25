@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import adopt, append, destinations, entries, word_key
+from symphron.record import Ledgers, adopt, append, entries, word_key
 
 BODY = "### G-1 · goal · active\n\n- Words: 「keep it」.\n"
 
@@ -45,7 +45,7 @@ class DestinationCommand(unittest.TestCase):
             f'scope = ["{inside}"]\nuntil = "2099-12-31"\n',
             encoding="utf-8",
         )
-        self.ledgers = self.home / "records" / "invented"
+        self.ledgers = Ledgers(self.home / "records" / "invented")
         adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
 
     def run_cli(self, *arguments):
@@ -62,7 +62,7 @@ class DestinationCommand(unittest.TestCase):
         append(self.ledgers / "words.jsonl", list(words), key=word_key)
 
     def stored(self):
-        path = destinations.ledger_path(self.ledgers)
+        path = self.ledgers.destinations
         return [
             {k: v for k, v in entry.items() if k != "at"}
             for entry in (entries(path) if path.exists() else [])
@@ -258,8 +258,8 @@ class DestinationCommand(unittest.TestCase):
         code, out = self.run_cli("destination", "list", "--record", "invented")
         self.assertEqual(code, 1)
         self.assertIn("expired", out)
-        self.assertFalse(destinations.ledger_path(self.ledgers).exists())
-        self.assertFalse(destinations.mark_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.destinations.exists())
+        self.assertFalse(self.ledgers.destination_mark.exists())
 
     def test_list_without_a_name_skips_an_expired_record(self):
         self.add_words(word("m-1", "还在这份记录里"))
@@ -281,7 +281,7 @@ class DestinationCommand(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("在另一份里", out)
         self.assertNotIn("还在这份记录里", out)
-        self.assertFalse(destinations.ledger_path(self.ledgers).exists())
+        self.assertFalse(self.ledgers.destinations.exists())
 
     def test_set_refuses_an_item_destination_when_the_items_ledger_cannot_be_read(self):
         self.add_words(word("m-1", "把导出格式改成 CSV"))

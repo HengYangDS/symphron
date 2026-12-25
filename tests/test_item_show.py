@@ -11,7 +11,7 @@ from unittest import mock
 from test_state import at, said, shown
 
 from symphron.cli import main
-from symphron.record import adopt, append, destinations
+from symphron.record import Ledgers, adopt, append, destinations
 
 ITEM = """### T-1 · task · active
 
@@ -30,7 +30,7 @@ class ItemShow(unittest.TestCase):
         home, body = Path(folder.name) / "home", Path(folder.name) / "record.md"
         home.mkdir()
         body.write_text(BODY, encoding="utf-8")
-        self.ledgers = home / "records" / "invented"
+        self.ledgers = Ledgers(home / "records" / "invented")
         adopt(self.ledgers, body, "2031-01-02T03:00:00Z")
         (home / "config.toml").write_text(
             f'[[record]]\nname = "invented"\nbody = "{body}"\nscope = ["{folder.name}"]\n'

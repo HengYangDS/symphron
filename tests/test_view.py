@@ -12,25 +12,22 @@ from test_state import Ledgers, at, projected, said, shown
 from symphron.record import (
     BodyFault,
     adopt,
-    ledger_path,
-    original_path,
     parse_body,
     project,
+    state,
     verify_quotes,
-    view,
 )
 
 
 def imported(ledgers, body, content):
     """Write content as the record's body and import it into the items ledger."""
-    folder = ledgers.readings.parent
-    ledger = ledger_path(folder)
+    ledger = ledgers.items
     for path in (
         ledger,
         ledger.with_name(ledger.name + ".head"),
         ledgers.readings,
         ledgers.readings.with_name(ledgers.readings.name + ".head"),
-        original_path(folder),
+        ledgers.original,
     ):
         if path.exists():
             path.unlink()
@@ -38,7 +35,7 @@ def imported(ledgers, body, content):
         body.write_bytes(content)
     else:
         body.write_text(content, encoding="utf-8")
-    adopt(folder, body, at(1))
+    adopt(ledgers, body, at(1))
 
 
 BODY = """# Invented record
@@ -195,7 +192,7 @@ class Quotes(unittest.TestCase):
 
     def verified(self, words):
         self.ledgers.add(words=words)
-        return verify_quotes(parse_body(BODY), self.ledgers.words)
+        return verify_quotes(parse_body(BODY), self.ledgers)
 
     def test_a_quote_found_in_the_persons_own_words(self):
         result = self.verified(
@@ -282,9 +279,7 @@ class Projection(unittest.TestCase):
             imported(self.ledgers, self.body, body)
         return project(
             self.body,
-            self.ledgers.words,
-            self.ledgers.questions,
-            self.ledgers.readings,
+            self.ledgers,
             budget=budget,
         )
 
@@ -369,12 +364,12 @@ class Projection(unittest.TestCase):
         )
 
     def test_a_void_reading(self):
-        real = view.compute
+        real = state.compute
 
         def void(*args, **more):
             return {k: replace(s, state="void") for k, s in real(*args, **more).items()}
 
-        with mock.patch.object(view, "compute", side_effect=void):
+        with mock.patch.object(state, "compute", side_effect=void):
             self.assertNotIn("→ every", self.run_projection().text)
 
     def test_a_corrected_reading(self):

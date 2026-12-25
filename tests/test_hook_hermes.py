@@ -18,7 +18,7 @@ from read_budget import read_share
 from symphron.cli import main
 from symphron.delivery import handle_hermes
 from symphron.extraction import Read
-from symphron.record import add, adopt, entries, project
+from symphron.record import Ledgers, add, adopt, entries, project
 from symphron.record import append as append_words
 
 SESSION = SESSION
@@ -36,7 +36,7 @@ class HermesHook(unittest.TestCase):
         self.home, self.body = root / "symphron", root / "record.md"
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
-        self.ledgers = self.home / "records" / "invented"
+        self.ledgers = Ledgers(self.home / "records" / "invented")
         adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.store = store(
             root,

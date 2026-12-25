@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
+from symphron.record import Ledgers
 
 BODY = """### D-1 · decision · active
 
@@ -29,7 +30,7 @@ class Note(unittest.TestCase):
         self.body.write_text(BODY, encoding="utf-8")
         self.scope = root / "work"
         self.scope.mkdir()
-        self.ledgers = self.home / "records" / "record"
+        self.ledgers = Ledgers(self.home / "records" / "record")
         self.note = self.ledgers / "declared.json"
 
     def tearDown(self):
@@ -74,7 +75,7 @@ class Note(unittest.TestCase):
         self.assertIn("record", (self.home / "config.toml").read_text(encoding="utf-8"))
 
     def test_a_note_that_cannot_be_replaced_keeps_the_previous_one(self):
-        self.ledgers.mkdir(parents=True)
+        self.ledgers.folder.mkdir(parents=True)
         self.note.write_text('{"body": "previous"}\n', encoding="utf-8")
         replace = os.replace
         attempted = []
@@ -91,7 +92,7 @@ class Note(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("declared", out)
         self.assertEqual(self.note.read_text(encoding="utf-8"), '{"body": "previous"}\n')
-        leftovers = [p.name for p in self.ledgers.iterdir() if p.name.endswith(".tmp")]
+        leftovers = [p.name for p in self.ledgers.folder.iterdir() if p.name.endswith(".tmp")]
         self.assertEqual(leftovers, [])
 
     def test_init_refuses_a_configuration_it_would_break_before_writing_anything(self):
@@ -203,11 +204,11 @@ class Note(unittest.TestCase):
     def test_init_imports_an_existing_body_into_the_ledger(self):
         code, out = self.init()
         self.assertEqual(code, 0, out)
-        from symphron.record import ledger_path, load, original_path, render
+        from symphron.record import load, render
 
         original = BODY.encode("utf-8")
-        self.assertEqual(original_path(self.ledgers).read_bytes(), original)
-        self.assertEqual(stat.S_IMODE(original_path(self.ledgers).stat().st_mode) & 0o222, 0)
+        self.assertEqual(self.ledgers.original.read_bytes(), original)
+        self.assertEqual(stat.S_IMODE(self.ledgers.original.stat().st_mode) & 0o222, 0)
         items = load(self.ledgers)
         self.assertEqual(list(items), ["D-1"])
         self.assertEqual(items["D-1"]["by"], {"rule": "import", "version": 1})
@@ -216,28 +217,28 @@ class Note(unittest.TestCase):
         self.assertTrue(self.body.read_text(encoding="utf-8").startswith("<!-- Generated"))
         note = json.loads(self.note.read_text(encoding="utf-8"))
         self.assertEqual(note["body"], "sha256:" + hashlib.sha256(expected.encode()).hexdigest())
-        self.assertTrue(ledger_path(self.ledgers).exists())
+        self.assertTrue(self.ledgers.items.exists())
 
     def test_init_new_creates_an_empty_ledger_and_generated_body(self):
         fresh = self.body.parent / "new.md"
         code, out = self.init(extra=["--new", "--name", "record"], body=fresh)
         self.assertEqual(code, 0, out)
-        from symphron.record import ledger_path, load, render
+        from symphron.record import load, render
 
-        self.assertEqual(ledger_path(self.ledgers).read_bytes(), b"")
+        self.assertEqual(self.ledgers.items.read_bytes(), b"")
         self.assertEqual(load(self.ledgers), {})
         self.assertEqual(fresh.read_text(encoding="utf-8"), render({}, {}))
         self.assertIn(str(fresh), (self.home / "config.toml").read_text(encoding="utf-8"))
 
     def test_init_refuses_a_damaged_readings_ledger_before_writing_anything(self):
-        self.ledgers.mkdir(parents=True)
-        (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
+        self.ledgers.folder.mkdir(parents=True)
+        self.ledgers.readings.write_text("not a ledger line\n", encoding="utf-8")
         code, out = self.init()
         self.assertEqual(code, 1, out)
         self.assertTrue(out.startswith("symphron record init: refused\n"), out)
         self.assertNotIn("Traceback", out)
         self.assertFalse((self.home / "config.toml").exists())
-        self.assertFalse(self.ledgers.joinpath("items.jsonl").exists())
+        self.assertFalse(self.ledgers.items.exists())
 
     def test_init_refuses_a_missing_body_without_new(self):
         fresh = self.body.parent / "new.md"
@@ -245,7 +246,7 @@ class Note(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(str(fresh), out)
         self.assertFalse((self.home / "config.toml").exists())
-        self.assertFalse(self.ledgers.exists())
+        self.assertFalse(self.ledgers.folder.exists())
 
     def test_init_refuses_new_over_an_existing_body(self):
         before = self.body.read_bytes()
@@ -254,7 +255,7 @@ class Note(unittest.TestCase):
         self.assertIn(str(self.body), out)
         self.assertEqual(self.body.read_bytes(), before)
         self.assertFalse((self.home / "config.toml").exists())
-        self.assertFalse(self.ledgers.exists())
+        self.assertFalse(self.ledgers.folder.exists())
 
     def test_init_writes_nothing_when_the_declaration_cannot_be_encoded(self):
         path = os.fsdecode(os.path.join(os.fsencode(self.home.parent), b"record-\xff.md"))

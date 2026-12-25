@@ -10,25 +10,24 @@ from .items import (
     ItemFault,
     checked,
     latest_texts,
-    ledger_path,
     normalize_pattern,
-    original_path,
     repository_root,
 )
+from .ledgers import Ledgers
 from .record import append, conventions, entries, ledger_lock
 from .state import reading_key
 
 
-def adopt(ledgers: Path, body_path: Path, now: str) -> int:
+def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
     """Read an existing body into version 1 of each item, keep its original bytes read-only, and
     write the generated body. One path for `record init` and `record import`."""
     from .view import parse_body
 
-    if ledger_path(ledgers).exists():
-        raise ItemFault(f"{ledger_path(ledgers)} already exists; the body is already imported")
-    if original_path(ledgers).exists():
+    if ledgers.items.exists():
+        raise ItemFault(f"{ledgers.items} already exists; the body is already imported")
+    if ledgers.original.exists():
         raise ItemFault(
-            f"{original_path(ledgers)} already exists; move it away before importing the body"
+            f"{ledgers.original} already exists; move it away before importing the body"
         )
     try:
         data = body_path.read_bytes()
@@ -70,16 +69,16 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
         )
         if item.reading:
             readings_pairs.append((item.id, item.reading))
-    ledgers.mkdir(parents=True, exist_ok=True)
+    ledgers.folder.mkdir(parents=True, exist_ok=True)
     with ledger_lock(ledgers):
-        if ledger_path(ledgers).exists():
-            raise ItemFault(f"{ledger_path(ledgers)} already exists; the body is already imported")
-        if original_path(ledgers).exists():
+        if ledgers.items.exists():
+            raise ItemFault(f"{ledgers.items} already exists; the body is already imported")
+        if ledgers.original.exists():
             raise ItemFault(
-                f"{original_path(ledgers)} already exists; move it away before importing the body"
+                f"{ledgers.original} already exists; move it away before importing the body"
             )
         try:
-            stored = list(entries(ledgers / "readings.jsonl"))
+            stored = list(entries(ledgers.readings))
         except OSError as error:
             raise ItemFault(f"the readings ledger cannot be read ({error})") from None
         # refuse a damaged readings ledger, or an entry it cannot read, before writing anything
@@ -87,7 +86,7 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
         items = {entry["id"]: entry for entry in batch}
         texts = {**latest_texts(ledgers), **dict(readings_pairs)}
         staged = _stage_body(body_path, items, texts)
-        original = original_path(ledgers)
+        original = ledgers.original
         try:
             descriptor = os.open(original, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
         except FileExistsError:
@@ -112,10 +111,10 @@ def adopt(ledgers: Path, body_path: Path, now: str) -> int:
         data_out, target, scratch = staged
         try:
             if batch:
-                append(ledger_path(ledgers), batch, key=item_key, lock_held=True)
+                append(ledgers.items, batch, key=item_key, lock_held=True)
             if readings_pairs:
                 append(
-                    ledgers / "readings.jsonl",
+                    ledgers.readings,
                     prepare=_reading_prepare(readings_pairs, now, False),
                     key=reading_key,
                 )

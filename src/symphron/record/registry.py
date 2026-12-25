@@ -16,9 +16,10 @@ from .config import NAME, ConfigFault, _day, path_of, real, records
 from .config import extend as config_extend
 from .destinations import counts
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
+from .ledgers import Ledgers
 from .record import LedgerBusy, LedgerFault, RewrittenWords, entries
-from .state import StateFault, compute
-from .view import BodyFault, body_defects, parse_body
+from .state import StateFault
+from .view import BodyFault, body_defects, items_of, parse_body
 
 # `record init` and `record status` report the same faults the hooks refuse the same file for.
 RecordFault = ConfigFault
@@ -45,7 +46,7 @@ def _declared(record: dict) -> str | None:
     """The body's hash as `record init` read it, kept beside the ledgers; None when the record was
     declared by hand."""
     try:
-        kept = reading.loads((record["ledgers"] / "declared.json").read_text(encoding="utf-8"))
+        kept = reading.loads(record["ledgers"].declared.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
     value = kept.get("body") if isinstance(kept, dict) else None
@@ -65,8 +66,9 @@ def _report(record: dict, today: dt.date) -> dict:
     try:
         require_ledger(ledger)
         stored = load(ledger)
-        expected = render(stored, latest_texts(ledger))
-        parsed = parse_body(expected)
+        readings = latest_texts(ledger)
+        expected = render(stored, readings)
+        parsed = items_of(stored, readings)
     except ItemFault as error:
         fault = str(error)
     except (LedgerFault, BodyFault, OSError) as error:
@@ -115,13 +117,11 @@ def _report(record: dict, today: dt.date) -> dict:
     }
 
 
-def _unresolved(ledgers: Path) -> dict:
+def _unresolved(ledgers: Ledgers) -> dict:
     """The restatements no one entry's reading can claim, or the fault that keeps them from being
     computed: a damaged ledger is a state of the record, not a failure to report it."""
     try:
-        states = compute(
-            ledgers / "words.jsonl", ledgers / "questions.jsonl", ledgers / "readings.jsonl"
-        )
+        states = ledgers.agreement()
     except (StateFault, LedgerFault, OSError) as fault:
         return {"fault": str(fault)}
     return {
@@ -132,7 +132,7 @@ def _unresolved(ledgers: Path) -> dict:
     }
 
 
-def _destination_counts(ledgers: Path) -> dict:
+def _destination_counts(ledgers: Ledgers) -> dict:
     """Destination counts, or the fault that keeps them from being read: a damaged ledger is a
     state of the record, not a failure to report it."""
     try:
@@ -146,7 +146,7 @@ def _deliveries(record: dict) -> dict:
     carriers hold the record's projection, from the deliveries the hooks log: a prompt delivery
     writes no status file, so the delivery itself is what says which agent received it. Deliveries
     logged before the agent was recorded name none and are skipped."""
-    path = record["ledgers"] / "deliveries.jsonl"
+    path = record["ledgers"].deliveries
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError, UnicodeDecodeError:
@@ -175,7 +175,7 @@ def _deliveries(record: dict) -> dict:
 
 def _update_state(record: dict) -> str:
     """The latest update outcome over the record's sessions, as the hook writes it."""
-    folder = record["ledgers"] / "status"
+    folder = record["ledgers"].status_folder
     try:
         paths = sorted(folder.glob("*.json"))
     except OSError:
@@ -325,8 +325,8 @@ def declare(
         raise RecordFault("`record init` needs `--until`, the date the record stops being in force")
     end = _day(until, chosen)
     config = path_of(home)
-    ledgers = home.absolute() / "records" / chosen
-    if ledgers.exists() and not ledgers.is_dir():
+    ledgers = Ledgers(home.absolute() / "records" / chosen)
+    if ledgers.folder.exists() and not ledgers.folder.is_dir():
         raise RecordFault(f"the ledgers folder {ledgers} cannot be created: a file is in its place")
     try:
         before = config.read_text(encoding="utf-8") if config.exists() else ""
@@ -368,13 +368,12 @@ def declare(
         raise RecordFault(f"the record cannot be written ({error})") from None
     from .item_commands import start
     from .item_import import adopt
-    from .items import ItemFault, ledger_path, original_path
 
-    if ledger_path(ledgers).exists() or original_path(ledgers).exists():
+    if ledgers.items.exists() or ledgers.original.exists():
         raise RecordFault(
             f"the ledger folder {ledgers} already holds items; choose another `--name`"
         )
-    readings_ledger = ledgers / "readings.jsonl"
+    readings_ledger = ledgers.readings
     if readings_ledger.exists():
         try:
             list(entries(readings_ledger))
@@ -383,7 +382,7 @@ def declare(
                 f"the readings ledger {readings_ledger} cannot be read ({error})"
             ) from None
     try:
-        ledgers.mkdir(parents=True, exist_ok=True)
+        ledgers.folder.mkdir(parents=True, exist_ok=True)
         reading.replace_file(config, encoded)
     except OSError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None

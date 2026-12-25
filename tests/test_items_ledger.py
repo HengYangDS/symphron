@@ -7,9 +7,9 @@ from pathlib import Path
 
 from symphron.record import (
     ItemFault,
+    Ledgers,
     append,
     compare,
-    ledger_path,
     load,
     parse_body,
     render,
@@ -42,8 +42,8 @@ def entry(
 class Ledger(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
-        self.ledgers = Path(self.folder.name)
-        self.path = ledger_path(self.ledgers)
+        self.ledgers = Ledgers(Path(self.folder.name))
+        self.path = self.ledgers.items
 
     def tearDown(self):
         self.folder.cleanup()
@@ -84,8 +84,8 @@ class Ledger(unittest.TestCase):
         ):
             with self.subTest(broken=broken):
                 with tempfile.TemporaryDirectory() as folder:
-                    ledgers = Path(folder)
-                    append(ledger_path(ledgers), [entry("A-1"), broken])
+                    ledgers = Ledgers(folder)
+                    append(ledgers.items, [entry("A-1"), broken])
                     with self.assertRaises(ItemFault) as raised:
                         load(ledgers)
                     self.assertIn("G-1", str(raised.exception))

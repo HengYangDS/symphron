@@ -17,7 +17,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle_codex
-from symphron.record import Unfinished, add, adopt, append, entries
+from symphron.record import Ledgers, Unfinished, add, adopt, append, entries
 
 SESSION = codex_records.THREAD
 BODY = """### D-1 · decision · active
@@ -34,7 +34,7 @@ class CodexHook(unittest.TestCase):
         self.home, self.body = root / "symphron", root / "record.md"
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
-        self.ledgers = self.home / "records" / "invented"
+        self.ledgers = Ledgers(self.home / "records" / "invented")
         adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.transcript = root / "rollout.jsonl"
         self.transcript.write_text(

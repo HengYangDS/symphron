@@ -7,7 +7,7 @@ from pathlib import Path
 
 from test_state import at
 
-from symphron.record import adopt, ledger_path, original_path, project
+from symphron.record import Ledgers, adopt, project
 
 BODY = """# Invented record
 
@@ -36,8 +36,8 @@ class Base(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.root = Path(self.folder.name)
         (self.root / ".git").mkdir()
-        self.ledgers = self.root / "records" / "invented"
-        self.ledgers.mkdir(parents=True)
+        self.ledgers = Ledgers(self.root / "records" / "invented")
+        self.ledgers.folder.mkdir(parents=True)
         self.body = self.root / "record.md"
         self.words = self.ledgers / "words.jsonl"
         self.questions = self.ledgers / "questions.jsonl"
@@ -49,8 +49,8 @@ class Base(unittest.TestCase):
 
     def import_body(self, content, body=None):
         body = self.body if body is None else body
-        ledger = ledger_path(self.ledgers)
-        for path in (ledger, ledger.with_name(ledger.name + ".head"), original_path(self.ledgers)):
+        ledger = self.ledgers.items
+        for path in (ledger, ledger.with_name(ledger.name + ".head"), self.ledgers.original):
             path.unlink(missing_ok=True)
         body.write_text(content, encoding="utf-8")
         adopt(self.ledgers, body, at(1))
@@ -58,9 +58,7 @@ class Base(unittest.TestCase):
     def run_projection(self, *, cwd=None, prompt=None, budget=4000, name="invented"):
         return project(
             self.body,
-            self.words,
-            self.questions,
-            self.readings,
+            self.ledgers,
             budget=budget,
             name=name,
             cwd=cwd,

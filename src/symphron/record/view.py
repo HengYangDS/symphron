@@ -15,9 +15,9 @@ from pathlib import Path
 
 from .destinations import local_minute
 from .items import latest_texts, load, repository_root, require_ledger
-from .items import render as render_items
+from .ledgers import Ledgers
 from .record import conventions, entries
-from .state import State, StateFault, collapse, compute
+from .state import State, StateFault, collapse
 
 
 class BodyFault(Exception):
@@ -181,15 +181,15 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
 
 
 def verify_quotes(
-    items: list[Item], words_path: Path, *, words: Iterable[dict] | None = None
+    items: list[Item], ledgers: Ledgers, *, words: Iterable[dict] | None = None
 ) -> dict[tuple[str, str], tuple[str, str | None] | None]:
     """For each (item, quote): where it was said, as the record id and, for one answer of a form
     (which shares its record with the other answers), its question; found in a stored message of
     the person's own words or a control reply that holds the quote verbatim, whitespace runs
     collapsed. None when found nowhere. `words`, when given, are the entries already read from
-    `words_path`."""
+    the words ledger."""
     said = []
-    for w in entries(words_path) if words is None else words:
+    for w in entries(ledgers.words) if words is None else words:
         if w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
@@ -364,11 +364,38 @@ class RecordRead:
         return "\n".join(said)
 
 
+def items_of(loaded: dict[str, dict], readings: dict[str, str]) -> list[Item]:
+    """The items built from the items ledger and the latest reading of each, in ledger order: the
+    values a rendered body would parse to, without the round trip through Markdown."""
+    rules = conventions()["body"]
+    quote = re.compile(rules["quote"])
+    items = []
+    for number, (ident, entry) in enumerate(loaded.items(), start=1):
+        fields = dict(entry["fields"])
+        reading = readings.get(ident)
+        if reading is not None:
+            fields[rules["reading_label"]] = reading
+        item = Item(ident, entry["level"], entry["state"], number, fields)
+        item.reading = reading
+        item.quotes = quote.findall(fields.get(rules["words_label"], ""))
+        relations = fields.get(rules["relations_label"], "")
+        item.serves = [
+            found
+            for group in re.findall(rules["serves"], relations)
+            for found in re.findall(rules["item_id"], group)
+        ]
+        item.limited_by = [
+            found
+            for group in re.findall(rules["limited_by"], relations)
+            for found in re.findall(rules["item_id"], group)
+        ]
+        items.append(item)
+    return items
+
+
 def read_record(
     body_path: Path,
-    words_path: Path,
-    questions_path: Path,
-    readings_path: Path,
+    ledgers: Ledgers,
     *,
     words: Iterable[dict] | None = None,
     cwd: str | Path | None = None,
@@ -376,13 +403,12 @@ def read_record(
 ) -> RecordRead:
     from .config import real
 
-    ledgers_dir = readings_path.parent
-    require_ledger(ledgers_dir)
-    loaded = load(ledgers_dir)
-    items = parse_body(render_items(loaded, latest_texts(ledgers_dir)))
-    rows = list(entries(words_path) if words is None else words)
+    require_ledger(ledgers)
+    loaded = load(ledgers)
+    items = items_of(loaded, latest_texts(ledgers))
+    rows = list(entries(ledgers.words) if words is None else words)
     latest: dict[str, State] = {}
-    for key, state in compute(words_path, questions_path, readings_path, words=rows).items():
+    for key, state in ledgers.agreement(words=rows).items():
         if key[0] not in latest or key[1] > latest[key[0]].version:
             latest[key[0]] = state
 
@@ -400,16 +426,14 @@ def read_record(
         loaded=loaded,
         in_force=in_force,
         shown=[item for item in in_force if applies_here(item.id)],
-        verified=verify_quotes(items, words_path, words=rows),
+        verified=verify_quotes(items, ledgers, words=rows),
         latest=latest,
     )
 
 
 def project(
     body_path: Path,
-    words_path: Path,
-    questions_path: Path,
-    readings_path: Path,
+    ledgers: Ledgers,
     *,
     budget: int | None = None,
     words: Iterable[dict] | None = None,
@@ -423,15 +447,7 @@ def project(
     rules = conventions()["projection"]
     budget = budget if budget is not None else rules["budget"]
     if record is None:
-        record = read_record(
-            body_path,
-            words_path,
-            questions_path,
-            readings_path,
-            words=words,
-            cwd=cwd,
-            prompt=prompt,
-        )
+        record = read_record(body_path, ledgers, words=words, cwd=cwd, prompt=prompt)
     order = rules["keep_order"]
     # the newest item of a level is kept longest: the later of two words prevails
     keep = sorted(record.shown, key=lambda i: (order.index(i.level), -i.line))

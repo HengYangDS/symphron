@@ -26,13 +26,13 @@ from .items import (
     checked,
     compare,
     latest_texts,
-    ledger_path,
     load,
     normalize_pattern,
     render,
     repository_root,
     require_ledger,
 )
+from .ledgers import Ledgers
 from .record import append, conventions, ledger_lock
 from .state import Reading, reading_entry, reading_key
 
@@ -79,7 +79,7 @@ def _reading_prepare(pairs: list[tuple[str, str]], now: str, refuse_same: bool):
     return prepare
 
 
-def _store_reading(ledgers: Path, ident: str, text: str, now: str, *, refuse_same: bool) -> int:
+def _store_reading(ledgers: Ledgers, ident: str, text: str, now: str, *, refuse_same: bool) -> int:
     """Append the next reading version under the ledger's lock; return its number."""
     made: dict[str, int] = {}
     inner = _reading_prepare([(ident, text)], now, refuse_same)
@@ -90,13 +90,13 @@ def _store_reading(ledgers: Path, ident: str, text: str, now: str, *, refuse_sam
             made["version"] = batch[0]["version"]
         return batch
 
-    append(ledgers / "readings.jsonl", prepare=prepare, key=reading_key)
+    append(ledgers.readings, prepare=prepare, key=reading_key)
     return made.get("version", 0)
 
 
-def update_declared(ledgers: Path, data: bytes) -> None:
+def update_declared(ledgers: Ledgers, data: bytes) -> None:
     """Keep the declaration's body hash equal to the body just written."""
-    path = ledgers / "declared.json"
+    path = ledgers.declared
     try:
         kept = reading.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -122,7 +122,7 @@ def _stage_body(
     return data, target, scratch
 
 
-def _roll_forward(ledgers: Path, body_path: Path) -> None:
+def _roll_forward(ledgers: Ledgers, body_path: Path) -> None:
     """After a failure past the first append, make the body agree with whatever the ledger holds."""
     try:
         data = render(load(ledgers), latest_texts(ledgers)).encode("utf-8")
@@ -132,7 +132,9 @@ def _roll_forward(ledgers: Path, body_path: Path) -> None:
         pass
 
 
-def _finish_body(ledgers: Path, target: Path, scratch: Path, data: bytes, body_path: Path) -> None:
+def _finish_body(
+    ledgers: Ledgers, target: Path, scratch: Path, data: bytes, body_path: Path
+) -> None:
     try:
         os.replace(scratch, target)
     except OSError as error:
@@ -153,7 +155,7 @@ def _finish_body(ledgers: Path, target: Path, scratch: Path, data: bytes, body_p
 
 
 def _apply(
-    ledgers: Path,
+    ledgers: Ledgers,
     body_path: Path,
     items: dict,
     texts: dict,
@@ -170,7 +172,7 @@ def _apply(
     versions: list[int] = []
     try:
         if item_batch:
-            append(ledger_path(ledgers), item_batch, key=item_key, lock_held=True)
+            append(ledgers.items, item_batch, key=item_key, lock_held=True)
         for ident, text in reading_pairs:
             versions.append(_store_reading(ledgers, ident, text, now, refuse_same=refuse_same))
     except BaseException:
@@ -181,7 +183,7 @@ def _apply(
     return versions
 
 
-def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, name=None) -> None:
+def _guard_body(ledgers: Ledgers, body_path: Path, items: dict, readings: dict, name=None) -> None:
     try:
         data = body_path.read_bytes()
     except FileNotFoundError:
@@ -209,7 +211,7 @@ def _guard_body(ledgers: Path, body_path: Path, items: dict, readings: dict, nam
 
 
 @contextlib.contextmanager
-def _locked(ledgers: Path):
+def _locked(ledgers: Ledgers):
     """Hold the ledger folder's write lock for a whole command."""
     require_ledger(ledgers)
     with ledger_lock(ledgers):
@@ -257,7 +259,7 @@ def _current(items: dict, ident: str, *, changeable: bool = False) -> dict:
 
 
 def add(
-    ledgers: Path,
+    ledgers: Ledgers,
     body_path: Path,
     *,
     id: str,
@@ -313,7 +315,7 @@ def add(
 
 
 def change(
-    ledgers: Path,
+    ledgers: Ledgers,
     body_path: Path,
     *,
     id: str,
@@ -369,7 +371,7 @@ def change(
         return entry
 
 
-def read(ledgers: Path, body_path: Path, *, id: str, text: str, by: dict, now: str) -> dict:
+def read(ledgers: Ledgers, body_path: Path, *, id: str, text: str, by: dict, now: str) -> dict:
     with _locked(ledgers):
         items, texts = load(ledgers), latest_texts(ledgers)
         _guard_body(ledgers, body_path, items, texts)
@@ -386,7 +388,9 @@ def read(ledgers: Path, body_path: Path, *, id: str, text: str, by: dict, now: s
         return {"entry": id, "version": versions[0], "text": text}
 
 
-def set_state(ledgers: Path, body_path: Path, *, id: str, state: str, by: dict, now: str) -> dict:
+def set_state(
+    ledgers: Ledgers, body_path: Path, *, id: str, state: str, by: dict, now: str
+) -> dict:
     with _locked(ledgers):
         items, texts = load(ledgers), latest_texts(ledgers)
         _guard_body(ledgers, body_path, items, texts)
@@ -407,7 +411,7 @@ def set_state(ledgers: Path, body_path: Path, *, id: str, state: str, by: dict, 
         return entry
 
 
-def withdraw(ledgers: Path, body_path: Path, *, id: str, by: dict, now: str) -> dict:
+def withdraw(ledgers: Ledgers, body_path: Path, *, id: str, by: dict, now: str) -> dict:
     with _locked(ledgers):
         items, texts = load(ledgers), latest_texts(ledgers)
         _guard_body(ledgers, body_path, items, texts)
@@ -429,7 +433,7 @@ def withdraw(ledgers: Path, body_path: Path, *, id: str, by: dict, now: str) -> 
 
 
 def split(
-    ledgers: Path, body_path: Path, *, id: str, into: Iterable[str], by: dict, now: str
+    ledgers: Ledgers, body_path: Path, *, id: str, into: Iterable[str], by: dict, now: str
 ) -> list[dict]:
     with _locked(ledgers):
         items, texts = load(ledgers), latest_texts(ledgers)
@@ -488,7 +492,7 @@ def split(
         return batch
 
 
-def _keep_replaced(ledgers: Path, body_path: Path, generated: bytes) -> Path | None:
+def _keep_replaced(ledgers: Ledgers, body_path: Path, generated: bytes) -> Path | None:
     """Keep a body that differs from the generated one beside the ledgers, named by its content."""
     try:
         data = body_path.read_bytes()
@@ -506,7 +510,7 @@ def _keep_replaced(ledgers: Path, body_path: Path, generated: bytes) -> Path | N
     return kept
 
 
-def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
+def render_body(ledgers: Ledgers, body_path: Path) -> tuple[int, Path | None]:
     """Write the body again from the ledger; return the item count and where a differing body,
     such as a hand edit, was kept before it was replaced."""
     with _locked(ledgers):
@@ -528,7 +532,7 @@ def render_body(ledgers: Path, body_path: Path) -> tuple[int, Path | None]:
         return len(items), kept
 
 
-def show_item(ledgers: Path, body_path: Path, ident: str) -> str:
+def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     """One item as the body writes it, whole, and what the body does not say of it."""
     from .state import StateFault
     from .view import parse_body, read_record
@@ -538,15 +542,14 @@ def show_item(ledgers: Path, body_path: Path, ident: str) -> str:
     if ident not in items:
         raise ItemFault(f"no item {ident} in the record")
     text = render({ident: items[ident]}, latest_texts(ledgers)).split("\n\n", 1)[1].rstrip("\n")
-    paths = [ledgers / f"{kind}.jsonl" for kind in ("words", "questions", "readings")]
     try:
-        standing = read_record(body_path, *paths).standing(parse_body(text)[0])
+        standing = read_record(body_path, ledgers).standing(parse_body(text)[0])
     except StateFault as fault:
         standing = f"How it stands cannot be told: {fault}"
     return f"{text}\n\n{standing}" if standing else text
 
 
-def list_items(ledgers: Path) -> list[dict]:
+def list_items(ledgers: Ledgers) -> list[dict]:
     """One entry per item in ledger order: its id, level, state and where it applies."""
     require_ledger(ledgers)
     return [
@@ -560,19 +563,15 @@ def list_items(ledgers: Path) -> list[dict]:
     ]
 
 
-def start(ledgers: Path, body_path: Path) -> None:
+def start(ledgers: Ledgers, body_path: Path) -> None:
     """Create an empty items ledger, the generated empty body and the declaration's body hash."""
-    ledgers.mkdir(parents=True, exist_ok=True)
+    ledgers.folder.mkdir(parents=True, exist_ok=True)
     try:
-        descriptor = os.open(ledger_path(ledgers), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor = os.open(ledgers.items, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        raise ItemFault(
-            f"{ledger_path(ledgers)} already exists; start only an empty record"
-        ) from None
+        raise ItemFault(f"{ledgers.items} already exists; start only an empty record") from None
     except OSError as error:
-        raise ItemFault(
-            f"the items ledger {ledger_path(ledgers)} cannot be written ({error})"
-        ) from None
+        raise ItemFault(f"the items ledger {ledgers.items} cannot be written ({error})") from None
     os.close(descriptor)
     with ledger_lock(ledgers):
         _apply(ledgers, body_path, {}, {}, [], [], "")

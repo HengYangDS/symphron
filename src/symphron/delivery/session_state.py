@@ -6,53 +6,24 @@ configuration what the session was told of its record. Each file is replaced in 
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
 
 from symphron import reading
 
-from ..extraction import Cursor, conventions
+from ..extraction import conventions
 from ..record.registry import local_time
 
 
 def status_path(record: dict, session: str) -> Path:
-    return record["ledgers"] / "status" / f"{session}.json"
+    return record["ledgers"].status(session)
 
 
 def write_json(path: Path, value: dict) -> None:
     """Replace a file of state beside the ledgers in one step, so that a reader sees the old value
     or the new one."""
     reading.replace_file(path, (json.dumps(value) + "\n").encode("utf-8"))
-
-
-def cursor_path(ledgers: Path, file: Path) -> Path:
-    """Where the cursor of one session record is kept, named by a hash of the record's path."""
-    name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
-    return ledgers / "cursors" / f"{name}.json"
-
-
-def cursors(ledgers: Path) -> dict[Path, Cursor]:
-    """The cursors kept beside the ledgers, by the session record each belongs to. Each is written
-    in one step, so one that cannot be read was changed by something else; the update stops on it
-    and names it, rather than guess which record it belonged to."""
-    folder, kept = ledgers / "cursors", {}
-    for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
-        try:
-            found = reading.loads(path.read_text(encoding="utf-8"))
-            kept[Path(found["path"])] = Cursor.from_dict(found)
-        except (ValueError, KeyError, TypeError) as error:
-            raise ValueError(f"the cursor {path} cannot be read ({error})") from None
-    return kept
-
-
-def place_path(ledgers: Path, agent: str, file: Path, session: str | None = None) -> Path:
-    """Where a read of one session record stopped: under the agent, named by a hash of the
-    record's path — and, for a store holding several sessions, by the session too."""
-    folder = ledgers / "cursors" / agent
-    name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
-    return folder / name / f"{session}.json" if session else folder / f"{name}.json"
 
 
 def place(path: Path) -> dict | None:

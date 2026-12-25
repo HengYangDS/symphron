@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 from symphron.extraction import question_key, read_claude_code_questions
-from symphron.record import Reading, Unresolved, append, compute, store_readings, word_key
+from symphron.record import Ledgers as RecordLedgers
+from symphron.record import Reading, Unresolved, append, store_readings, word_key
 
 AGENT, SESSION = "claude-code", "sess-invented"
 
@@ -57,11 +58,9 @@ def reading(entry, version, text, minute):
     return Reading(entry=entry, version=version, text=text, written_at=at(minute))
 
 
-class Ledgers:
+class Ledgers(RecordLedgers):
     def __init__(self, folder):
-        self.words, self.questions, self.readings = (
-            Path(folder) / f"{name}.jsonl" for name in ("words", "questions", "readings")
-        )
+        super().__init__(Path(folder))
 
     def add(self, words=(), questions=(), readings=()):
         if words:
@@ -72,7 +71,7 @@ class Ledgers:
             store_readings(self.readings, list(readings))
 
     def state(self):
-        return compute(self.words, self.questions, self.readings)
+        return self.agreement()
 
 
 class TextBinding(unittest.TestCase):

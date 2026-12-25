@@ -17,7 +17,7 @@ from symphron.cli import main
 from symphron.delivery import handle_hermes
 from symphron.extraction import hermes_chat
 from symphron.install import check
-from symphron.record import ConfigFault, add, adopt, entries, records
+from symphron.record import ConfigFault, Ledgers, add, adopt, entries, records
 
 BODY = """### D-1 · decision · active
 
@@ -40,7 +40,7 @@ class HermesChats(unittest.TestCase):
         self.home, self.body = self.root / "symphron", self.root / "record.md"
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
-        self.ledgers = self.home / "records" / "invented"
+        self.ledgers = Ledgers(self.home / "records" / "invented")
         adopt(self.ledgers, self.body, "2031-01-02T03:00:00Z")
         add(
             self.ledgers,

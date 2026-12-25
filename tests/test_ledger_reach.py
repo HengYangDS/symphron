@@ -14,7 +14,7 @@ from symphron.extraction import (
     read_claude_code,
     read_claude_code_questions,
 )
-from symphron.record import adopt, entries
+from symphron.record import Ledgers, adopt, entries
 
 FIRST = "aaaaaaaa-1111-2222-3333-444444444444"
 SECOND = "bbbbbbbb-1111-2222-3333-444444444444"
@@ -103,7 +103,7 @@ class Reach(unittest.TestCase):
         self.home.mkdir()
         self.sessions.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
-        self.ledgers = self.home / "records" / "invented"
+        self.ledgers = Ledgers(self.home / "records" / "invented")
         adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.configure(sessions=(FIRST,))
 

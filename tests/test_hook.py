@@ -16,7 +16,7 @@ from read_budget import read_share
 
 from symphron.cli import main
 from symphron.delivery import handle
-from symphron.record import Projection, add, adopt, change, destinations, entries
+from symphron.record import Ledgers, Projection, add, adopt, change, destinations, entries
 
 SESSION = claude_code.SESSION
 BODY = """### D-1 · decision · active
@@ -37,7 +37,7 @@ class HookCase(unittest.TestCase):
         )
         self.home.mkdir()
         self.body.write_text(BODY, encoding="utf-8")
-        self.ledgers = self.home / "records" / "invented"
+        self.ledgers = Ledgers(self.home / "records" / "invented")
         adopt(self.ledgers, self.body, "2026-12-19T08:00:00Z")
         self.configure()
         self.write_transcript(

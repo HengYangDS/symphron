@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from .ledgers import Ledgers
 from .record import append, conventions, entries, form_controls
 from .redact import redacted_matches
 
@@ -219,13 +220,7 @@ def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, li
     return grouped, {place: [row["_at"] for row in group] for place, group in grouped.items()}
 
 
-def compute(
-    words_path: Path,
-    questions_path: Path,
-    readings_path: Path,
-    *,
-    words: Iterable[dict] | None = None,
-) -> States:
+def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
     rules = conventions()
     agreement = rules["agreement"]
     marker, approval_marker = re.compile(rules["marker"]), re.compile(rules["approval_marker"])
@@ -234,13 +229,13 @@ def compute(
         for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
     )
     form_pairs, form_agents = form_controls()
-    word_rows = list(entries(words_path) if words is None else words)
+    word_rows = list(entries(ledgers.words) if words is None else words)
     words = sorted(
         checked_rows(word_rows, "words", WORDS_FIELDS),
         key=lambda w: w["_at"],
     )
     shown = sorted(
-        checked_rows(list(entries(questions_path)), "question-log", QUESTION_FIELDS),
+        checked_rows(list(entries(ledgers.questions)), "question-log", QUESTION_FIELDS),
         key=lambda s: (s["_at"], s["position"]),
     )
     for item in shown:
@@ -252,7 +247,7 @@ def compute(
                 raise StateFault(f"{where} has a {name} that is not a non-empty text")
     readings = []
     stored: set[tuple[str, int]] = set()
-    for number, row in enumerate(entries(readings_path), start=1):
+    for number, row in enumerate(entries(ledgers.readings), start=1):
         where = f"readings entry {number} ({row.get('entry')!r} v{row.get('version')!r})"
         at = _checked_reading(row, where)
         if (row["entry"], row["version"]) in stored:

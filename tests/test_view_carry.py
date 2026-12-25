@@ -14,8 +14,6 @@ from symphron.record import (
     StateFault,
     adopt,
     append,
-    ledger_path,
-    original_path,
     parse_body,
     project,
 )
@@ -23,14 +21,13 @@ from symphron.record import (
 
 def imported(ledgers, body, content):
     """Write content as the record's body and import it into the items ledger."""
-    folder = ledgers.readings.parent
-    ledger = ledger_path(folder)
+    ledger = ledgers.items
     for path in (
         ledger,
         ledger.with_name(ledger.name + ".head"),
         ledgers.readings,
         ledgers.readings.with_name(ledgers.readings.name + ".head"),
-        original_path(folder),
+        ledgers.original,
     ):
         if path.exists():
             path.unlink()
@@ -38,7 +35,7 @@ def imported(ledgers, body, content):
         body.write_bytes(content)
     else:
         body.write_text(content, encoding="utf-8")
-    adopt(folder, body, at(1))
+    adopt(ledgers, body, at(1))
 
 
 BODY = """# Invented record
@@ -102,9 +99,7 @@ class Carry(unittest.TestCase):
     def run_projection(self, budget=4000):
         return project(
             self.body,
-            self.ledgers.words,
-            self.ledgers.questions,
-            self.ledgers.readings,
+            self.ledgers,
             budget=budget,
         )
 
@@ -245,7 +240,7 @@ class TheBoldFieldForm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             ledgers, body = Ledgers(folder), Path(folder) / "record.md"
             imported(ledgers, body, "### D-79b · decision · active\n\n- Reading: Keep it.\n")
-            text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
+            text = project(body, ledgers).text
         self.assertIn("- D-79b → Keep it.", text)
 
     def test_a_text_bound_restatement_shows_as_awaiting_answer(self):
@@ -253,7 +248,7 @@ class TheBoldFieldForm(unittest.TestCase):
             ledgers, body = Ledgers(folder), Path(folder) / "record.md"
             imported(ledgers, body, "### D-1 · decision · active\n\n- Reading: Keep it.\n")
             ledgers.add(questions=[shown("我这样理解：Keep it.", 2, "rec-a1", kind="restatement")])
-            text = project(body, ledgers.words, ledgers.questions, ledgers.readings).text
+            text = project(body, ledgers).text
         self.assertIn("- D-1 (awaiting answer) → Keep it.", text)
 
 
@@ -272,9 +267,7 @@ class SecondReview(unittest.TestCase):
         imported(self.ledgers, self.body, body)
         return project(
             self.body,
-            self.ledgers.words,
-            self.ledgers.questions,
-            self.ledgers.readings,
+            self.ledgers,
             budget=budget,
         )
 
@@ -366,12 +359,7 @@ class SecondReview(unittest.TestCase):
         imported(self.ledgers, self.body, "### D-1 · decision · active\n\n- Reading: Old.\n")
         append(self.ledgers.readings, [{}])
         with self.assertRaises(StateFault):
-            project(
-                self.body,
-                self.ledgers.words,
-                self.ledgers.questions,
-                self.ledgers.readings,
-            )
+            project(self.body, self.ledgers)
 
     def test_a_body_of_three_thousand_items_is_projected_well_within_the_hook_limit(
         self,
@@ -386,9 +374,7 @@ class SecondReview(unittest.TestCase):
         started = time.monotonic()
         result = project(
             self.body,
-            self.ledgers.words,
-            self.ledgers.questions,
-            self.ledgers.readings,
+            self.ledgers,
             budget=4000,
         )
         elapsed = time.monotonic() - started
@@ -407,9 +393,7 @@ class SecondReview(unittest.TestCase):
         started = time.monotonic()
         result = project(
             self.body,
-            self.ledgers.words,
-            self.ledgers.questions,
-            self.ledgers.readings,
+            self.ledgers,
             budget=4000,
         )
         elapsed = time.monotonic() - started

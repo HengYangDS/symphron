@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..extraction import chat_sources
 from ..reading import replace_file
+from .ledgers import Ledgers
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -184,9 +185,11 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
             "chats": chats or [],
             "budget": budget,
             "until": _day(table.get("until"), name),
-            "ledgers": _absolute(table["ledgers"], name, "ledgers")
-            if "ledgers" in table
-            else home.absolute() / "records" / name,
+            "ledgers": Ledgers(
+                _absolute(table["ledgers"], name, "ledgers")
+                if "ledgers" in table
+                else home.absolute() / "records" / name
+            ),
         }
         # the default ledgers path can itself pass through a symlink, so both spellings
         # are compared as the disk resolves them

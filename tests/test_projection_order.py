@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.record import adopt, project
+from symphron.record import Ledgers, adopt, project
 
 ORDER = ("constraint", "task", "goal", "decision")
 NEEDS = {
@@ -21,7 +21,7 @@ class ProjectionOrder(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.body = Path(self.folder.name) / "record.md"
-        self.ledgers = Path(self.folder.name) / "ledgers"
+        self.ledgers = Ledgers(Path(self.folder.name) / "ledgers")
         self.body.write_text(
             "".join(
                 f"### {level[0].upper()}-{n} · {level} · active\n\n"
@@ -37,13 +37,7 @@ class ProjectionOrder(unittest.TestCase):
 
     def shown(self, budget):
         ledgers = self.ledgers
-        text = project(
-            self.body,
-            ledgers / "words.jsonl",
-            ledgers / "questions.jsonl",
-            ledgers / "readings.jsonl",
-            budget=budget,
-        ).text
+        text = project(self.body, ledgers, budget=budget).text
         return (
             len(text),
             set(re.findall(r"(?m)^- (\w-\d) ", text)),

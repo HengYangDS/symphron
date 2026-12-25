@@ -68,7 +68,7 @@ class Held(LaterPromptCase):
         self.assertIsNone(self.ask())
 
     def test_a_reading_corrected_elsewhere_is_told(self):
-        with mock.patch("symphron.record.view.compute", side_effect=self.agreed("corrected")):
+        with mock.patch("symphron.record.state.compute", side_effect=self.agreed("corrected")):
             news = self.ask()
             self.assertIn("- D-1 (decision) 「Keep the public API unchanged.」", news)
             self.assertNotIn("The public API stays", news)
@@ -77,9 +77,9 @@ class Held(LaterPromptCase):
     def agreed(self, becomes):
         from dataclasses import replace
 
-        from symphron.record import view
+        from symphron.record import state
 
-        real = view.compute
+        real = state.compute
 
         def compute(*args, **more):
             return {
@@ -217,7 +217,7 @@ class Held(LaterPromptCase):
         self.assertIn("This replaces any earlier projection.", self.ask())
 
     def test_a_restatement_alone_is_not_news(self):
-        with mock.patch("symphron.record.view.compute", side_effect=self.agreed("awaiting")):
+        with mock.patch("symphron.record.state.compute", side_effect=self.agreed("awaiting")):
             self.assertIsNone(self.ask())
 
     def test_an_item_the_record_no_longer_holds_is_named(self):
