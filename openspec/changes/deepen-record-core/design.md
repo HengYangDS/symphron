@@ -46,6 +46,9 @@ dependency; no new capability. The projection's body grammar stays as it is.
   `stops_on_an_unexpected_shape`).
 - **`items_of(loaded, readings)`.** Builds `Item` values directly from the items ledger and the
   latest readings; `parse_body` stays for `record init` and `record import`.
+- **Survey.** `tool-survey` for the delivery pipeline and the install inspection (2026-12-25)
+  listed the installed skills, the library and the host CLIs; none covers Symphron's own
+  hook and install internals, so both are built in the repository.
 - **Codex identity.** `extract_codex` gives a message its message record's id and time always;
   the completed item only confirms the text. `Message` carries the completed item's id as an
   alias. `store_words` matches stored words ignoring `evidence`, and matches an incoming message
