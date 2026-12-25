@@ -91,28 +91,22 @@ def _hook(which: str) -> int:
             output = hook.handle(payload, _home())
     except Exception as error:
         # never block the turn; where the client shows the output, show the failure to the agent
+        from symphron.delivery import EVENTS
+
+        agent = which if which in EVENTS else "claude-code"
+        each = EVENTS[agent]
         event = payload.get("hook_event_name") if isinstance(payload, dict) else None
-        if which == "hermes":
-            if event != "pre_llm_call":
-                return 0
-            output = {
-                "context": (
-                    f"symphron hook failed ({type(error).__name__}: {error}); "
-                    "the record was not put in front of you."
-                )
-            }
-        elif event in ("UserPromptSubmit", "SessionStart"):
-            output = {
-                "hookSpecificOutput": {
-                    "hookEventName": event,
-                    "additionalContext": (
-                        f"symphron hook failed ({type(error).__name__}: {error}); "
-                        "the record was not put in front of you."
-                    ),
-                }
-            }
-        else:
+        shown = event in each.prompts or (each.start is not None and event == each.start)
+        if not shown:
             return 0
+        failure = (
+            f"symphron hook failed ({type(error).__name__}: {error}); "
+            "the record was not put in front of you."
+        )
+        if which == "hermes":
+            output = {"context": failure}
+        else:
+            output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": failure}}
     screen.emit_hook(output, out=sys.stdout)
     return 0
 

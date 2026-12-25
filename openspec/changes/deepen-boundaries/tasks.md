@@ -1,6 +1,6 @@
 ## 1. One hook-event declaration
 
-- [ ] 1.1 Add `src/symphron/delivery/events.py` with the per-agent events, start sources and
+- [x] 1.1 Add `src/symphron/delivery/events.py` with the per-agent events, start sources and
       projected starts; make the hook, classifier, installer `ENTRIES` and the CLI error path read
       it; done when `tests/test_hook_event_declaration.py` passes and the hook and install suites
       pass unchanged in behaviour.

@@ -13,19 +13,10 @@ from ..extraction import context_limit, conventions, turn_ended
 from ..record import Projection, RecordRead, changes, destinations, held_items, project, read_record
 from ..record.registry import local_time
 from . import session_state
+from .events import EVENTS, PROJECTED_STARTS
 
-# The session-start sources after which no earlier projection stands, so the projection is sent
-# with a line saying that earlier ones are replaced. A `startup` session receives it with its first
-# prompt; either kind of start outside every scope gets the one line naming the directory.
-PROJECTED_STARTS = {
-    "resume": "resumed",
-    "clear": "cleared",
-    "compact": "compacted",
-    "fork": "forked",
-}
 # The events that bring the person's message of a turn: the text they carry says when it arrived.
-# Hermes runs `pre_llm_call` once per user turn.
-PROMPTS = frozenset({"UserPromptSubmit", "pre_llm_call"})
+PROMPTS = frozenset(event for each in EVENTS.values() for event in each.prompts)
 LOG_NOTE_ROOM = 100  # what a client's limit keeps free for the note on a delivery not logged
 
 
