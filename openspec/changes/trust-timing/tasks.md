@@ -9,4 +9,4 @@
 - [x] 2.1 Run `mise run check`, `openspec validate --all --strict`, `ethos prove --readiness
 --execute` and `ethos status`; done when each reports pass.
 - [x] 2.2 Obtain one independent review of the change and resolve its findings.
-- [ ] 2.3 Archive the change, run the full proof, land it on `dev`, publish and retire the lane.
+- [x] 2.3 Archive the change, run the full proof, land it on `dev`, publish and retire the lane.
