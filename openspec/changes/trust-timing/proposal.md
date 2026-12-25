@@ -14,7 +14,7 @@ exists, and the test fails reading `seen["pid"]` while the behaviour under test 
 ## What Changes
 
 - Both tests mock `DEADLINE` to 5 seconds, so the fake has time to start its child before the
-  deadline expires, and they derive the expected message from that value.
+  deadline expires, and they derive the expected message and the elapsed bound from that value.
 - The elapsed-time bounds allow the deadline plus the stop step's own two-second grace.
 
 ## Capabilities

@@ -345,7 +345,9 @@ class Trust(unittest.TestCase):
         started = time.monotonic()
         with mock.patch("symphron.install.trust.DEADLINE", deadline):
             report = check(self.home, self.state, codex=executable)
-        self.assertLess(time.monotonic() - started, deadline + 5)
+        elapsed = time.monotonic() - started
+        self.assertGreaterEqual(elapsed, deadline)
+        self.assertLess(elapsed, deadline + 5)
         trust = self.agent(report, "codex")["trust"]
         self.assertEqual(set(trust.values()), {f"unread: no reply within {deadline} s"})
         seen = seen_by_fake(self.bin)
@@ -367,7 +369,9 @@ class Trust(unittest.TestCase):
         started = time.monotonic()
         with mock.patch("symphron.install.trust.DEADLINE", deadline):
             report = check(self.home, self.state, codex=executable)
-        self.assertLess(time.monotonic() - started, deadline + 7)
+        elapsed = time.monotonic() - started
+        self.assertGreaterEqual(elapsed, deadline)
+        self.assertLess(elapsed, deadline + 7)
         trust = self.agent(report, "codex")["trust"]
         self.assertEqual(set(trust.values()), {f"unread: no reply within {deadline} s"})
         seen = seen_by_fake(self.bin)
