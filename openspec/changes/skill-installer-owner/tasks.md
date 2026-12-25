@@ -7,5 +7,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Run the whole suite, formatting, lint, `openspec validate --all --strict` and the
+- [x] 2.1 Run the whole suite, formatting, lint, `openspec validate --all --strict` and the
       readiness proof; done when each reports pass.
