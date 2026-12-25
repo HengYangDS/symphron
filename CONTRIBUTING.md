@@ -20,8 +20,7 @@ mise run check
 ```
 
 `check` verifies the lock, lints with the locked `ruff`, runs the suite and validates the
-specifications. `mise run fix`
-regenerates the lockfiles from their manifests.
+specifications. `mise run fix` regenerates the lockfiles from their manifests.
 
 ## Changes
 

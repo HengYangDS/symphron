@@ -2,9 +2,9 @@
 
 ### Requirement: The check runs the static lint
 
-`mise run check` SHALL run `ruff check` with the locked `ruff`, `--isolated` and the rule set
-`E`, `F`, `B`, `I`, `UP` at line length 100 and target `py314` over `src` and `tests` before the
-suite. A lint finding SHALL fail the check.
+`mise run check` SHALL run `ruff check` with the locked `ruff`, `--isolated`, `--no-cache`,
+`--ignore-noqa` and the rule set `E`, `F`, `B`, `I`, `UP` at line length 100 and target `py314`
+over `src` and `tests` before the suite. A lint finding SHALL fail the check.
 
 #### Scenario: A lint finding stops the check
 
