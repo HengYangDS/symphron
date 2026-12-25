@@ -46,5 +46,5 @@
 
 ## 7. Verification
 
-- [ ] 7.1 Run the whole suite, `mise run check`, `openspec validate --all --strict` and the
+- [x] 7.1 Run the whole suite, `mise run check`, `openspec validate --all --strict` and the
       readiness proof; done when each reports pass.
