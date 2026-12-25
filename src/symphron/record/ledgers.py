@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from .. import reading
 from ..extraction import Cursor
-from .state import States, compute
-from .view import Item, verify_quotes
+from . import state, view
 
 
 @dataclass(frozen=True)
@@ -105,11 +104,11 @@ class Ledgers:
         name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
         return folder / name / f"{session}.json" if session else folder / f"{name}.json"
 
-    def agreement(self, *, words=None) -> States:
+    def agreement(self, *, words=None) -> state.States:
         """The agreement state computed from the words, question and readings ledgers."""
-        return compute(self, words=words)
+        return state.compute(self, words=words)
 
-    def verify_quotes(self, items: list[Item], *, words=None):
+    def verify_quotes(self, items: list[view.Item], *, words=None):
         """For each (item, quote): where it was said, as the record id and, for one answer of a
         form, its question; None when found nowhere."""
-        return verify_quotes(items, self, words=words)
+        return view.verify_quotes(items, self, words=words)
