@@ -172,14 +172,17 @@ def hook_events(document: dict) -> dict:
 
 
 def states(document: dict, agent: str) -> dict:
+    """Each declared event as `present` (exactly one entry of this agent, the declared one),
+    `stale` (any other number of entries of this agent, or one that is not the declared one) or
+    `missing` (none). A second entry would run the hook twice, so the apply replaces it."""
     events = hook_events(document)
     report = {}
     for event in ENTRIES[agent]["events"]:
         groups = events.get(event, [])
-        commands = _commands(groups)
-        if _held_as_declared(groups, agent, event):
+        own = [entry for entry in _commands(groups) if entry == command(agent)]
+        if len(own) == 1 and _held_as_declared(groups, agent, event):
             report[event] = "present"
-        elif command(agent) in commands:
+        elif own:
             report[event] = "stale"
         else:
             report[event] = "missing"

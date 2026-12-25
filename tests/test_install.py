@@ -231,6 +231,50 @@ class Install(InstallCase):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["timeout"], install_module.TIMEOUT)
 
+    def own(self, event, document):
+        return [
+            entry
+            for group in document["hooks"][event]
+            for entry in group.get("hooks", [])
+            if entry.get("command") == "symphron hook claude-code"
+        ]
+
+    def test_a_second_entry_with_another_timeout_is_reported_stale_and_replaced(self):
+        apply(self.home, self.state)
+        document = self.read(CLAUDE)
+        current = self.own("Stop", document)[0]
+        document["hooks"]["Stop"] = [
+            {"hooks": [{"type": "command", "command": "other-tool stop"}]},
+            {"hooks": [current]},
+            {"hooks": [dict(current, timeout=1)]},
+        ]
+        self.write(CLAUDE, document)
+        claude = next(a for a in plan(self.home)["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["entries"]["Stop"], "stale")
+        apply(self.home, self.state)
+        after = self.read(CLAUDE)
+        self.assertEqual(self.own("Stop", after), [current])
+        self.assertEqual(
+            [entry["command"] for entry in after["hooks"]["Stop"][0]["hooks"]],
+            ["other-tool stop"],
+        )
+
+    def test_a_second_entry_under_another_matcher_is_reported_stale_and_replaced(self):
+        apply(self.home, self.state)
+        document = self.read(CLAUDE)
+        current = self.own("SessionStart", document)[0]
+        document["hooks"]["SessionStart"].append({"matcher": "startup", "hooks": [dict(current)]})
+        self.write(CLAUDE, document)
+        claude = next(a for a in plan(self.home)["agents"] if a["name"] == "claude-code")
+        self.assertEqual(claude["entries"]["SessionStart"], "stale")
+        apply(self.home, self.state)
+        after = self.read(CLAUDE)
+        self.assertEqual(self.own("SessionStart", after), [current])
+        self.assertEqual(
+            [group.get("matcher") for group in after["hooks"]["SessionStart"]],
+            [install_module.ENTRIES["claude-code"]["events"]["SessionStart"]],
+        )
+
     def test_an_entry_without_its_type_is_reported_stale_and_refreshed(self):
         document = self.read(CLAUDE)
         document["hooks"]["Stop"] = [
