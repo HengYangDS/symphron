@@ -4,6 +4,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-25
+
+### Changed
+
+- The guides state that Symphron's installer owns the `symphron-record` and `symphron-closeout`
+  skill folders it writes into each agent's skills folder: no skills manager or other tool
+  deploys, duplicates or edits them.
+
+### Fixed
+
+- Codex: a message that was stored under its completed item's id could be stored a second time
+  under its own record's id. A message now carries its own record's id, and one already stored
+  under the completed item's id is recognised as the same message; a difference of evidence alone
+  no longer makes a message new.
+- `symphron record import` and `record init` put the body back in step with the items ledger when
+  a failure follows the first append; a failure before it writes nothing.
+- A prompt that names a file with its line or column (`src/app.py:42`) now selects the items that
+  apply to that file, as `src/app.py` does.
+- `symphron install`: an event that holds a second Symphron hook entry beside the declared one is
+  reported stale by the plan and the check, and an apply leaves exactly one; before, the event was
+  reported present and the client ran the hook twice.
+
 ## [0.10.2] - 2026-12-24
 
 ### Added
