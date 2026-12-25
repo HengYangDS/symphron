@@ -99,7 +99,7 @@ def _report(record: dict, today: dt.date) -> dict:
         "conversations": record["conversations"],
         "chats": record["chats"],
         "until": record["until"].isoformat(),
-        "expiry": "expired" if record["until"] < today else "in force",
+        "expiry": "in force" if record.in_force(today) else "expired",
         "declared": declared or "unknown",
         "current": current,
         "unchanged": items is not None and fault is None and changed is None,
@@ -211,7 +211,7 @@ def in_force(home: Path, name: str | None) -> dict:
     today = dt.date.today()
     for record in records(home, today):
         if record["name"] == name:
-            if record["until"] < today:
+            if not record.in_force(today):
                 raise RecordFault(f"record {name} expired on {record['until'].isoformat()}")
             return record
     raise RecordFault(f"no record named {name}")
@@ -351,7 +351,7 @@ def declare(
     written = joined + "\n".join(declaration)
     today = dt.date.today()
     for record in records(home, today, before):
-        if record["until"] < today:
+        if not record.in_force(today):
             continue
         listed = set(record["sessions"]) | set(record["conversations"])
         for kind, ids in (("session", sessions), ("conversation", conversations)):

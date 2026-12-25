@@ -318,3 +318,15 @@ class CreatingTheRecord(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheRecordValue(Case):
+    def test_a_record_answers_whether_it_is_in_force_on_a_day(self):
+        from datetime import date
+
+        from symphron.record import records
+
+        self.write_config(scope=[self.inside], until="2026-12-10")
+        record = records(self.home, date(2026, 12, 10))[0]
+        self.assertTrue(record.in_force(date(2026, 12, 10)))
+        self.assertFalse(record.in_force(date(2026, 12, 11)))

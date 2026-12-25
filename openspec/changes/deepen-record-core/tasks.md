@@ -27,13 +27,13 @@
 
 ## 3. Delivery serving and update sources
 
-- [ ] 3.1 Add `delivery/sources.py` with `Served`, `served()` and `SessionSource` classes for
+- [x] 3.1 Add `delivery/sources.py` with `Served`, `served()` and `SessionSource` classes for
       Claude Code, Codex and Hermes whose `update(record, session, deadline)` returns the status
       fields; done when the hook tests pass through them.
-- [ ] 3.2 Replace `_served`, the per-agent work closures and `_update` in `delivery/hook.py`
+- [x] 3.2 Replace `_served`, the per-agent work closures and `_update` in `delivery/hook.py`
       with `served()` and `update_session()`; keep the three payload adapters' output strings and
       events; done when the hook test files pass unchanged in behaviour.
-- [ ] 3.3 Give records `in_force(day)` in `record/config.py`; use it in serving, the hook,
+- [x] 3.3 Give records `in_force(day)` in `record/config.py`; use it in serving, the hook,
       `registry`, `check` and `destinations`; done when no caller compares `until` itself.
 
 ## 4. Install inspection

@@ -351,7 +351,7 @@ class CodexHook(unittest.TestCase):
                 *codex_records.said("And the CLI.", "e2", "t-2"),
             ):
                 log.write(json.dumps(record) + "\n")
-        with patch("symphron.delivery.hook.store_words", side_effect=Unfinished(0, 1)):
+        with patch("symphron.delivery.sources.store_words", side_effect=Unfinished(0, 1)):
             self.assertIsNone(handle_codex(self.payload("Stop"), self.home))
         self.assertEqual(place.read_bytes(), before)
 

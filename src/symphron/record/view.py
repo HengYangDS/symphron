@@ -400,6 +400,7 @@ def read_record(
     words: Iterable[dict] | None = None,
     cwd: str | Path | None = None,
     prompt: str | None = None,
+    no_directory: bool = False,
 ) -> RecordRead:
     from .config import real
 
@@ -414,8 +415,8 @@ def read_record(
 
     anchor = real(str(repository_root(body_path)))
     cwd_path = real(str(cwd)) if cwd is not None else None
-    prompt_paths = _prompt_paths(prompt, cwd) if prompt else []
-    scoped = cwd is not None or bool(prompt and prompt.strip())
+    prompt_paths = [] if no_directory else (_prompt_paths(prompt, cwd) if prompt else [])
+    scoped = no_directory or cwd is not None or bool(prompt and prompt.strip())
 
     def applies_here(ident: str) -> bool:
         return not scoped or _selects(loaded[ident].get("applies"), anchor, cwd_path, prompt_paths)

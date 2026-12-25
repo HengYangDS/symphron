@@ -385,7 +385,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                 fix="run `symphron record status` to see the declared records",
             )
             return screen.refuse(name, problem, exit_code=1, as_json=as_json, out=out)
-        if declared[0]["until"] < today:
+        if not declared[0].in_force(today):
             expired = declared[0]["until"].isoformat()
             problem = Problem(
                 title=f"record {record_name} expired on {expired}",
@@ -394,7 +394,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
             )
             return screen.refuse(name, problem, exit_code=1, as_json=as_json, out=out)
     else:
-        declared = [record for record in declared if record["until"] >= today]
+        declared = [record for record in declared if record.in_force(today)]
     now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         if sub == "set":

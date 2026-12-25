@@ -81,6 +81,7 @@ def context_of(
     prompt: str | None = None,
     transcript: Path | None = None,
     every_turn: bool = False,
+    no_directory: bool = False,
 ) -> tuple[str | None, Projection | None]:
     """The context for one delivery, None when there is nothing to say, and the projection it
     holds, None when it holds only what is new or the projection failed. On a prompt of a session
@@ -103,7 +104,9 @@ def context_of(
     before, projection = told.get("items"), None
     try:
         ledgers.folder.mkdir(parents=True, exist_ok=True)
-        read = read_record(record["body"], ledgers, cwd=cwd, prompt=prompt)
+        read = read_record(
+            record["body"], ledgers, cwd=cwd, prompt=prompt, no_directory=no_directory
+        )
         budget = record["budget"] or conventions()["projection"]["budget"]
         limit = context_limit(agent)
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
