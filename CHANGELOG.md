@@ -4,6 +4,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- The repository runs ETHOS 0.3.0-beta.1: `.config/mise/config.toml` declares it in place of
+  0.2.0, and native `mise lock` holds it with the same three platforms. `openspec/config.yaml`
+  gains the paradigm's shared design rule on derived measures and protected outcomes. The
+  third-party tools move to the latest stable releases the 24-hour age admits: uv 0.14.0, ruff
+  0.17.8, OpenSpec 2.4.2; `uv.lock` moves pygments to 2.21.1. No requirement of a specification
+  changes (`skip_specs`).
+
 ## [0.10.4] - 2026-12-26
 
 ### Changed
