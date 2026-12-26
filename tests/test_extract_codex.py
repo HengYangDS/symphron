@@ -152,7 +152,13 @@ class ExtractCodex(CodexCase):
 
         self.assertEqual(
             [(m.source, m.message_id, m.evidence) for m in result.messages],
-            [("pending", "m-50", "content kind=user.goal; thread source=vscode")],
+            [
+                (
+                    "pending",
+                    "m-50",
+                    "content kind=user.goal; no turn trigger stated; thread source=vscode",
+                )
+            ],
         )
 
     def test_content_that_is_not_text_is_named_beside_the_text(self):

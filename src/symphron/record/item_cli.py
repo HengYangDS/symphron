@@ -3,15 +3,15 @@ and report the versions it wrote."""
 
 from __future__ import annotations
 
-import datetime as dt
+import sys
 from pathlib import Path
 
 from symphron import screen
-from symphron.screen import Field, Result
+from symphron.screen import Field, Result, parse_flags
 
+from .. import reading
 from .config import ConfigFault
 from .item_commands import (
-    STAMP,
     ItemFault,
     add,
     change,
@@ -49,9 +49,10 @@ def _entry_value(entry: dict) -> str:
     return f"{entry['id']} v{entry['version']} {entry['action']} ({entry['state']})"
 
 
-def command(argv: list[str], home: Path, as_json: bool, out) -> int:
+def command(argv: list[str], home: Path, out=None) -> int:
     """`symphron item add|change|read|state|withdraw|split`: change one record's items ledger and
     rewrite its generated body; `list` reports the items and `show` prints one whole."""
+    out = sys.stdout if out is None else out
     usage = "usage: " + ITEM_USAGE.replace("\n       ", "\n").lstrip()
     takes = {
         "add": (
@@ -87,39 +88,29 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         "list": ("--record",),
         "show": ("--record", "--id"),
     }
+    as_json = "--json" in argv
     if not argv or argv[0] not in takes:
         return screen.refuse_usage("symphron item", argv, usage, as_json=as_json, out=out)
     action, args = argv[0], argv[1:]
     name = f"symphron item {action}"
-    fields: dict[str, str] = {}
-    lists: dict[str, list[str]] = {flag: [] for flag in repeated.get(action, ())}
-    chosen: set[str] = set()
-    flags = (*takes[action], *lists)
-    index = 0
-    while index < len(args):
-        flag = args[index]
-        if flag in switches.get(action, ()):
-            if flag in chosen:
-                return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-            chosen.add(flag)
-            index += 1
-            continue
-        if flag not in flags or index + 1 >= len(args):
-            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-        if flag in lists:
-            lists[flag].append(args[index + 1])
-        elif flag in fields:
-            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-        else:
-            fields[flag] = args[index + 1]
-        index += 2
+    parsed = parse_flags(
+        args,
+        flags=takes[action],
+        repeated=repeated.get(action, ()),
+        switches=(*switches.get(action, ()), "--json"),
+        dash_values=True,
+    )
+    if parsed is None:
+        return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
+    fields, lists, chosen = parsed
+    as_json = "--json" in chosen
     if any(not fields.get(flag) and not lists.get(flag) for flag in required[action]):
         return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
     try:
         record = in_force(home, fields["--record"])
     except ConfigFault as fault:
         return screen.refuse_fault(name, fault, "nothing changed", as_json=as_json, out=out)
-    now = dt.datetime.now(dt.UTC).strftime(STAMP)
+    now = reading.now_stamp()
     ledgers, body = record["ledgers"], record["body"]
     try:
         if action == "list":
@@ -196,7 +187,14 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                 fields=tuple(Field("item", _entry_value(entry)) for entry in entries),
                 keys=(("items", entries),),
             )
-    except (ItemFault, LedgerFault, RewrittenWords, LedgerBusy, OSError) as fault:
+    except (
+        ItemFault,
+        LedgerFault,
+        RewrittenWords,
+        LedgerBusy,
+        OSError,
+        UnicodeEncodeError,
+    ) as fault:
         impact = {
             "list": "no listing was produced",
             "show": "nothing was printed",

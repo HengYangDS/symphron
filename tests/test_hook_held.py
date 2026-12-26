@@ -278,7 +278,7 @@ class Held(LaterPromptCase):
         where = {"transcript_path": str(self.transcript)}
         record("2031-01-01T00:00:03.000Z")  # the turn before this one ended, this one runs
         self.assertIsNone(self.ask(**where))
-        record(f"2031-01-02T03:{self.clock:02d}:00.900Z")  # in the second of the last prompt
+        record(f"2031-01-02T03:{self.clock:02d}:00.000Z")  # at the instant of the last prompt
         self.assertIsNone(self.ask(**where))
         record("2031-01-01T00:00:03.000Z", "2031-01-02T03:59:00.000Z")
         self.assertIn("No ledger update ran in this session since ", self.ask(**where))

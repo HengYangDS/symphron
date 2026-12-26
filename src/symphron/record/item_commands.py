@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,10 +24,10 @@ from .item_fields import (
 )
 from .items import (
     ItemFault,
-    _is_number,
     _writer,
     checked,
     compare,
+    latest_readings,
     latest_texts,
     load,
     normalize_pattern,
@@ -40,11 +39,7 @@ from .record import LedgerFault, append, conventions, ledger_lock
 from .state import Reading, StateFault, reading_entry, reading_key
 from .view import items_of, read_record
 
-STAMP = "%Y-%m-%dT%H:%M:%SZ"
-
-
-def _now() -> str:
-    return datetime.now(UTC).strftime(STAMP)
+STAMP = reading.STAMP
 
 
 def item_key(entry: dict) -> tuple | None:
@@ -57,19 +52,7 @@ def _reading_prepare(pairs: list[tuple[str, str]], now: str, refuse_same: bool):
     """Build the next reading version of each id whose text differs from the latest stored one."""
 
     def prepare(stored: list[dict]) -> list[dict]:
-        latest: dict[str, tuple[int, str]] = {}
-        for entry in stored:
-            if not isinstance(entry, dict) or entry.get("kind") != "reading":
-                continue
-            key_id, version, have = (
-                entry.get("entry"),
-                entry.get("version"),
-                entry.get("text"),
-            )
-            if not (isinstance(key_id, str) and _is_number(version)):
-                raise ItemFault(f"a readings entry lacks its entry or version: {sorted(entry)}")
-            if key_id not in latest or version > latest[key_id][0]:
-                latest[key_id] = (version, have if isinstance(have, str) else "")
+        latest = latest_readings(stored)
         made = []
         for ident, text in pairs:
             have = latest.get(ident)
@@ -121,7 +104,10 @@ def _stage_body(
     body_path: Path, items: dict[str, dict], readings: dict
 ) -> tuple[bytes, Path, Path]:
     """Write the rendered body to a scratch file beside the body; the ledger is not touched yet."""
-    data = render(items, readings).encode("utf-8")
+    try:
+        data = render(items, readings).encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ItemFault(f"the body cannot be written as UTF-8 ({error})") from None
     try:
         target, scratch = reading.stage_file(body_path, data)
     except OSError as error:
@@ -188,10 +174,12 @@ def _apply(
     try:
         if reading_pairs:
             versions = _store_readings(ledgers, reading_pairs, now, refuse_same=refuse_same)
-    except BaseException:
+    except BaseException as error:
         scratch.unlink(missing_ok=True)
         if item_batch:
             _roll_forward(ledgers, body_path)
+            if not getattr(error, "impact", None):
+                error.impact = "the item was changed; its reading was not recorded"
         raise
     _finish_body(ledgers, target, scratch, data, body_path)
     return versions

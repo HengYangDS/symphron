@@ -297,7 +297,7 @@ class HermesHook(unittest.TestCase):
                 {
                     "kind": "words",
                     "message_id": "m-own",
-                    "sha256": "hash-m-own",
+                    "sha256": "7c9691192f1b73408bbe4c0cb6d00db94375ca9d8fce0a0d5985e7a5178f083f",
                     "text": "继续",
                     "source": "own",
                     "agent": "claude-code",

@@ -15,11 +15,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from symphron import reading, screen
-from symphron.screen import Field, Problem, Result
+from symphron.screen import Field, Problem, Result, parse_flags
 
 from .config import ConfigFault, records
 from .items import BodyFault, ItemFault, load, require_ledger
-from .record import LedgerFault, append, conventions, entries, local_minute, local_stamp
+from .paths import local_minute, local_stamp
+from .record import LedgerFault, append, conventions, entries
 from .rows import moment
 
 if TYPE_CHECKING:
@@ -49,13 +50,28 @@ def _identity(entry: object) -> tuple[str, str] | None:
     return (mid, digest) if isinstance(mid, str) and isinstance(digest, str) else None
 
 
+def _to_valid(to: object) -> bool:
+    """Whether a destination's `to` names one item or one of the conventions' reason codes."""
+    if not isinstance(to, dict) or len(to) != 1:
+        return False
+    if "item" in to:
+        return isinstance(to["item"], str) and bool(to["item"])
+    return "none" in to and to["none"] in conventions()["destinations"]["reasons"]
+
+
 def latest(entries_: Iterable[object]) -> dict[tuple[str, str], dict]:
     """The entry in force for each message: the last well-formed entry for its id and text hash.
-    An entry that is not a destination is skipped rather than refused."""
+    An entry that is not a destination, or names no valid destination, is skipped rather than
+    refused."""
     found: dict[tuple[str, str], dict] = {}
     for entry in entries_:
         pair = _identity(entry)
-        if pair is not None and isinstance(entry, dict) and entry.get("kind") == "destination":
+        if (
+            pair is not None
+            and isinstance(entry, dict)
+            and entry.get("kind") == "destination"
+            and _to_valid(entry.get("to"))
+        ):
             found[pair] = entry
     return found
 
@@ -271,6 +287,8 @@ def set_destination(
         raise DestinationFault(f"message {message!r} is not one of the person's own typed messages")
     if len({word.get("sha256") for word in own}) > 1:
         raise DestinationFault(f"message {message!r} has more than one text in the words ledger")
+    if not isinstance(own[0].get("sha256"), str):
+        raise DestinationFault(f"message {message!r} has no text hash in the words ledger")
     if item is not None:
         try:
             require_ledger(ledgers)
@@ -323,7 +341,6 @@ def section(
     told of some, only its other messages are listed; otherwise the rest of the record's count."""
     fresh, others = awaiting(ledgers, words=words)
     mine = [word for word in fresh if word.get("session") == session]
-    known = [word["message_id"] for word in mine]
     if told is None:
         others += len(fresh) - len(mine)
     else:
@@ -332,6 +349,7 @@ def section(
     rules = conventions()["destinations"]
     listed = mine[-rules["projection_limit"] :]
     others += len(mine) - len(listed)
+    known = [*(told or ()), *(word["message_id"] for word in listed)]
     lines = []
     if listed:
         lines.append(
@@ -370,19 +388,10 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         "set": ("--record", "--message", "--item", "--none", "--agent", "--session"),
         "list": ("--record", "--limit"),
     }[sub]
-    fields: dict[str, str] = {}
-    index = 0
-    while index < len(args):
-        item = args[index]
-        if (
-            item not in takes
-            or item in fields
-            or index + 1 >= len(args)
-            or args[index + 1].startswith("-")
-        ):
-            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-        fields[item] = args[index + 1]
-        index += 2
+    parsed = parse_flags(args, flags=takes, switches=("--json",))
+    if parsed is None:
+        return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
+    fields, _, _ = parsed
     limit = None
     if sub == "set" and (
         ("--item" in fields) + ("--none" in fields) != 1
@@ -421,7 +430,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
             return screen.refuse(name, problem, exit_code=1, as_json=as_json, out=out)
     else:
         declared = [record for record in declared if record.in_force(today)]
-    now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = reading.now_stamp()
     try:
         if sub == "set":
             record = declared[0]
@@ -474,7 +483,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                     for message in messages
                 )
                 result = Result(command=name, fields=message_fields, keys=(("messages", messages),))
-    except (BodyFault, DestinationFault, LedgerFault) as fault:
+    except (BodyFault, DestinationFault, LedgerFault, OSError, UnicodeEncodeError) as fault:
         impact = "no destination was recorded" if sub == "set" else "no listing was produced"
         return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)
     return screen.emit(result, as_json=as_json, out=out)

@@ -99,7 +99,7 @@ def hermes_served(home: Path, session: str, day: date, store: Path, stated=None)
     try:
         # the payload names the directory of the process that runs every conversation's hooks
         cwd = hermes_directory(store, session, stated)
-    except sqlite3.Error:
+    except sqlite3.Error, UnknownFormat:
         if first.record is None:
             raise  # a scope may hold the conversation, and nothing tells
         cwd = None

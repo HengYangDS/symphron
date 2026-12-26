@@ -148,8 +148,9 @@ def trouble(
         return f"The ledger status at {where} cannot be read.", before.get("unread", "")
     state, asked = status.get("state"), before.get("prompt")
     if state == "failed":
-        when = local_time(status.get("failed_at"))
-        said = f"Ledger update failed at {when}: {status.get('error')}.{reach(status)}"
+        stamp = status.get("failed_at")
+        when = f" at {local_time(stamp)}" if isinstance(stamp, str) else ""
+        said = f"Ledger update failed{when}: {status.get('error')}.{reach(status)}"
         return said, before.get("unread", "")
     if state == "running" and _may_still_run(status.get("started_at"), now):
         return None, before.get("unread", "")

@@ -13,7 +13,7 @@ from pathlib import Path
 from ..extraction import chat_sources
 from ..reading import replace_file
 from .ledgers import Ledgers
-from .record import real
+from .paths import real
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")

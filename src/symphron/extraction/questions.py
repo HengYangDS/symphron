@@ -16,6 +16,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import primitives
+from .extract import _typed_user_turn
 from .extraction import UnknownFormat
 
 
@@ -88,22 +89,10 @@ def _segments(text: str, phrases: tuple[str, ...], marker_source: str) -> list[s
     return [piece for piece in pieces if piece]
 
 
-def _prompt(record: dict) -> bool:
-    """Whether a record is a prompt that starts a turn: a user record with typed content and no
-    tool result, not one the client marks as its own."""
-    message = record.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if record.get("type") != "user" or record.get("isMeta"):
-        return False
-    if isinstance(content, str):
-        return bool(content.strip())
-    return (
-        isinstance(content, list)
-        and bool(content)
-        and not any(
-            isinstance(block, dict) and block.get("type") == "tool_result" for block in content
-        )
-    )
+def record_key(uuid, timestamp) -> str:
+    """The key a record that showed something is remembered by: its id and its time."""
+    told = json.dumps([uuid, timestamp], ensure_ascii=False, default=str)
+    return hashlib.sha256(told.encode("utf-8")).hexdigest()[:16]
 
 
 class ClaudeCodeQuestions:
@@ -130,6 +119,8 @@ class ClaudeCodeQuestions:
         # what each record judged so far showed, by a hash of its identity; a record written
         # again shows the same and is left out, one that shows something else stops the read
         self.seen: dict[str, str] = dict((state or {}).get("seen") or {})
+        tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
+        self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.S)
         # copied, so that feeding never changes the state the caller passed in
         self.held: list[dict] = copy.deepcopy(list((state or {}).get("held") or []))
 
@@ -246,7 +237,7 @@ class ClaudeCodeQuestions:
     def feed(self, record: dict) -> None:
         if record.get("type") != "assistant":
             self._results(record)
-            if self.held and _prompt(record):
+            if self.held and _typed_user_turn(record, self.criteria, self.reminder) is not None:
                 self.finish()  # a new turn: the calls still waiting were never answered
             return
         message = record.get("message")
@@ -265,7 +256,11 @@ class ClaudeCodeQuestions:
         if any(record.get(flag) for flag in self.flags) or message.get("model") in self.models:
             self.log.counts["not shown"] += 1
             return
-        identity = (record.get("sessionId"), record.get("uuid"), record.get("timestamp"))
+        session, uuid, timestamp = (
+            record.get("sessionId"),
+            record.get("uuid"),
+            record.get("timestamp"),
+        )
         items, awaits = [], []
         for block in blocks:
             if block.get("type") == "text":
@@ -296,14 +291,14 @@ class ClaudeCodeQuestions:
                     }
                     for question in questions
                 )
-        if items and not all(isinstance(value, str) and value for value in identity):
+        if items and not all(
+            isinstance(value, str) and value for value in (session, uuid, timestamp)
+        ):
             raise UnknownFormat(
                 f"assistant record {record.get('uuid')!r} lacks an id, a session or a time, "
                 "so what it showed cannot be cited"
             )
-        key = hashlib.sha256(
-            json.dumps(identity, ensure_ascii=False, default=str).encode("utf-8")
-        ).hexdigest()[:16]
+        key = record_key(uuid, timestamp)
         mark = hashlib.sha256(
             json.dumps(items, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
         ).hexdigest()
@@ -317,9 +312,9 @@ class ClaudeCodeQuestions:
             )
         self.seen[key] = mark
         held = {
-            "session": identity[0],
-            "uuid": identity[1],
-            "timestamp": identity[2],
+            "session": session,
+            "uuid": uuid,
+            "timestamp": timestamp,
             "items": items,
             "awaits": awaits,
             "refused": [],
@@ -332,9 +327,13 @@ class ClaudeCodeQuestions:
 
 @primitives.stops_on_an_unexpected_shape
 def read_claude_code_questions(path: Path) -> QuestionLog:
-    log = QuestionLog()
-    questions = ClaudeCodeQuestions(log)
+    from .extract import ClaudeCodeWords
+    from .extraction import Extraction
+
+    log, result = QuestionLog(), Extraction()
+    words, questions = ClaudeCodeWords(result), ClaudeCodeQuestions(log)
     for record in primitives.records(path, log):
-        questions.feed(record)
+        if not words.feed(record):
+            questions.feed(record)
     questions.finish()
     return log

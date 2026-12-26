@@ -5,6 +5,7 @@ too, so every caller names the same events, files and limits."""
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -81,8 +82,14 @@ def skill_states(home: Path, agent: str) -> dict[str, str]:
     states = {}
     for name in SKILLS:
         path = skill_path(home, agent, name)
-        if not path.exists():
+        try:
+            os.stat(path)
+        except FileNotFoundError:
             states[name] = "absent"
+            continue
+        except OSError:
+            # a folder the user cannot search reads as absent; stat tells the two apart
+            states[name] = "unreadable"
             continue
         try:
             states[name] = "matching" if read_text(path) == skill_text(name) else "different"
@@ -177,7 +184,7 @@ def states(document: dict, agent: str) -> dict:
 
 def other_json(document: dict, agent: str) -> dict[str, str]:
     """Every event the document holds, and the programs the entries there run that are not
-    Symphron's, joined in the order they sit."""
+    Symphron's, sorted by name."""
     events = hook_events(document)
     own, found = command(agent), {}
     for event, groups in events.items():

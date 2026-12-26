@@ -74,6 +74,7 @@ def _compared(
             "file": str(file),
             "source": _digest(source.strip()),
             "block": _digest(""),
+            "fix": f"the block is not installed in {file}; run `symphron install --apply`",
         }
     same = block.strip() == source.strip()
     verdict = {
@@ -132,12 +133,15 @@ def check(
         named["reply_form_check"] = verdict
     claude = next(a for a in agents if a["name"] == "claude-code")
     if output_style is None:
+        settings = home / ENTRIES["claude-code"]["file"]
+        carriers = ", ".join(str(home / relative) for relative in BLOCKS.values())
         claude["reply_form_check"] = {
             "state": "not verified",
-            "file": str(home / ENTRIES["claude-code"]["file"]),
+            "file": str(settings),
             "fix": (
-                "symphron does not write Claude Code's output style; name it with "
-                "`--output-style PATH --reply-form PATH` to compare it"
+                f"Claude Code's output style is the `outputStyle` setting in {settings}, and its "
+                "reply form is the block inside that style; compare it by hand with the blocks in "
+                f"{carriers}, or name the style file with `--output-style PATH --reply-form PATH`"
             ),
         }
     elif (style := _source(output_style)) is not None:
@@ -159,18 +163,23 @@ def check(
                 f"the file {output_style} cannot be read; compare it by hand with the reply form"
             ),
         }
+    record_fault = None
     try:
         records = record_states(state)
     except RecordFault as fault:
         records = [{"name": "—", "fault": str(fault)}]
+        record_fault = str(fault)
     served = {
         chat for record in records if record.get("expiry") == "in force" for chat in record["chats"]
     }
     store, chats, chats_fault = home / ".hermes" / "state.db", [], None
-    try:
-        chats = [each for each in hermes_chats(store) if each[0] not in served or not each[2]]
-    except sqlite3.Error as fault:
-        chats_fault = str(fault)
+    if record_fault is not None:
+        chats_fault = f"the records cannot be read ({record_fault}), so no chat can be checked"
+    else:
+        try:
+            chats = [each for each in hermes_chats(store) if each[0] not in served or not each[2]]
+        except sqlite3.Error as fault:
+            chats_fault = str(fault)
     runs = inspect.runs()
     report = {
         "agents": agents,

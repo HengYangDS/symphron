@@ -97,7 +97,9 @@ def check_result(report: dict) -> Result:
                 f"; {key} {verdict[key]}" for key in ("source", "block") if key in verdict
             )
             fields.append(Field(label, f"{verdict['state']} ({verdict.get('file')}{detail})"))
-            waiting = waiting or verdict["state"] == "different"
+            if verdict.get("fix") and verdict["state"] == "absent":
+                fields.append(Field("fix", verdict["fix"]))
+            waiting = waiting or verdict["state"] in ("different", "absent")
         elif verdict:
             waiting = True
             fields.append(Field(label, f"not verified; {verdict['fix']}"))

@@ -19,7 +19,8 @@ from .item_commands import start
 from .item_import import adopt
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .ledgers import Ledgers
-from .record import LedgerBusy, LedgerFault, RewrittenWords, entries, real
+from .paths import real
+from .record import LedgerBusy, LedgerFault, RewrittenWords, entries
 from .state import StateFault
 from .view import BodyFault, body_defects, items_of, parse_body
 
@@ -27,7 +28,7 @@ from .view import BodyFault, body_defects, items_of, parse_body
 RecordFault = ConfigFault
 # The form, in UTC, of every time the delivery hook keeps, in the status beside the ledgers and in
 # the delivery log; stored so that their readers and their order do not depend on the host's zone.
-STAMP = "%Y-%m-%dT%H:%M:%SZ"
+STAMP = reading.STAMP
 
 
 def local_time(stamp: object) -> str:
@@ -318,6 +319,8 @@ def declare(
         raise RecordFault(f"`--budget` must be a positive number of characters (found {budget!r})")
     roots = []
     for root in scope:
+        if not root:
+            raise RecordFault("a scope must be a directory, not an empty string")
         try:
             roots.append(real(root))
         except (ValueError, RuntimeError) as error:
@@ -325,7 +328,7 @@ def declare(
     for root in roots:
         if not root.is_dir():
             raise RecordFault(f"the scope {root} is not a directory")
-    chosen = name or path.stem
+    chosen = path.stem if name is None else name
     if not NAME.fullmatch(chosen):
         raise RecordFault(f"`--name` must be letters, digits, '.', '_' or '-' (found {chosen!r})")
     if until is None:
@@ -394,7 +397,7 @@ def declare(
         if new:
             start(ledgers, path)
         else:
-            adopt(ledgers, path, dt.datetime.now(dt.UTC).strftime(STAMP))
+            adopt(ledgers, path, reading.now_stamp())
     except (ItemFault, LedgerBusy, LedgerFault, RewrittenWords) as error:
         raise RecordFault(
             f"the record is declared, but {error}", impact="the record is declared"

@@ -62,7 +62,9 @@ def _hooks_of(document: dict) -> dict:
     return hooks
 
 
-def _without_entries(document: dict, agent: str, events: list[str]) -> tuple[dict, bool]:
+def _without_entries(
+    document: dict, agent: str, events: list[str], *, keep_empty_hooks: bool = False
+) -> tuple[dict, bool]:
     """The document with Symphron's entries at these events removed, and whether any was removed.
     A group that held none of them keeps its entries, even an empty list or an empty hooks list."""
     hooks = document.get("hooks")
@@ -99,9 +101,16 @@ def _without_entries(document: dict, agent: str, events: list[str]) -> tuple[dic
                 hooks[event] = kept
             else:
                 hooks.pop(event, None)
-    if changed and not hooks:
+    if changed and not hooks and not keep_empty_hooks:
         document.pop("hooks", None)
     return document, changed
+
+
+def _read_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as error:
+        raise InstallFault(f"{path} cannot be read ({error})") from None
 
 
 def _document_of(path: Path, data: bytes) -> dict:
@@ -152,7 +161,7 @@ def _plan_skills(states: dict[str, str]) -> dict[str, str]:
     return {name: _PLAN_SKILL_STATES.get(state, "refused") for name, state in states.items()}
 
 
-def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
+def _plan_agents(home: Path, reply_form: Path | None, body: str | None = None) -> list[dict]:
     inspect = Inspect(home)
     agents = []
     for agent in ENTRIES:
@@ -183,6 +192,8 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
             state_text = "not requested"
         elif not block.exists:
             state_text = "would create"
+        elif block.state == "present" and body is not None and block.body == body.strip():
+            state_text = "present"
         else:
             state_text = {
                 "present": "would replace",
@@ -198,11 +209,13 @@ def _plan_agents(home: Path, reply_form: Path | None) -> list[dict]:
 
 def plan(home: Path, *, reply_form: Path | None = None) -> dict:
     """The report of what an apply would do; nothing is written."""
+    body = None
     if reply_form is not None:
         source = read_text(reply_form)
         if BEGIN in source or END in source:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
-    return {"agents": _plan_agents(home, reply_form)}
+        body = block_body(source)
+    return {"agents": _plan_agents(home, reply_form, body)}
 
 
 def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
@@ -225,7 +238,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 results.append({"name": agent, "file": str(path), "status": "absent"})
                 continue
             try:
-                data = path.read_bytes()
+                data = _read_bytes(path)
                 if spec.get("kind") == "yaml":
                     text = _text_of(path, data)
                     updated, added, created, block = hermes_hooks.with_entries(
@@ -244,7 +257,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                         data=data,
                     )
                     atomic_text(path, updated)
-                    run.wrote(path)
+                    run.wrote(path, updated.encode("utf-8"))
                     results.append({"name": agent, "file": str(path), "status": "written"})
                     continue
                 if each.fault is not None:
@@ -259,8 +272,9 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
             run.record(path, kind="hooks", agent=agent, added=added, data=data)
-            atomic_text(path, json.dumps(wanted, indent=2, ensure_ascii=False) + "\n")
-            run.wrote(path)
+            written = json.dumps(wanted, indent=2, ensure_ascii=False) + "\n"
+            atomic_text(path, written)
+            run.wrote(path, written.encode("utf-8"))
             results.append({"name": agent, "file": str(path), "status": "written"})
         for agent in ENTRIES:
             if not (home / ENTRIES[agent]["file"]).exists():
@@ -280,13 +294,13 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 folders = [p for p in (path.parent.parent, path.parent) if not p.exists()]
                 run.record(path, kind="skill", agent=agent, added=[name], folders=folders)
                 atomic_text(path, wanted)
-                run.wrote(path)
+                run.wrote(path, wanted.encode("utf-8"))
                 results.append({"name": "skill", "file": str(path), "status": "written"})
         if body is not None:
             for carrier, relative in BLOCKS.items():
                 path = home / relative
                 try:
-                    data = path.read_bytes() if path.exists() else None
+                    data = _read_bytes(path) if path.exists() else None
                     text = _text_of(path, data) if data is not None else ""
                     updated = _with_block(text, body)
                 except InstallFault as fault:
@@ -304,7 +318,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 folders = [path.parent] if not path.parent.exists() else []
                 run.record(path, kind="block", agent=carrier, added=[], folders=folders, data=data)
                 atomic_text(path, updated)
-                run.wrote(path)
+                run.wrote(path, updated.encode("utf-8"))
                 results.append({"name": carrier, "file": str(path), "status": "written"})
         run.finish()
     except BaseException as error:
@@ -365,6 +379,17 @@ def uninstall(state: Path) -> dict:
     return {"runs": [path.name for path in runs if path.exists()], "files": files}
 
 
+def _before_had_hooks(run: Path, item: dict) -> bool:
+    """Whether the document before the run held a `hooks` key of its own, even an empty one."""
+    if not item.get("before"):
+        return False
+    try:
+        earlier = reading.loads((run / item["before"]).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return False
+    return isinstance(earlier, dict) and "hooks" in earlier
+
+
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if not path.exists():
         if item["before_exists"]:
@@ -386,16 +411,21 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
             }
         remove_created(path)
         return {"file": str(path), "status": "restored"}
-    if item["kind"] == "skill":
+    kind = item.get("kind")
+    if kind == "skill":
         return {
             "file": str(path),
             "status": "mismatch",
             "before_sha256": item["before_sha256"],
             "now_sha256": current,
         }
-    if item["kind"] == "hooks":
+    original = None
+    if kind == "hooks":
         document, changed = _without_entries(
-            copy.deepcopy(read_json(path)), item["agent"], item["added"]
+            copy.deepcopy(read_json(path)),
+            item["agent"],
+            item["added"],
+            keep_empty_hooks=_before_had_hooks(run, item),
         )
         if not changed:
             return {
@@ -405,9 +435,10 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
                 "now_sha256": current,
             }
         text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    elif item["kind"] == "hooks-yaml":
+    elif kind == "hooks-yaml":
+        original = read_text(path)
         text = hermes_hooks.without_entries(
-            read_text(path),
+            original,
             path,
             ENTRIES[item["agent"]]["events"],
             command(item["agent"]),
@@ -415,8 +446,20 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
             item.get("created", []),
             item.get("block_created", False),
         )
+    elif kind == "block":
+        original = read_text(path)
+        text = _without_block(original)
     else:
-        text = _without_block(read_text(path))
+        raise InstallFault(
+            f"the manifest names an item of a kind this command does not know: {kind!r}"
+        )
+    if original is not None and text == original:
+        return {
+            "file": str(path),
+            "status": "mismatch",
+            "before_sha256": item["before_sha256"],
+            "now_sha256": current,
+        }
     atomic_text(path, text)
     digest = sha256(path.read_bytes())
     if item["before_exists"] and digest == item["before_sha256"]:

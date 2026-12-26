@@ -54,9 +54,73 @@ KEYWORDS = frozenset(
         "nice",
     }
 )
-# Builtins whose next word is an operand, not a program this line runs.
-OPERAND_WORDS = frozenset({"cd", "pushd", "popd", "source", "."})
+# Options of a shell keyword that take the next word as their value, the options known to take
+# none, and the keywords whose next plain word is an operand rather than a program.
+OPTION_OPERANDS = {
+    "sudo": {"-C", "-D", "-g", "-h", "-p", "-R", "-r", "-T", "-t", "-U", "-u"},
+    "nice": {"-n"},
+    "env": {"-u", "-C", "-S", "--unset", "--chdir", "--split-string"},
+    "timeout": {"-k", "-s", "--kill-after", "--signal"},
+    "exec": {"-a"},
+    "time": {"-f", "-o"},
+}
+OPTION_FLAGS = {
+    "sudo": {
+        "-A",
+        "-b",
+        "-B",
+        "-E",
+        "-e",
+        "-H",
+        "-i",
+        "-k",
+        "-K",
+        "-l",
+        "-n",
+        "-P",
+        "-S",
+        "-s",
+        "-v",
+        "-V",
+    },
+    "nice": set(),
+    "env": {"-i", "-0", "-v", "--ignore-environment", "--null", "--debug"},
+    "timeout": {"--foreground", "--preserve-status", "-v", "--verbose"},
+    "cd": {"-L", "-P", "-e", "-@"},
+    "pushd": {"-n"},
+    "popd": {"-n"},
+    "source": set(),
+    ".": set(),
+    "exec": {"-c", "-l"},
+    "time": {"-p", "--portability"},
+    "command": {"-p", "-v", "-V"},
+    "nohup": set(),
+}
+OPERAND_WORDS = frozenset({"cd", "pushd", "popd", "source", ".", "timeout"})
 PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
+
+
+def _after_keyword(tokens: list[str], index: int, token: str) -> int | None:
+    """The index after a keyword's options and its operand word; None when an option's value
+    cannot be told apart from a program name, so no program is named."""
+    operands, flags = OPTION_OPERANDS.get(token, set()), OPTION_FLAGS.get(token, set())
+    while index < len(tokens):
+        word = tokens[index]
+        if not word.startswith("-") or word == "-":
+            break
+        if word in operands:
+            index += 2
+            continue
+        if word in flags or (word.startswith("--") and "=" in word):
+            index += 1
+            continue
+        if word == "--":
+            index += 1
+            break
+        return None
+    if token in OPERAND_WORDS and index < len(tokens):
+        index += 1
+    return index
 
 
 def program(command: str) -> str:
@@ -66,19 +130,23 @@ def program(command: str) -> str:
         tokens = shlex.split(command)
     except ValueError:
         tokens = None
-    skip_operand = False
-    for token in tokens or ():
-        if skip_operand:
-            skip_operand = False
+    index = 0
+    ordered = list(tokens or ())
+    while index < len(ordered):
+        token = ordered[index]
+        if token in KEYWORDS or token in OPERAND_WORDS:
+            moved = _after_keyword(ordered, index + 1, token)
+            if moved is None:
+                break
+            index = moved
             continue
-        if token in KEYWORDS or token.startswith("-"):
-            continue
-        if token in OPERAND_WORDS:
-            skip_operand = True
+        if token.startswith("-"):
+            index += 1
             continue
         head = token.strip("'\"")
         before, equals, _ = head.partition("=")
         if equals and before.isidentifier():
+            index += 1
             continue  # NAME=value, a variable the line sets rather than a program it runs
         name = head.replace("\\", "/").rsplit("/", 1)[-1]
         if PROGRAM.fullmatch(name):

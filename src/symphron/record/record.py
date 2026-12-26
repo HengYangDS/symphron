@@ -16,7 +16,6 @@ import time
 import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
-from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
@@ -27,40 +26,6 @@ from .redact import redact_texts, redacted_matches
 from .rows import QUESTION_ROW, WORDS_ROW, Row, StateFault, checked_rows, text_hash
 
 GENESIS = ""
-
-
-def real(value: str) -> Path:
-    """An absolute path with its symbolic links resolved and its letter case as the disk spells
-    it, so that two spellings of one place compare and contain alike."""
-    resolved = Path(os.path.realpath(Path(value).expanduser()))
-    try:
-        handle = os.open(resolved, os.O_RDONLY)
-    except OSError:
-        return resolved
-    try:
-        if hasattr(fcntl, "F_GETPATH"):
-            spelled = fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")
-            if spelled:
-                return Path(os.fsdecode(spelled))
-    except OSError:
-        pass
-    finally:
-        os.close(handle)
-    return resolved
-
-
-def local_stamp(stamp: object) -> str:
-    """The time of a message in the host's local time with its offset; no time stays as stored."""
-    if not isinstance(stamp, str):
-        return ""
-    try:
-        return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
-    except ValueError:
-        return stamp
-
-
-def local_minute(stamp: object) -> str:
-    return local_stamp(stamp)[:16]
 
 
 class LedgerFault(Exception):
@@ -328,8 +293,13 @@ def append(
         batch = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
         stored = {}
         if key is not None:
-            for _, entry in committed:
-                identity = key(entry)
+            for number, (_, entry) in enumerate(committed, start=1):
+                try:
+                    identity = key(entry)
+                except (KeyError, TypeError) as error:
+                    raise LedgerFault(
+                        path, number, f"lacks a field its key needs ({error})"
+                    ) from None
                 if identity is not None:
                     stored[identity] = entry
         new, present = [], 0
@@ -486,6 +456,7 @@ def _store(
     ledger holds after the store."""
     if entries:
         checked_rows(entries, rules, StateFault)
+        checked_rows([entry for _, entry in committed[0]], rules, StateFault)
     fresh = []
     already_present = 0
     for entry in entries:
@@ -519,7 +490,8 @@ def _store(
             with_entries=with_entries,
         )
     else:
-        added, already, held = 0, 0, [tuple(entry for _, entry in committed[0])]
+        added, already = 0, 0
+        held = [tuple(entry for _, entry in committed[0])] if with_entries else ()
     if len(batch) < len(fresh):
         raise Unfinished(added, len(fresh) - len(batch))
     if with_entries:
@@ -616,7 +588,9 @@ def store_words(
     )
 
 
-def question_key(entry: dict) -> tuple:
+def question_key(entry: dict) -> tuple | None:
+    if not isinstance(entry, dict) or entry.get("kind") not in ("question", "restatement"):
+        return None
     return (
         "shown",
         entry["agent"],
@@ -641,7 +615,9 @@ def store_questions(
     `with_entries` also every entry the question ledger holds after the store."""
     wanted = [shown.entry_for_ledger() for shown in log.questions]
     committed, size = committed_entries(path)
-    stored = {question_key(e): e for _, e in committed} if wanted else {}
+    stored = (
+        {key: e for _, e in committed if (key := question_key(e)) is not None} if wanted else {}
+    )
 
     def present(entry: dict) -> bool:
         known = stored.get(question_key(entry))

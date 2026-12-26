@@ -239,7 +239,7 @@ class Trust(unittest.TestCase):
             self.agent(report, "codex")["trust"],
             {
                 "UserPromptSubmit": "trusted",
-                "SessionStart": "disabled",
+                "SessionStart": "disabled/trusted",
                 "Stop": "not listed",
                 "Interrupt": "not listed",
             },
@@ -474,6 +474,7 @@ class Trust(unittest.TestCase):
             "true # invented",
             "true\t# invented",
             "'yes' # invented",
+            "&invented true",
         ]
         refused = ["false", "1", "'no'", "y", "null", ""]
         for value, expected in [(v, "auto-accept") for v in accepted] + [
@@ -488,7 +489,6 @@ class Trust(unittest.TestCase):
             "hooks_auto_accept:\n  - true",
             "hooks_auto_accept:\n- true",
             "hooks_auto_accept: [true]",
-            "hooks_auto_accept: &invented true",
             "hooks_auto_accept: !!bool true",
             "hooks_auto_accept: true\nhooks_auto_accept: false",
             "hooks_auto_accept:true",
