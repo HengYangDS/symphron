@@ -44,5 +44,5 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Run the repository check; done when `mise run check` reports no failure.
+- [x] 6.1 Run the repository check; done when `mise run check` reports no failure.
 - [ ] 6.2 Run the readiness proof on the committed head; done when it reports pass.
