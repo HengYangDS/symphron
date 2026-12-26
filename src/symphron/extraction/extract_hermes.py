@@ -302,12 +302,15 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                 answer = response.get(control["answer"])
                 if isinstance(answer, list) and all(isinstance(item, str) for item in answer):
                     answer = "; ".join(answer)
-                if not isinstance(answer, str) or not answer:
+                if not isinstance(answer, str):
                     msg = (
                         f"question control row {message_id!r} holds an answered question "
                         "without an answer"
                     )
                     raise UnknownFormat(msg)
+                if not answer.strip():
+                    primitives.leave_out(result, "no answer")
+                    continue
             elif status in control["unanswered_statuses"]:
                 primitives.leave_out(result, "no answer")
                 continue
@@ -356,12 +359,13 @@ def _said(
     session: str | None = None,
     through: int = 0,
     prior: set[str] | None = None,
-) -> None:
-    """Return the one message each group of copies states, where it was first said. `wanted` limits
-    this to the groups whose returned copy is one of these rows; None returns every group. A
-    group whose copy was already returned by `session` (its uid in `prior`) counts its new rows
-    as another stored copy, not as the message again."""
+) -> set[str]:
+    """Return the one message each group of copies states, where it was first said, and the uids
+    returned. `wanted` limits this to the groups whose returned copy is one of these rows; None
+    returns every group. A group whose copy was already returned by `session` (its uid in
+    `prior`) counts its new rows as another stored copy, not as the message again."""
     agent = criteria["agent"]
+    returned: set[str] = set()
     lineage: dict[str, tuple[str, int]] = {}
 
     def depth(sid: str) -> int:
@@ -414,6 +418,7 @@ def _said(
                 evidence += f"; {not_text} content part(s) that are not text"
             if not standing:
                 evidence += "; taken back (rewind, edit or retry)"
+        returned.add(chosen["uid"])
         primitives.keep(
             result,
             agent,
@@ -425,6 +430,7 @@ def _said(
             evidence,
             **chosen["extra"],
         )
+    return returned
 
 
 @primitives.stops_on_an_unexpected_shape
@@ -535,18 +541,24 @@ def read_hermes(
         copies = _copies(db, chain, uids)
     finally:
         db.close()
-    prior = {
-        row["message_uid"]
-        for row in copies
-        if row["session_id"] == session and row["id"] <= through
-    }
+    bound = max((row["id"] for row in rows), default=through)
+    copies = [row for row in copies if not (row["session_id"] == session and row["id"] > bound)]
+    _known_roles(copies, criteria)
+    if place is not None and isinstance(place.get("said"), list):
+        prior = {uid for uid in place["said"] if isinstance(uid, str)}
+    else:
+        prior = {
+            row["message_uid"]
+            for row in copies
+            if row["session_id"] == session and row["id"] <= through
+        }
     # a new row with no uid is not one of the copies asked for, and the whole read stops on it or
     # leaves it out; it is handed over at the end, so that this read does the same
     stray = [
         row for row in rows if not (isinstance(row["message_uid"], str) and row["message_uid"])
     ]
     new = [row["id"] for row in rows]
-    _said(
+    returned = _said(
         result,
         _events(result, [*copies, *stray], sessions, criteria),
         sessions,
@@ -556,5 +568,5 @@ def read_hermes(
         through=through,
         prior=prior,
     )
-    place = {"through": max(new, default=through)}
+    place = {"through": max(new, default=through), "said": sorted(prior | returned)}
     return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)

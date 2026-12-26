@@ -67,12 +67,14 @@ def _grammar(rules: dict) -> tuple[re.Pattern, re.Pattern]:
 
 def _cut_label(label: str) -> str:
     """A plain field label as the grammar reads it: only up to a parenthetical or ` of `."""
-    return label.split(" (")[0].split(" of ")[0]
+    return re.split(r"\s*[（(]", label)[0].split(" of ")[0].strip()
 
 
 def label_reads_back(label: str) -> bool:
     """Whether the body grammar reads a plain field written with this label back as the same
     label."""
+    if "*" in label or "\x00" in label or not label.strip():
+        return False
     rules = conventions()["body"]
     labelled, bold_grammar = _grammar(rules)
     line = f"- {label}: probe"
@@ -144,19 +146,21 @@ def parse_body(text: str) -> list[Item]:
                 bold_fields = bold_any.match(stripped)
                 label = _cut_label(re.split(r"[（(]", bold_fields.group(1))[0].strip())
                 value = bold_fields.group(2)
-            elif ":" in stripped:
-                label, value = stripped[2:].split(":", 1)
-                label = _cut_label(label)
-                value = value.lstrip()
             else:
-                opened = None
-                continue
+                colon = re.match(r"^- ([^:：]+)[:：](.*)$", stripped)
+                if colon is None:
+                    opened = None
+                    continue
+                label = _cut_label(colon.group(1))
+                value = colon.group(2).lstrip()
+            if "\x00" in label or "\x00" in value:
+                raise BodyFault(f"line {number} has a NUL byte in a field")
             if label in grammar and label in current.fields:
                 raise BodyFault(f"line {number} gives {label} a second time for {current.id}")
             if label == rules["reading_label"] and not value.strip():
                 raise BodyFault(f"line {number} gives {current.id} an empty reading")
             current.fields.setdefault(label, value.rstrip())
-            opened = label if label in grammar else None
+            opened = label
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
             # (kept as written, so a stored reading keeps its hash; comparisons collapse both sides)
@@ -208,12 +212,12 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
                 continue
             else:
                 first = value.split()[0]
-                if not first.endswith(".md"):
+                if first.startswith("/") or "\x00" in first or not first.endswith(".md"):
                     found.append(f"{item.id} ({item.level}) Plan {value[:30]} names no .md file")
                     continue
                 try:
                     text = (root / first).read_text(encoding="utf-8")
-                except OSError, UnicodeError:
+                except ValueError, OSError, UnicodeError:
                     text = ""
                 if not re.search(
                     r"(?<![0-9A-Za-z_-])" + re.escape(item.id) + r"(?![0-9A-Za-z_-])",
@@ -258,15 +262,17 @@ def _excerpt(quotes: list[str], limit: int) -> str:
 def _sentence(text: str, limit: int) -> str:
     """The first sentence; a cut, at the sentence end or at the limit, is marked."""
     stripped = text.strip()
-    end = re.search(r"。+[」』）)\]】》〉”’\"']*|(?<=\.)\s+", stripped)
+    end = re.search(r"[。！？!?]+[」』）)\]】》〉”’\"']*|(?<=\.)\s+", stripped)
     cut = None
     if end is not None:
         cut = end.start() if end.group(0)[0].isspace() else end.end()
     first = stripped if cut is None else stripped[:cut]
     more = cut is not None and bool(stripped[cut:].strip())
-    if len(first) > limit:
-        first = first[: limit - 3] + "[…]"
-    return first + " […]" if more and not first.endswith("[…]") else first
+    room = limit - (4 if more else 3)
+    if len(first) + (4 if more else 0) > limit:
+        first = first[: max(room, 0)] + "[…]"
+        more = False
+    return first + " […]" if more else first
 
 
 def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
@@ -279,7 +285,12 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
     paths: list[Path] = []
     seen: set[Path] = set()
-    for raw in dict.fromkeys(prompt.split()):
+    for raw in dict.fromkeys(re.split(r"[\s,;，；、]+", prompt)):
+        if not raw:
+            continue
+        depth = max(raw.rfind(char) for char in "([{<")
+        if depth >= 0:
+            raw = raw[depth + 1 :]
         token = raw.lstrip(opening).rstrip(closing)
         if "/" not in token or "://" in token:
             continue
@@ -452,7 +463,7 @@ def read_record(
     cwd_text = str(cwd) if cwd is not None else ""
     try:
         cwd_path = real(cwd_text) if cwd_text else None
-    except ValueError:
+    except ValueError, OSError, RuntimeError:
         cwd_path = None
     prompt_paths = [] if no_directory else (_prompt_paths(prompt, cwd_path) if prompt else [])
     scoped = no_directory or bool(cwd_text) or bool(prompt and prompt.strip())

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -82,7 +83,10 @@ def forget(home: Path, agent: str, session: str) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         with contextlib.suppress(OSError):
-            path.write_text("", encoding="utf-8")  # the folder is closed, the file may not be
+            path.write_text("", encoding="utf-8")
+        with contextlib.suppress(OSError):
+            if path.exists() and path.stat().st_size:
+                os.truncate(path, 0)
 
 
 def hold(home: Path, agent: str, session: str, kept: dict) -> None:
@@ -112,6 +116,11 @@ def held(home: Path, agent: str, session: str, name: str) -> dict | None:
     )
     whole = whole and isinstance(waiting, list) and all(isinstance(w, str) for w in waiting)
     whole = whole and ("prompt" not in found or isinstance(found["prompt"], str))
+    whole = whole and (
+        "shown" not in found
+        or (isinstance(found["shown"], list) and all(isinstance(s, str) for s in found["shown"]))
+    )
+    whole = whole and ("unread" not in found or isinstance(found["unread"], str))
     return found if whole else None
 
 

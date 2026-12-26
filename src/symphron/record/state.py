@@ -203,6 +203,8 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
     readings = []
     stored: set[tuple[str, int]] = set()
     for number, row in enumerate(entries(ledgers.readings), start=1):
+        if isinstance(row, dict) and row.get("kind") not in (None, "reading"):
+            continue
         where = f"readings entry {number} ({row.get('entry')!r} v{row.get('version')!r})"
         at = _checked_reading(row, where)
         if (row["entry"], row["version"]) in stored:
@@ -218,7 +220,12 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
 
     for item in shown:
         found = named(item["text"])
-        if "entry" in item and found and (item["entry"], item.get("version")) not in found:
+        if (
+            "entry" in item
+            and "version" in item
+            and found
+            and (item["entry"], item["version"]) not in found
+        ):
             raise StateFault(
                 f"question-log entry {item['message_id']!r} names {sorted(found)} in its text "
                 f"but {item['entry']} v{item.get('version')} in its fields"
@@ -427,7 +434,7 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
         place, at = (answer["agent"], answer["session"]), answer["_at"]
         times = word_times[place]
         if any(
-            w is not answer and w["source"] == "own"
+            w is not answer and w["source"] in ("own", "control")
             for w in words_in[place][bisect_left(times, at) : bisect_right(times, at)]
         ):
             continue  # another message at the same moment: which came first cannot be shown

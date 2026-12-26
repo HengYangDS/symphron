@@ -20,7 +20,15 @@ def _lines_of(text: str, path: Path) -> list[str]:
         raise InstallFault(f"{path} starts with a byte-order mark")
     if "\r" in text:
         raise InstallFault(f"{path} does not use plain line endings")
-    return text.split("\n")
+    lines = text.split("\n")
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#") or line.strip() == "---":
+            continue
+        head = line.lstrip()
+        if head[:1] in "-[{" or ":" not in head:
+            raise InstallFault(f"{path}'s root is not a mapping this editor can read")
+        break
+    return lines
 
 
 def _hooks_key(lines: list[str], path: Path) -> int:
@@ -51,7 +59,8 @@ def _check_block(block: list[str], path: Path) -> None:
         body = line.lstrip(" ")
         if not body.strip() or body.strip().startswith("#"):
             continue
-        if "\t" in line:
+        indent_text = line[: len(line) - len(line.lstrip(" \t"))]
+        if "\t" in indent_text:
             raise InstallFault(f"{path}'s `hooks:` block is indented with tabs")
         indent = len(line) - len(body)
         if indent == len(EVENT_INDENT):
@@ -196,19 +205,57 @@ def _item_fields(
 
 
 def _scalar(text: str, where: str) -> str | None:
-    """One YAML field's scalar value: quoted, bare up to a comment, or absent. Text after a
-    closing quote that is not a comment is refused."""
+    """One YAML field's scalar value: quoted with its escapes, bare up to a comment, or absent.
+    Text after a closing quote that is not a comment is refused."""
     value = text.strip()
     if not value or value.startswith("#"):
         return None
-    if value[:1] in ("'", '"'):
-        close = value.find(value[0], 1)
-        if close <= 0:
+    if value[0] == "'":
+        out = []
+        index = 1
+        while index < len(value):
+            if value[index] == "'":
+                if index + 1 < len(value) and value[index + 1] == "'":
+                    out.append("'")
+                    index += 2
+                    continue
+                rest = value[index + 1 :].strip()
+                if rest and not rest.startswith("#"):
+                    raise InstallFault(f"{where} has text after its quoted value: {value!r}")
+                return "".join(out)
+            out.append(value[index])
+            index += 1
+        return None
+    if value[0] == '"':
+        index = 1
+        while index < len(value):
+            if value[index] == "\\":
+                index += 2
+                continue
+            if value[index] == '"':
+                break
+            index += 1
+        else:
             return None
-        rest = value[close + 1 :].strip()
+        rest = value[index + 1 :].strip()
         if rest and not rest.startswith("#"):
             raise InstallFault(f"{where} has text after its quoted value: {value!r}")
-        return value[1:close]
+        raw = value[1:index]
+        out, position = [], 0
+        escapes = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "/": "/"}
+        while position < len(raw):
+            char = raw[position]
+            if char == "\\" and position + 1 < len(raw):
+                nxt = raw[position + 1]
+                if nxt in escapes:
+                    out.append(escapes[nxt])
+                else:
+                    out.append(nxt)
+                position += 2
+                continue
+            out.append(char)
+            position += 1
+        return "".join(out)
     return value.split(" #", 1)[0].strip()
 
 
@@ -216,6 +263,8 @@ def _fields_of(fields: list[str], path: Path, event: str) -> dict[str, str | Non
     """One item's fields by name; a field given twice or a line that is not a field is refused."""
     parsed: dict[str, str | None] = {}
     for field in fields:
+        if field.strip().startswith("-"):
+            continue
         key, colon, tail = field.partition(":")
         name = key.strip().strip("'\"")
         if not colon or not name:

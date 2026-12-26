@@ -125,5 +125,13 @@ def checked_rows(rows: list[dict], rules: Row, fault: type[Exception]) -> list[d
     return out
 
 
+def _question_row(row: dict, where: str) -> None:
+    if row.get("kind") not in ("question", "restatement"):
+        raise StateFault(f"{where} has a kind that is neither question nor restatement")
+    for name in ("control", "call_id"):
+        if name in row and not (isinstance(row[name], str) and row[name]):
+            raise StateFault(f"{where} has a {name} that is not a non-empty text")
+
+
 WORDS_ROW = Row("words", required=WORDS_FIELDS, text="text")
-QUESTION_ROW = Row("question-log", required=QUESTION_FIELDS, text="text")
+QUESTION_ROW = Row("question-log", required=QUESTION_FIELDS, text="text", check=_question_row)

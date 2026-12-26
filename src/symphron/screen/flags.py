@@ -23,7 +23,7 @@ def parse_flags(argv, *, flags=(), repeated=(), switches=(), dash_values=False):
         if index + 1 >= len(argv):
             return None
         value = argv[index + 1]
-        if value.startswith("-") and not dash_values:
+        if value == "" or (value.startswith("-") and not dash_values):
             return None
         if flag in lists:
             lists[flag].append(value)

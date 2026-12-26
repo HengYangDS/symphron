@@ -36,7 +36,7 @@ def parse_fields(pairs: Iterable[str]) -> dict[str, str]:
             raise ItemFault(f"a field is given as LABEL=VALUE (found {pair!r})")
         label, value = pair.split("=", 1)
         label, value = label.strip(), value.strip()
-        if not label or any(ch in label for ch in ":\n\r\u2028\u2029("):
+        if not label or any(ch in label for ch in ":\n\r\u2028\u2029(\x00"):
             raise ItemFault(
                 f"a field label cannot be empty or hold ':', '(' or a line break: {label!r}"
             )
@@ -52,7 +52,7 @@ def parse_fields(pairs: Iterable[str]) -> dict[str, str]:
             raise ItemFault(f"field {label} is given twice")
         if not value:
             raise ItemFault(f"field {label} has an empty value")
-        if any(ch in value for ch in "\n\r\u2028\u2029"):
+        if any(ch in value for ch in "\n\r\u2028\u2029\x00"):
             raise ItemFault(f"field {label} holds a line break")
         _check_label(label)
         out[label] = value

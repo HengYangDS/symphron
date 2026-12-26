@@ -34,7 +34,7 @@ def local_stamp(stamp: object) -> str:
         return ""
     try:
         return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
-    except ValueError:
+    except ValueError, OverflowError, OSError:
         return stamp
 
 

@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from symphron import reading
+
 if TYPE_CHECKING:
     from .ledgers import Ledgers
 
@@ -133,7 +135,7 @@ def _discard_before_commit(ledgers: Ledgers, original: Path, body_path: Path, da
     if committed:
         return
     try:
-        body_path.write_bytes(data)
+        reading.replace_file(body_path, data)
     except OSError:
         return
     original.unlink(missing_ok=True)

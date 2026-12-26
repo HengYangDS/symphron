@@ -138,7 +138,13 @@ class ClaudeCodeSource:
         def one(file: Path, cursor: Cursor | None, deadline: float) -> tuple[int, int]:
             """Continue one session record; the bytes it leaves and the records it holds."""
             size = file.stat().st_size
-            if cursor is not None and cursor.offset == size and still_there(file, cursor, size):
+            if (
+                cursor is not None
+                and cursor.offset == size
+                and not cursor.replay
+                and not cursor.stored[0]
+                and still_there(file, cursor, size)
+            ):
                 return 0, held(cursor)  # unchanged since it was read
             if deadline <= time.monotonic():
                 return size - (cursor.offset if cursor and cursor.offset <= size else 0), held(
@@ -148,14 +154,14 @@ class ClaudeCodeSource:
             if found.unreadable_lines:
                 raise UnknownFormat(f"{found.unreadable_lines} lines are not readable JSON")
             try:
+                if found.messages:
+                    store_words(ledgers.words, found.messages, deadline=deadline)
                 if found.questions:
                     store_questions(
                         ledgers.questions,
                         QuestionLog(questions=found.questions),
                         deadline=deadline,
                     )
-                if found.messages:
-                    store_words(ledgers.words, found.messages, deadline=deadline)
             except Unfinished:
                 return size - found.began, held(cursor)  # the cursor stays; the next update rereads
             session_state.write_json(
@@ -267,13 +273,21 @@ def update_session(
             session,
             time.monotonic() + update_limit() if deadline is None else deadline,
         )
-        destinations.applied(record["ledgers"], now)
-        faults = found.pop("faults", None)
-        status = (
-            {"state": "failed", "failed_at": now, "error": "; ".join(faults)[:1200]}
-            if faults
-            else {"state": "done", "updated_at": now}
-        ) | found
+        try:
+            destinations.applied(record["ledgers"], now)
+        except Exception as error:
+            status = {
+                "state": "failed",
+                "failed_at": now,
+                "error": f"{type(error).__name__}: {error}"[:300],
+            } | found
+        else:
+            faults = found.pop("faults", None)
+            status = (
+                {"state": "failed", "failed_at": now, "error": "; ".join(faults)[:1200]}
+                if faults
+                else {"state": "done", "updated_at": now}
+            ) | found
     except Unfinished as stop:
         status = {
             "state": "failed",

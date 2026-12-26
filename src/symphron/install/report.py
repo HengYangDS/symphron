@@ -155,6 +155,7 @@ def check_result(report: dict) -> Result:
         waiting = True
         fields.append(Field("fix", report.get("fix")))
     for run in report.get("runs", []):
+        waiting = True
         fields.append(
             Field(
                 f"unreleased run {run['name']}",

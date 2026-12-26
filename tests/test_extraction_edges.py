@@ -82,8 +82,8 @@ class QuestionsAcrossReads(unittest.TestCase):
 
 
 class FormRewrittenWithNewAnswers(unittest.TestCase):
-    def test_a_form_record_rewritten_with_changed_answers_is_not_taken_as_written_again(self):
-        from symphron.extraction import Extraction
+    def test_a_form_record_rewritten_with_changed_answers_stops_the_read(self):
+        from symphron.extraction import Extraction, UnknownFormat
         from symphron.extraction import extract as extract_module
 
         question = "Which layout?"
@@ -100,11 +100,9 @@ class FormRewrittenWithNewAnswers(unittest.TestCase):
 
         result = Extraction()
         words = extract_module.ClaudeCodeWords(result)
-        for record in (asking, answered("Landscape"), answered("Portrait")):
-            words.feed(record)
-        self.assertEqual([m.text for m in result.messages], ["Landscape"])
-        self.assertNotIn("written again", result.left_out)
-        self.assertEqual(result.left_out, {"answers whose question is not in this record": 1})
+        with self.assertRaises(UnknownFormat):
+            for record in (asking, answered("Landscape"), answered("Portrait")):
+                words.feed(record)
 
 
 class EmptyPromptContent(unittest.TestCase):

@@ -19,6 +19,9 @@ class _Formatter(logging.Formatter):
         self.human = human
 
     def format(self, record):
+        def one_line(value):
+            return str(value).replace("\r", "\\r").replace("\n", "\\n")
+
         attributes = {
             key: value
             for key, value in record.__dict__.items()
@@ -27,9 +30,9 @@ class _Formatter(logging.Formatter):
         message = record.getMessage()
         level = record.levelname.lower()
         if self.human:
-            line = f"{level} {message}"
+            line = f"{level} {one_line(message)}"
             for key, value in attributes.items():
-                line += f" {key}={value}"
+                line += f" {key}={one_line(value)}"
             return line
         payload = {**attributes, "level": level, "logger": record.name, "message": message}
         return json.dumps(payload, ensure_ascii=False, default=str)

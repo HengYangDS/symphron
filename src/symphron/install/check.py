@@ -192,7 +192,9 @@ def check(
         "runs": [{"name": run.name, "manifest": (run / "manifest.json").exists()} for run in runs],
     }
     if not records and any(
-        state_of == "present" for agent in agents for state_of in agent.get("entries", {}).values()
+        state_of in ("present", "stale")
+        for agent in agents
+        for state_of in agent.get("entries", {}).values()
     ):
         report["record_fix"] = (
             f"agents hold Symphron's entries and no record is in force; declare one with "

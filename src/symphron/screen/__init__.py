@@ -77,6 +77,9 @@ def document(result):
         "state": result.state,
         "command": result.command,
     }
+    for key, _ in result.keys:
+        if key in (*HEADER_KEYS, "problem"):
+            raise ValueError(f"the document key {key!r} is reserved by the header")
     if result.state == "refused":
         problem = result.problem
         payload["problem"] = {
@@ -87,8 +90,6 @@ def document(result):
         }
     else:
         for key, value in result.keys:
-            if key in (*HEADER_KEYS, "problem"):
-                raise ValueError(f"the document key {key!r} is reserved by the header")
             payload[key] = value
     return payload
 

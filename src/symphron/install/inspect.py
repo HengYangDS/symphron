@@ -261,17 +261,27 @@ class Inspect:
         root = self.state / "install" if self.state is not None else None
         if root is None or not root.is_dir():
             return []
-        return sorted(path for path in root.iterdir() if path.is_dir())
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            return []
+        return sorted(path for path in children if path.is_dir() and not path.is_symlink())
 
     def _read_agent(self, name: str) -> Agent:
         spec = ENTRIES[name]
         path = self.home / spec["file"]
-        present = path.exists()
-        text, document, fault = "", None, None
+        try:
+            os.stat(path)
+            present, fault = True, None
+        except FileNotFoundError:
+            present, fault = False, None
+        except OSError as error:
+            present, fault = True, f"{path} cannot be read ({error})"
+        text, document = "", None
         entries = {event: "absent" for event in spec["events"]}
         other: dict[str, str] = {}
         style: object = "—"
-        if present:
+        if present and fault is None:
             try:
                 if spec.get("kind") == "yaml":
                     text = read_text(path)

@@ -211,12 +211,13 @@ def read_claude_code(
     with open(path, "rb") as record:
         record.seek(seek)
         while True:
-            if deadline is not None and position > seek and time.monotonic() >= deadline:
-                reached_end = False
-                break
             line = record.readline()
             if not line.endswith(b"\n"):
                 break  # the end, or a line still being written
+            if deadline is not None and position > seek and time.monotonic() >= deadline:
+                record.seek(position)
+                reached_end = False
+                break
             if line.strip():
                 try:
                     found = reading.loads(line.decode("utf-8"))
