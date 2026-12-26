@@ -16,7 +16,14 @@ from importlib import metadata
 from pathlib import Path
 
 from symphron import reading, screen
-from symphron.record import DESTINATION_USAGE, ITEM_USAGE, destination_command, item_command
+from symphron.record import (
+    DESTINATION_USAGE,
+    ENTRY_USAGE,
+    ITEM_USAGE,
+    destination_command,
+    entry_command,
+    item_command,
+)
 from symphron.screen import Field, Problem, Result, parse_flags
 
 HOOKS = (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"])
@@ -44,6 +51,7 @@ USAGE = (
     + "".join(f"       {line}\n" for line in RECORD_COMMANDS)
     + DESTINATION_USAGE
     + ITEM_USAGE
+    + ENTRY_USAGE
     + "       symphron --version [--json]"
 )
 
@@ -81,7 +89,9 @@ def main(argv: list[str] | None = None) -> int:
         return destination_command(tail, _home(), as_json, out=sys.stdout)
     if words[:1] == ["item"]:
         return item_command(tail, _home(), out=sys.stdout)
-    known = ("--version", "convention", "hook", "install", "record", "destination", "item")
+    if words[:1] == ["entry"]:
+        return entry_command(tail, _home(), out=sys.stdout)
+    known = ("--version", "convention", "hook", "install", "record", "destination", "entry", "item")
     if not words:
         title = "no command is named"
         evidence = "(no arguments)"

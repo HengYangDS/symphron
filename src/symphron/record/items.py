@@ -97,10 +97,10 @@ def _writer(by: object) -> bool:
     return False
 
 
-def _item_rules(entry: dict, label: str) -> None:
+def _item_rules(entry: dict, label: str, fault: type[Exception]) -> None:
     rules = conventions()["body"]
     if entry.get("level") not in rules["levels"]:
-        raise ItemFault(f"{label} has a level the conventions do not know: {entry.get('level')!r}")
+        raise fault(f"{label} has a level the conventions do not know: {entry.get('level')!r}")
     if entry.get("state") not in rules["states"]:
         raise ItemFault(f"{label} has a state the conventions do not know: {entry.get('state')!r}")
     fields = entry.get("fields")

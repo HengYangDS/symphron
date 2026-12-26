@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import reading
 from ..extraction import Cursor
-from . import state, view
+from . import state, view, withdrawals
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,14 @@ class Ledgers:
     @property
     def deliveries(self) -> Path:
         return self.folder / "deliveries.jsonl"
+
+    @property
+    def withdrawals(self) -> Path:
+        return self.folder / "withdrawals.jsonl"
+
+    def withdrawn(self) -> set[tuple[str, str]]:
+        """The (ledger, message id) pairs a withdrawal covers."""
+        return withdrawals.withdrawn(self)
 
     @property
     def status_folder(self) -> Path:

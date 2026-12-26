@@ -235,8 +235,11 @@ def verify_quotes(
     the person's own words or a control reply that holds the quote verbatim, whitespace runs
     collapsed. None when found nowhere. `words`, when given, are the entries already read from
     the words ledger."""
+    gone = ledgers.withdrawn()
     said = []
     for w in entries(ledgers.words) if words is None else words:
+        if ("words", w.get("message_id")) in gone:
+            continue
         if w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
@@ -453,7 +456,12 @@ def read_record(
     require_ledger(ledgers)
     loaded = load(ledgers)
     items = items_of(loaded, latest_texts(ledgers))
-    rows = list(entries(ledgers.words) if words is None else words)
+    gone = ledgers.withdrawn()
+    rows = [
+        row
+        for row in (entries(ledgers.words) if words is None else words)
+        if not (isinstance(row, dict) and ("words", row.get("message_id")) in gone)
+    ]
     latest: dict[str, State] = {}
     for key, state in ledgers.agreement(words=rows).items():
         if key[0] not in latest or key[1] > latest[key[0]].version:

@@ -157,6 +157,8 @@ class RefusedFlags(CliCase, unittest.TestCase):
             " [--agent AGENT --session ID] [--json]",
             "       symphron item list --record NAME [--json]",
             "       symphron item show --record NAME --id ID [--json]",
+            "       symphron entry withdraw --record NAME --ledger words|questions --message ID"
+            " [--agent AGENT --session ID] [--json]",
             "       symphron --version [--json]",
         ]
         self.assertEqual(

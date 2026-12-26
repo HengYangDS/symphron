@@ -85,9 +85,12 @@ def _own_words(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list
     """The person's own typed words, each message once at its first index."""
     seen: set[tuple[str, str]] = set()
     out = []
+    gone = ledgers.withdrawn()
     rows = entries(ledgers.words) if words is None else words
     for index, word in enumerate(rows):
         if not isinstance(word, dict) or not needs_destination(word):
+            continue
+        if ("words", word.get("message_id")) in gone:
             continue
         pair = _identity(word)
         if pair is None:
@@ -288,10 +291,13 @@ def set_destination(
             raise DestinationFault(
                 f"reason {none!r} is not one of the conventions' reasons: {', '.join(reasons)}"
             )
+    gone = ledgers.withdrawn()
     named = [
         word
         for word in entries(ledgers.words)
-        if isinstance(word, dict) and word.get("message_id") == message
+        if isinstance(word, dict)
+        and word.get("message_id") == message
+        and ("words", message) not in gone
     ]
     own = [word for word in named if needs_destination(word)]
     if not named:
