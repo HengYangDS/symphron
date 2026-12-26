@@ -296,12 +296,12 @@ def append(
             for number, (_, entry) in enumerate(committed, start=1):
                 try:
                     identity = key(entry)
+                    if identity is not None:
+                        stored[identity] = entry
                 except (KeyError, TypeError) as error:
                     raise LedgerFault(
                         path, number, f"lacks a field its key needs ({error})"
                     ) from None
-                if identity is not None:
-                    stored[identity] = entry
         new, present = [], 0
         for entry in batch:
             if key is None:
@@ -615,9 +615,15 @@ def store_questions(
     `with_entries` also every entry the question ledger holds after the store."""
     wanted = [shown.entry_for_ledger() for shown in log.questions]
     committed, size = committed_entries(path)
-    stored = (
-        {key: e for _, e in committed if (key := question_key(e)) is not None} if wanted else {}
-    )
+    stored = {}
+    if wanted:
+        for number, (_, entry) in enumerate(committed, start=1):
+            try:
+                identity = question_key(entry)
+                if identity is not None:
+                    stored[identity] = entry
+            except (KeyError, TypeError) as error:
+                raise LedgerFault(path, number, f"lacks a field its key needs ({error})") from None
 
     def present(entry: dict) -> bool:
         known = stored.get(question_key(entry))

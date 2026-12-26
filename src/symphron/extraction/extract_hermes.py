@@ -13,6 +13,7 @@ from symphron import reading
 
 from . import primitives
 from .extraction import Extraction, Read, UnknownFormat
+from .hermes_text import _copy_text, _is_steer, _steered, _text
 
 
 def _columns(db: sqlite3.Connection, table: str, wanted: list[str], agent: str) -> None:
@@ -183,39 +184,6 @@ def _when(row: sqlite3.Row, message_id: str) -> str:
         raise UnknownFormat(msg) from error
 
 
-def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
-    """The text a stored content field holds, and how many of its parts are not text."""
-    if not content.startswith(prefix):
-        return content, 0
-    try:
-        parts = reading.loads(content[len(prefix) :])
-    except json.JSONDecodeError, RecursionError:
-        parts = None
-    if not isinstance(parts, list):
-        msg = f"message {message_id!r} holds structured content that is not a list of parts"
-        raise UnknownFormat(msg)
-    texts = [
-        part
-        for part in parts
-        if isinstance(part, dict)
-        and part.get("type") == "text"
-        and isinstance(part.get("text"), str)
-    ]
-    return primitives.joined_text(texts), len(parts) - len(texts)
-
-
-def _steered(content: str, message_id: str, opening: str, closing: str) -> str:
-    """The person's text inside the client's out-of-band wrapper; any other form stops the run."""
-    head, tail = opening + "\n", "\n" + closing
-    if not (content.startswith(head) and content.endswith(tail)):
-        msg = (
-            f"message {message_id!r} is marked as a mid-turn steer but does not hold the "
-            "client's wrapper exactly"
-        )
-        raise UnknownFormat(msg)
-    return content[len(head) : -len(tail)]
-
-
 def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[dict]:
     """The messages the rows state, one event each, before copies are grouped. A user row is
     returned as origin pending, with the source of its session as a clue; an answer given through
@@ -365,18 +333,6 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
     return events
 
 
-def _copy_text(copy: dict, criteria: dict) -> str:
-    """The text a copy shows the reader: an archived copy of a steer keeps the wrapper though its
-    display kind is gone."""
-    if copy["source"] == "control":
-        return copy["text"]
-    opening, closing = criteria["steer_open"] + "\n", "\n" + criteria["steer_close"]
-    content = copy["content"]
-    if copy["steer"] or (content.startswith(opening) and content.endswith(closing)):
-        return _steered(content, copy["uid"], criteria["steer_open"], criteria["steer_close"])
-    return _text(content, criteria["content_json_prefix"], copy["uid"])[0]
-
-
 def _groups(events: list[dict], sessions: dict) -> dict[tuple, list[dict]]:
     """The copies of each message, in the order they were said."""
     said: dict[tuple, list[dict]] = {}
@@ -437,9 +393,9 @@ def _said(
         if chosen["source"] == "control":
             text, evidence = chosen["text"], chosen["evidence"]
         else:
-            steered = any(copy["steer"] for copy in copies)
+            steered = any(_is_steer(copy, criteria) for copy in copies)
             if steered:
-                marked = next(copy for copy in copies if copy["steer"])
+                marked = next(copy for copy in copies if _is_steer(copy, criteria))
                 text = _steered(
                     marked["content"],
                     chosen["uid"],

@@ -234,7 +234,8 @@ class OfferRepeats(unittest.TestCase):
         with mock.patch("symphron.extraction.incremental.time.monotonic", return_value=2.0):
             found = session.read(DELETE, LATER, deadline=1.0)
             self.assertEqual((found.messages, found.reached_end), ([], False))
-            self.assertLess(session.cursor.offset, end)
+            self.assertEqual(session.cursor.offset, end)
+            self.assertLess(session.cursor.progress, end)
             self.assertEqual(session.read(deadline=1.0).messages, [])
         self.assertEqual([m.message_id for m in session.read().messages], ["n-9"])
         self.assertEqual(session.stored["n-9"], ("own", "Yes", None))

@@ -230,6 +230,23 @@ class CommittedRows(Base):
     def test_a_question_key_skips_an_entry_of_another_kind(self):
         self.assertIsNone(question_key({"kind": "words", "agent": "a"}))
 
+    def test_an_unhashable_key_value_in_a_committed_row_is_a_ledger_fault(self):
+        append(
+            self.ledgers.words,
+            [
+                {
+                    "kind": "words",
+                    "agent": "a",
+                    "session": ["s"],
+                    "message_id": "m",
+                    "timestamp": "t",
+                    "text": "x",
+                }
+            ],
+        )
+        with self.assertRaises(LedgerFault):
+            append(self.ledgers.words, [said("hi", 1, "m-2")], key=word_key)
+
 
 class Readings(Base):
     def test_a_reading_row_without_its_text_is_an_item_fault(self):

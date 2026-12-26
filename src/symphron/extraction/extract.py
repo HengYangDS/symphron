@@ -74,12 +74,17 @@ def _typed_user_turn(record: dict, criteria: dict, reminder: re.Pattern) -> str 
     """The typed text of a user-role record that starts a turn, or None when it is not one: the
     person's own or pending text, the client's reminders taken out, no tool result, not a
     generated record and not a mark the client writes."""
-    if record.get("type") != "user" or record.get("isMeta") or record.get("isCompactSummary"):
-        return None
     if record.get("turnOrigin") in set(criteria["generated_turn_origins"]):
         return None
-    message = record.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
+    queued = record.get("attachment") if record.get("type") == "attachment" else None
+    if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:
+        record = {**record, "origin": queued.get("origin"), "isMeta": False}
+        content = queued.get("prompt")
+    else:
+        if record.get("type") != "user" or record.get("isMeta") or record.get("isCompactSummary"):
+            return None
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
     if not (
         isinstance(content, str)
         or isinstance(content, list)

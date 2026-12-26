@@ -134,8 +134,6 @@ def emit_hook(output, out=None):
     if not output:
         return
     out = sys.stdout if out is None else out
-    if out is None:
-        return
     try:
         _write_text(out, json.dumps(output, indent=2, ensure_ascii=False) + "\n")
     except Exception:

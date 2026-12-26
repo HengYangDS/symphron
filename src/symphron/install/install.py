@@ -192,7 +192,11 @@ def _plan_agents(home: Path, reply_form: Path | None, body: str | None = None) -
             state_text = "not requested"
         elif not block.exists:
             state_text = "would create"
-        elif block.state == "present" and body is not None and block.body == body.strip():
+        elif (
+            block.state == "present"
+            and body is not None
+            and _with_block(block.text, body) == block.text
+        ):
             state_text = "present"
         else:
             state_text = {

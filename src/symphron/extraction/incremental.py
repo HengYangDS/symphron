@@ -34,6 +34,8 @@ class Cursor:
     words: dict = field(default_factory=dict)
     questions: dict = field(default_factory=dict)
     stored: tuple[int, int, str] = (0, 0, "")
+    replay: str = ""
+    progress: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -43,6 +45,8 @@ class Cursor:
             "words": self.words,
             "questions": self.questions,
             "stored": self.stored,
+            "replay": self.replay,
+            "progress": self.progress,
         }
 
     @classmethod
@@ -54,6 +58,8 @@ class Cursor:
             dict(kept.get("words") or {}),
             dict(kept.get("questions") or {}),
             tuple(kept.get("stored") or cls.stored),
+            str(kept.get("replay") or ""),
+            int(kept.get("progress") or 0),
         )
 
 
@@ -158,45 +164,54 @@ def read_claude_code(
     start = cursor if cursor is not None and still_there(path, cursor, size) else Cursor()
     # A walker whose state has no `seen` came from a version that kept no marks: its state is
     # rebuilt by replaying the lines before the cursor, and what was stored then is not returned.
-    words_old = bool(start.offset) and "seen" not in start.words
-    questions_old = bool(start.offset) and "seen" not in start.questions
+    resuming = bool(start.replay)
     stored_end = start.stored[0]
-    if (words_old or questions_old) and not stored_end:
+    legacy = bool(stored_end)
+    missing_words = bool(start.offset) and "seen" not in start.words
+    missing_questions = bool(start.offset) and (
+        "seen" not in start.questions or (legacy and not start.questions.get("seen"))
+    )
+    if not resuming and (missing_words or missing_questions) and not stored_end:
         stored_end = start.offset
-        start = Cursor(
-            start.offset,
-            start.last_length,
-            start.last_sha256,
-            start.words,
-            start.questions,
-            (start.offset, start.last_length, start.last_sha256),
-        )
-    replay = 0 if stored_end else start.offset
-    after = Cursor(start.offset, start.last_length, start.last_sha256, stored=start.stored)
+        legacy = True
+    if resuming:
+        replay_words_on = start.replay in ("words", "both")
+        replay_questions_on = start.replay in ("questions", "both")
+        seek = start.progress
+    else:
+        replay_words_on = missing_words
+        replay_questions_on = missing_questions
+        seek = 0 if stored_end and (missing_words or missing_questions) else start.offset
+    if not (replay_words_on or replay_questions_on):
+        stored_end = 0  # nothing to replay: an old boundary has no more work
+    boundary = (
+        start.stored if start.stored[0] else (start.offset, start.last_length, start.last_sha256)
+    )
+    after = Cursor(start.offset, start.last_length, start.last_sha256)
     extraction, log = Extraction(), QuestionLog()
     words = ClaudeCodeWords(extraction, start.words)
     questions = ClaudeCodeQuestions(log, start.questions)
+    replay_words = (
+        ClaudeCodeWords(Extraction(), start.words if resuming else {}) if replay_words_on else None
+    )
     replay_questions = (
-        ClaudeCodeQuestions(QuestionLog(), {"held": list(start.questions.get("held") or [])})
-        if questions_old
+        ClaudeCodeQuestions(QuestionLog(), start.questions if resuming else {})
+        if replay_questions_on
         else None
     )
-    replaying = bool(stored_end)
 
-    def settle() -> None:
-        nonlocal questions, replaying
-        if not replaying:
-            return
+    def finish_replay() -> None:
+        nonlocal words, questions
+        if replay_words is not None:
+            words = ClaudeCodeWords(extraction, replay_words.state())
         if replay_questions is not None:
             questions = ClaudeCodeQuestions(log, replay_questions.state())
-        after.stored = (0, 0, "")
-        replaying = False
 
-    unreadable, reached_end, position = 0, True, replay
+    unreadable, reached_end, position, last_line = 0, True, seek, b""
     with open(path, "rb") as record:
-        record.seek(replay)
+        record.seek(seek)
         while True:
-            if deadline is not None and position > replay and time.monotonic() >= deadline:
+            if deadline is not None and position > seek and time.monotonic() >= deadline:
                 reached_end = False
                 break
             line = record.readline()
@@ -207,29 +222,55 @@ def read_claude_code(
                     found = reading.loads(line.decode("utf-8"))
                 except ValueError, RecursionError:
                     found = None
-                if position < stored_end:
-                    if isinstance(found, dict):
-                        words.result = Extraction()  # stored already: dropped
-                        words.feed(found)
-                        words.result = extraction
-                        if replay_questions is not None:
-                            replay_questions.feed(found)
-                elif isinstance(found, dict):
-                    if not words.feed(found):
-                        questions.feed(found)
-                else:
-                    unreadable += 1
+            else:
+                found = None
+            if stored_end and position < stored_end:
+                if isinstance(found, dict):
+                    if replay_words is not None:
+                        replay_words.feed(found)
+                    if replay_questions is not None:
+                        replay_questions.feed(found)
+            elif isinstance(found, dict) and line.strip():
+                if not words.feed(found):
+                    questions.feed(found)
+            elif line.strip():
+                unreadable += 1
             position += len(line)
-            after.offset = position
-            after.last_length, after.last_sha256 = len(line), hashlib.sha256(line).hexdigest()
-            if replaying and position >= stored_end:
-                settle()
-    if replaying and replay_questions is not None:
-        questions = ClaudeCodeQuestions(log, replay_questions.state())
-        after.questions = start.questions  # the next read replays this prefix again
+            last_line = line
+            if stored_end and position >= stored_end:
+                finish_replay()
+                stored_end = 0
+                after.stored = (0, 0, "")
+                after.replay = ""
+                after.progress = 0
+    if stored_end:
+        after.replay = (
+            "both"
+            if replay_words is not None and replay_questions is not None
+            else "words"
+            if replay_words is not None
+            else "questions"
+        )
+        after.progress = position
+        after.words = replay_words.state() if replay_words is not None else start.words
+        after.questions = (
+            replay_questions.state() if replay_questions is not None else start.questions
+        )
+        after.stored = boundary
+        after.offset, after.last_length, after.last_sha256 = (
+            start.offset,
+            start.last_length,
+            start.last_sha256,
+        )
     else:
+        after.offset = position
+        if last_line:
+            after.last_length, after.last_sha256 = (
+                len(last_line),
+                hashlib.sha256(last_line).hexdigest(),
+            )
+        after.words = words.state()
         after.questions = questions.state()
-    after.words = words.state()
     return SessionRead(
         extraction.messages,
         log.questions,
