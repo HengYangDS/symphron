@@ -2,8 +2,8 @@
 
 - [x] 1.1 Set `VERSION` to `0.10.6`; done when `tests/test_packaging.py` passes.
 - [x] 1.2 Add a `[0.10.6]` section dated 2026-12-26 to `CHANGELOG.md` under `[Unreleased]`,
-  naming the Changes since `0.10.5` that a person notices; done when `[Unreleased]` is empty
-  and the Markdown gates pass.
+      naming the Changes since `0.10.5` that a person notices; done when `[Unreleased]` is empty
+      and the Markdown gates pass.
 
 ## 2. Verification
 
