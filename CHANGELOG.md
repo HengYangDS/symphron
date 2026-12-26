@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-26
+
 ### Changed
 
 - The repository runs ETHOS 0.3.0-beta.1: `.config/mise/config.toml` declares it in place of
@@ -12,6 +14,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   third-party tools move to the latest stable releases the 24-hour age admits: uv 0.14.0, ruff
   0.17.8, OpenSpec 2.4.2; `uv.lock` moves pygments to 2.21.1. No requirement of a specification
   changes (`skip_specs`).
+
+### Fixed
+
+- Command line and screen: output to a closed pipe ends silently; `symphron hook` exits 0 when
+  its standard input is closed or unreadable; `NO_COLOR` set to any value disables colour; a JSON
+  log line keeps its own level, logger and message over extra attributes; `record render` and
+  `record import` on an expired record name `record extend`; the top-level usage names
+  `record init`'s flags; `wrap` adds no empty line at width 1; `record status` names the record
+  in its import hint.
+- Install: the Hermes hook reader refuses a flow-mapping list item it cannot read; an uninstall
+  on a drifted JSON hooks file writes only when removing Symphron's entries changed it and keeps
+  empty lists, objects and matcher groups; `hooks: null` is refused; apply computes its write
+  from the bytes it backs up; a declared entry with extra keys is stale; a non-directory install
+  state folder is reported; an absent reply-form block reports both hashes; a broken allowlist
+  symlink is unreadable; an uninstall removes a folder it created; a failed apply keeps the
+  original error; shell words before a command name it.
+- Record: `append` skips entries of another kind; importing a body with no items creates the
+  items ledger, and a failed first import leaves nothing that blocks a retry; the destination
+  mark is written in one step and an unreadable mark is a fault; destinations are listed oldest
+  first by time; the body backup is owner-only; `item show` prints the item when the agreement
+  ledger cannot be read; an empty `--agent` or `--session` is refused; `record status` names
+  rows behind a stopped update and binds same-timestamp restatements to the right one.
+- Extraction: control offers in unshown assistant records are ignored; client versions are
+  counted on every record kind that carries one; Codex continued reads detect message and
+  completed-item id collisions; a non-object origin stops; a Hermes text part without a string
+  text is counted as not text; Codex records the turn clue for every message kind; a plain-text
+  question written again after a read is not logged again; a Hermes control row without
+  responses counts nothing; a Hermes user row without a message uid stops; an empty content list
+  is not a prompt.
+- View and delivery: a prompt path with a NUL byte is skipped; an indented grammar field after
+  an open field is read as its own field; a held file with a non-string prompt is dropped; a
+  running status without a readable start time reports that it cannot be read.
 
 ## [0.10.4] - 2026-12-26
 
