@@ -8,4 +8,4 @@
 ## 2. Verification
 
 - [x] 2.1 Check the repository; done when the commands of `mise run check` pass.
-- [ ] 2.2 Run the readiness proof on the committed head; done when it reports pass.
+- [x] 2.2 Run the readiness proof on the committed head; done when it reports pass.
