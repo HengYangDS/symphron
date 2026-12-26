@@ -1,5 +1,6 @@
 """Command line, screen and reading edge cases the fourth audit found."""
 
+import datetime as dt
 import io
 import json
 import os
@@ -219,7 +220,8 @@ class Stamps(unittest.TestCase):
         self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
         self.assertEqual(registry.STAMP, reading.STAMP)
         self.assertEqual(item_commands.STAMP, reading.STAMP)
-        self.assertIn(stamp[:10], registry.local_time(stamp))
+        expected = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
+        self.assertEqual(registry.local_time(stamp), expected.isoformat(sep=" "))
 
 
 class FlagParser(unittest.TestCase):
