@@ -7,10 +7,13 @@ from .destinations import (
     DestinationFault,
     listing,
     set_destination,
+    undestined,
 )
 from .destinations import (
     command as destination_command,
 )
+from .entry_cli import ENTRY_USAGE
+from .entry_cli import command as entry_command
 from .item_cli import ITEM_USAGE
 from .item_cli import command as item_command
 from .item_commands import (
@@ -75,13 +78,16 @@ from .view import (
     read_record,
     verify_quotes,
 )
+from .withdrawals import EntryFault, withdraw_entry, withdrawn
 
 __all__ = [
     "BodyFault",
     "DESTINATION_USAGE",
+    "ENTRY_USAGE",
     "ITEM_USAGE",
     "ConfigFault",
     "DestinationFault",
+    "EntryFault",
     "Item",
     "ItemFault",
     "LedgerBusy",
@@ -112,6 +118,7 @@ __all__ = [
     "compute",
     "declare",
     "destination_command",
+    "entry_command",
     "entries",
     "extend",
     "in_force",
@@ -141,7 +148,10 @@ __all__ = [
     "store_questions",
     "store_readings",
     "store_words",
+    "undestined",
     "verify",
+    "withdraw_entry",
+    "withdrawn",
     "verify_quotes",
     "withdraw",
     "word_key",

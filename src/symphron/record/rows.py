@@ -74,7 +74,7 @@ class Row:
     text: str | None = None
     time: str = "timestamp"
     optional_text: tuple[str, ...] = ()
-    check: Callable[[dict, str], None] | None = None
+    check: Callable[[dict, str, type[Exception]], None] | None = None
     non_blank: bool = (
         False  # the text must hold more than spaces; words and questions need only be non-empty
     )
@@ -110,7 +110,7 @@ def check_row(row: object, where: str, rules: Row, fault: type[Exception]) -> da
         if name in row and not (isinstance(row[name], str) and row[name]):
             raise fault(f"{where} has a {name} that is not a text")
     if rules.check is not None:
-        rules.check(row, where)
+        rules.check(row, where, fault)
     return moment(row.get(rules.time), where, fault)
 
 
@@ -125,13 +125,44 @@ def checked_rows(rows: list[dict], rules: Row, fault: type[Exception]) -> list[d
     return out
 
 
-def _question_row(row: dict, where: str) -> None:
+def _question_row(row: dict, where: str, fault: type[Exception]) -> None:
     if row.get("kind") not in ("question", "restatement"):
-        raise StateFault(f"{where} has a kind that is neither question nor restatement")
+        raise fault(f"{where} has a kind that is neither question nor restatement")
     for name in ("control", "call_id"):
         if name in row and not (isinstance(row[name], str) and row[name]):
-            raise StateFault(f"{where} has a {name} that is not a non-empty text")
+            raise fault(f"{where} has a {name} that is not a non-empty text")
 
 
 WORDS_ROW = Row("words", required=WORDS_FIELDS, text="text")
 QUESTION_ROW = Row("question-log", required=QUESTION_FIELDS, text="text", check=_question_row)
+WITHDRAWAL_LEDGERS = ("words", "questions")
+WITHDRAWAL_FIELDS = {
+    "kind": str,
+    "ledger": str,
+    "message_id": str,
+    "at": str,
+    "by": dict,
+}
+
+
+def writer_ok(by: object) -> bool:
+    """Whether a writer is the person or an agent and its session."""
+    if by == {"person": True}:
+        return True
+    return (
+        isinstance(by, dict)
+        and set(by) == {"agent", "session"}
+        and all(isinstance(value, str) and value for value in by.values())
+    )
+
+
+def _withdrawal(row: dict, where: str, fault: type[Exception]) -> None:
+    if row["kind"] != "withdrawal":
+        raise fault(f"{where} is not a withdrawal")
+    if row["ledger"] not in WITHDRAWAL_LEDGERS:
+        raise fault(f"{where} names a ledger that is not one of: {', '.join(WITHDRAWAL_LEDGERS)}")
+    if not writer_ok(row["by"]):
+        raise fault(f"{where} has a writer that is neither the person nor an agent and session")
+
+
+WITHDRAWAL_ROW = Row("withdrawal", required=WITHDRAWAL_FIELDS, time="at", check=_withdrawal)

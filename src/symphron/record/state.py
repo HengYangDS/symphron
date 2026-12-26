@@ -118,10 +118,10 @@ def reading_key(entry: dict) -> tuple | None:
     return ("reading", entry["entry"], entry["version"])
 
 
-def _reading_quotes(row: dict, where: str) -> None:
+def _reading_quotes(row: dict, where: str, fault: type[Exception]) -> None:
     quotes = row.get("quotes", [])
     if not (isinstance(quotes, list) and all(isinstance(q, str) and q for q in quotes)):
-        raise StateFault(f"{where} has quotes that are not a list of records")
+        raise fault(f"{where} has quotes that are not a list of records")
 
 
 READING_ROW = Row(
@@ -184,13 +184,26 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
         for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
     )
     form_pairs, form_agents = form_controls()
-    word_rows = list(entries(ledgers.words) if words is None else words)
+    gone = ledgers.withdrawn()
+    word_rows = [
+        row
+        for row in (entries(ledgers.words) if words is None else words)
+        if not (isinstance(row, dict) and ("words", row.get("message_id")) in gone)
+    ]
     words = sorted(
         checked_rows(word_rows, WORDS_ROW, StateFault),
         key=lambda w: w["_at"],
     )
     shown = sorted(
-        checked_rows(list(entries(ledgers.questions)), QUESTION_ROW, StateFault),
+        checked_rows(
+            [
+                row
+                for row in entries(ledgers.questions)
+                if not (isinstance(row, dict) and ("questions", row.get("message_id")) in gone)
+            ],
+            QUESTION_ROW,
+            StateFault,
+        ),
         key=lambda s: (s["_at"], s["position"]),
     )
     for item in shown:
