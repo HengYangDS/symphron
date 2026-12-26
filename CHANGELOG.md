@@ -4,6 +4,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-26
+
+### Fixed
+
+- Command line, screen and reading: a lone surrogate in output is written as U+FFFD; a hook
+  exits 0 when its input is closed and when its output or import fails; empty `--body`,
+  `--scope` and `--name` values and repeated single-valued flags are refused; `wrap` adds no
+  empty line at a leading space; the install usage line is written once; tab stops count in
+  `display_width`.
+- Record and delivery: `standing` orders words by instant; a cut item is not named by `changes`;
+  the latest restatement is chosen by time and position; `Approval` destinations with a NUL or
+  without `to` are refused; `item add --reading` names its impact when the reading fails;
+  `--json` is accepted before the command; a malformed `SessionStart` source changes nothing.
+- Install: a carrier read error is refused; a Hermes flow continuation or duplicate field is
+  refused; option operands are never named as the program; an unknown manifest kind is refused;
+  an uninstall keeps a pre-existing empty `hooks`; a non-canonical reply-form block is reported
+  as a replacement by both plan and apply.
+- Extraction: an old cursor rebuilds both walkers' marks and resumes an interrupted replay;
+  queued prompts finish hanging questions; `turn_ended` compares instants; a dismissed form
+  without answers is counted; Hermes `_said` compares displayed text and unwraps refused copies;
+  `hermes_chats` includes typed display kinds; the Codex goal clue names the turn trigger.
+
 ## [0.10.5] - 2026-12-26
 
 ### Changed
