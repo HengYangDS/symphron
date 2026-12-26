@@ -81,6 +81,67 @@ class QuestionsAcrossReads(unittest.TestCase):
         self.assertEqual(second.questions, [])
 
 
+class FormRewrittenWithNewAnswers(unittest.TestCase):
+    def test_a_form_record_rewritten_with_changed_answers_is_not_taken_as_written_again(self):
+        from symphron.extraction import Extraction
+        from symphron.extraction import extract as extract_module
+
+        question = "Which layout?"
+        asking = claude_code.assistant_tool_use(
+            "AskUserQuestion", "t-1", {"questions": [{"question": question}]}
+        )
+
+        def answered(text):
+            return claude_code.user(
+                [{"type": "tool_result", "tool_use_id": "t-1", "content": "ok"}],
+                "u-5",
+                toolUseResult={"answers": {question: text}},
+            )
+
+        result = Extraction()
+        words = extract_module.ClaudeCodeWords(result)
+        for record in (asking, answered("Landscape"), answered("Portrait")):
+            words.feed(record)
+        self.assertEqual([m.text for m in result.messages], ["Landscape"])
+        self.assertNotIn("written again", result.left_out)
+        self.assertEqual(result.left_out, {"answers whose question is not in this record": 1})
+
+
+class EmptyPromptContent(unittest.TestCase):
+    def test_a_user_record_with_an_empty_content_list_does_not_end_a_held_question(self):
+        asked = assistant(
+            "a-1",
+            [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "mcp__ccd_turn__wrap_up",
+                    "input": {
+                        "recap": "Done.",
+                        "ask": "Rename it?",
+                        "actions": [{"label": "Yes"}],
+                    },
+                }
+            ],
+        )
+        empty = {
+            "type": "user",
+            "uuid": "u-1",
+            "sessionId": SESSION,
+            "timestamp": "2031-01-02T03:04:06.000Z",
+            "message": {"role": "user", "content": []},
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.jsonl"
+            path.write_text(json.dumps(asked) + "\n", encoding="utf-8")
+            first = read_claude_code(path)
+            with path.open("a", encoding="utf-8") as log:
+                log.write(json.dumps(empty) + "\n")
+            second = read_claude_code(path, first.cursor)
+        self.assertEqual([q.text for q in first.questions], [])
+        self.assertEqual([q.text for q in second.questions], [])
+
+
 class CodexEdges(CodexCase):
     def test_a_later_goal_message_says_it_was_not_the_first_of_its_turn(self):
         first = stated("One.", "m-i-1")

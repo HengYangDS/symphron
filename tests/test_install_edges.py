@@ -1,6 +1,7 @@
 """Install behaviour on edge inputs the third audit found: a structure it must refuse, entries it
 must preserve, and files it must leave as they are."""
 
+import hashlib
 import json
 import shutil
 import unittest
@@ -26,6 +27,20 @@ class HermesFlowItem(InstallCase):
         self.assertEqual((self.home / ".hermes/config.yaml").read_bytes(), before)
         planned = next(a for a in plan(self.home)["agents"] if a["name"] == "hermes")
         self.assertEqual(planned["status"], "refused")
+
+    def test_another_events_flow_item_does_not_refuse_the_file(self):
+        text = (
+            "hooks:\n"
+            "  pre_llm_call:\n"
+            "    - command: 'symphron hook hermes'\n"
+            "      timeout: 15\n"
+            "  other_event:\n"
+            "    - {command: 'other tool'}\n"
+        )
+        self.write(".hermes/config.yaml", text)
+        planned = next(a for a in plan(self.home)["agents"] if a["name"] == "hermes")
+        self.assertFalse(planned["status"].startswith("refused"), planned)
+        self.assertEqual(planned["entries"]["pre_llm_call"], "present")
 
 
 class DriftAndPreservation(InstallCase):
@@ -97,8 +112,10 @@ class ReplyFormVerdict(InstallCase):
         codex = next(a for a in report["agents"] if a["name"] == "codex")
         verdict = codex["reply_form_check"]
         self.assertEqual(verdict["state"], "absent")
-        self.assertIn("source", verdict)
-        self.assertEqual(verdict["block"], "absent")
+        empty = "sha256:" + hashlib.sha256(b"").hexdigest()
+        self.assertEqual(verdict["block"], empty)
+        self.assertTrue(verdict["source"].startswith("sha256:"))
+        self.assertNotEqual(verdict["source"], empty)
 
 
 class BrokenAllowlist(InstallCase):

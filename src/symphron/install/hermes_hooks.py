@@ -162,11 +162,16 @@ def _items(
     return spans
 
 
-def _item_fields(lines: list[str], first: int, last: int, path: Path, event: str) -> list[str]:
+def _item_fields(
+    lines: list[str], first: int, last: int, path: Path, event: str, *, strict: bool = True
+) -> list[str]:
     """The top-level fields of one list item: the text after the dash, and the lines indented two
-    spaces past the dash. A flow-style item is refused: this editor reads only block mappings."""
+    spaces past the dash. A flow-style item is refused: this editor reads only block mappings; a
+    lenient scan skips it, since it names another program in an event this editor does not write."""
     inline = lines[first][len(ITEM_INDENT) + 1 :].strip()
     if inline[:1] in ("{", "["):
+        if not strict:
+            return []
         raise InstallFault(f"{path}'s `{event}` holds a flow-style item this editor cannot read")
     fields = [inline] if inline and not inline.startswith("#") else []
     for line in lines[first + 1 : last]:
@@ -198,8 +203,10 @@ def _field(fields: list[str], name: str) -> str | None:
     return None
 
 
-def _span_command(lines: list[str], span: tuple[int, int], path: Path, event: str) -> str | None:
-    return _field(_item_fields(lines, *span, path, event), "command")
+def _span_command(
+    lines: list[str], span: tuple[int, int], path: Path, event: str, *, strict: bool = True
+) -> str | None:
+    return _field(_item_fields(lines, *span, path, event, strict=strict), "command")
 
 
 def states(text: str, path: Path, events: dict, command: str, timeout: int) -> dict[str, str]:
@@ -253,7 +260,7 @@ def other_commands(text: str, path: Path, command: str) -> dict[str, str]:
         first, stop = _event_area(lines, begin, end, key)
         names = set()
         for span in _items(lines, first, stop, path, event, strict=False):
-            value = _span_command(lines, span, path, event)
+            value = _span_command(lines, span, path, event, strict=False)
             if value and value != command:
                 names.add(entry_name.program(value))
         if names:

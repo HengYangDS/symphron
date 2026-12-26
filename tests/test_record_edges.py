@@ -1,6 +1,7 @@
 """Record-core edge cases the third audit found: entries of another kind, empty imports, a partial
 destination mark, ordering, a backup's mode and status fields."""
 
+import errno
 import io
 import json
 import tempfile
@@ -12,6 +13,7 @@ from unittest import mock
 from symphron.cli import main
 from symphron.record import (
     DestinationFault,
+    ItemFault,
     Ledgers,
     add,
     adopt,
@@ -97,6 +99,23 @@ class EmptyImport(unittest.TestCase):
             self.assertEqual([p for p in root.iterdir() if p.name.startswith(".")], [])
             self.assertEqual(adopt(ledgers, body, "2026-12-26T00:00:00Z"), 1)
 
+    def test_a_failure_after_the_body_was_replaced_puts_the_body_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            body = root / "record.md"
+            body.write_text("Just prose, no items.\n", encoding="utf-8")
+            ledgers = Ledgers(root / "records" / "invented")
+            with mock.patch(
+                "symphron.record.item_commands.update_declared",
+                side_effect=ItemFault("cannot write the note"),
+            ):
+                with self.assertRaises(ItemFault):
+                    adopt(ledgers, body, "2026-12-26T00:00:00Z")
+            self.assertEqual(body.read_text(encoding="utf-8"), "Just prose, no items.\n")
+            self.assertFalse(ledgers.original.exists())
+            self.assertFalse(ledgers.items.exists())
+            self.assertEqual(adopt(ledgers, body, "2026-12-26T00:00:00Z"), 0)
+
     def test_the_backup_body_is_owner_only(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -121,6 +140,33 @@ class DestinationMark(unittest.TestCase):
             ledgers = Ledgers(Path(folder))
             append(ledgers.words, [word("m-1", "one")])
             destinations.mark(ledgers)
+            self.assertEqual(
+                json.loads(ledgers.destination_mark.read_text(encoding="utf-8"))["after"], 1
+            )
+            self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith(".")], [])
+
+    def test_a_mark_another_writer_made_first_leaves_no_scratch_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            append(ledgers.words, [word("m-1", "one")])
+
+            def racing(src, dst):
+                Path(dst).write_text('{"after": 0}\n', encoding="utf-8")
+                raise FileExistsError(errno.EEXIST, "exists")
+
+            with mock.patch("symphron.record.destinations.os.link", side_effect=racing):
+                destinations.mark(ledgers)
+            self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith(".")], [])
+
+    def test_a_filesystem_without_links_still_gets_the_mark_whole(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            append(ledgers.words, [word("m-1", "one")])
+            with mock.patch(
+                "symphron.record.destinations.os.link",
+                side_effect=OSError(errno.EPERM, "no hard links"),
+            ):
+                destinations.mark(ledgers)
             self.assertEqual(
                 json.loads(ledgers.destination_mark.read_text(encoding="utf-8"))["after"], 1
             )

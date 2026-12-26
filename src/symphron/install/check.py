@@ -73,7 +73,7 @@ def _compared(
             "state": "absent",
             "file": str(file),
             "source": _digest(source.strip()),
-            "block": "absent",
+            "block": _digest(""),
         }
     same = block.strip() == source.strip()
     verdict = {

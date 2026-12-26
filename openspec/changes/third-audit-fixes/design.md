@@ -36,3 +36,26 @@ Nice-to-have findings that are one-place corrections are fixed too.
   that was previously present; the plan and check say why, and apply rewrites the declared one.
 - `record render` and `record import` on an expired record now name `record extend` in the fix;
   the refusal and exit code are unchanged.
+
+## Independent review findings and answers
+
+The independent review of `d17ebad` raised five findings; all are answered:
+
+1. **An absent reply-form block reported the literal `absent` as its block hash.** Fixed:
+   `_compared` in `install/check.py` reports the sha256 of the empty block beside the source
+   hash. Test: `test_an_absent_block_reports_both_hashes`.
+2. **The lenient Hermes scan refused a flow-style item in another program's event.** Fixed:
+   `_item_fields` and `_span_command` take `strict`; `other_commands` skips a flow-style item
+   instead of refusing the file. Test: `test_another_events_flow_item_does_not_refuse_the_file`.
+3. **A no-item import failing after the body was replaced deleted its only backup.** Fixed:
+   `_discard_before_commit` puts the original body back before removing the backup and the
+   empty ledger, and keeps the backup if the body cannot be written. Test:
+   `test_a_failure_after_the_body_was_replaced_puts_the_body_back`.
+4. **The destination mark leaked a scratch file when another writer won the race, and failed on
+   filesystems without hard links.** Fixed: the scratch file is removed in `finally`; an
+   unsupported-link error falls back to one exclusive create. Tests:
+   `test_a_mark_another_writer_made_first_leaves_no_scratch_file` and
+   `test_a_filesystem_without_links_still_gets_the_mark_whole`.
+5. **Four fixed behaviours had no test.** Added tests for the same-timestamp restatement
+   identity, the `behind_rows` status text, a rewritten form with changed answers and a user
+   record with an empty content list.
