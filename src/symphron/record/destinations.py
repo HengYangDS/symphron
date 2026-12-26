@@ -5,6 +5,7 @@ obvious ones at the end of a turn."""
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import json
 import os
 import tempfile
@@ -139,10 +140,20 @@ def mark(ledgers: Ledgers) -> None:
             os.link(scratch_path, path)
         except FileExistsError:
             return
-    except BaseException:
+        except OSError as error:
+            if error.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+            # no hard links here: create the mark empty and write it in one exclusive open
+            try:
+                exclusive = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                return
+            with os.fdopen(exclusive, "wb") as out:
+                out.write(content)
+                out.flush()
+                os.fsync(out.fileno())
+    finally:
         scratch_path.unlink(missing_ok=True)
-        raise
-    scratch_path.unlink(missing_ok=True)
 
 
 def _after(ledgers: Ledgers, count: int) -> int:

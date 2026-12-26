@@ -237,6 +237,11 @@ class ReportingTheRecord(Case):
             )
         )
 
+    def test_a_running_update_with_rows_behind_names_how_many(self):
+        running = {"state": "running", "started_at": "2031-01-01T18:30:00Z", "behind_rows": 3}
+        out = self.status_in_zone(running, "2031-01-01T18:20:00Z")
+        self.assertIn("3 rows still to be read", field(out, "ledger update"))
+
     def test_a_stored_time_the_hook_did_not_stamp_is_shown_as_stored(self):
         out = self.status_in_zone({"state": "done", "updated_at": "yesterday"}, "2031-01-01 18:20")
         self.assertEqual(

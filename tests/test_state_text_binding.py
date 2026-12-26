@@ -278,6 +278,17 @@ class TextBinding(unittest.TestCase):
         )
         self.assertEqual(self.state().state, "awaiting answer")
 
+    def test_a_rejection_after_a_repeated_restatement_identity_blocks_promotion(self):
+        row = restated("我这样理解：Keep the old name.", 2, "rec-a1")
+        append(self.ledgers.questions, [row, row])
+        self.ledgers.add(
+            words=[
+                said("不认可", 4, "rec-w2"),
+                *[said(f"another thing {n}", 5 + n, f"rec-x{n}") for n in range(5)],
+            ]
+        )
+        self.assertEqual(self.state().state, "awaiting answer")
+
     def test_a_session_restatement_with_a_phrase_inside_its_reading_binds_through_extraction(self):
         self.ledgers.readings.unlink()
         self.ledgers.readings.with_name("readings.jsonl.head").unlink()

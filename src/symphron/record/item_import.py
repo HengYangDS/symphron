@@ -117,19 +117,24 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
         try:
             _apply(ledgers, body_path, items, texts, batch, readings_pairs, now, staged=staged)
         except BaseException:
-            _discard_before_commit(ledgers, original)
+            _discard_before_commit(ledgers, original, body_path, data)
             raise
     return len(batch)
 
 
-def _discard_before_commit(ledgers: Ledgers, original: Path) -> None:
-    """After a failed import, remove the backup and the ledgers the run created when no item was
-    committed, so the import can run again and the record reads as not imported."""
+def _discard_before_commit(ledgers: Ledgers, original: Path, body_path: Path, data: bytes) -> None:
+    """After a failed import, put the body back and remove the backup and the ledgers the run
+    created when no item was committed, so the import can run again and the record reads as not
+    imported. A backup whose body cannot be put back is kept."""
     try:
         committed, _ = committed_entries(ledgers.items)
     except OSError, ValueError, Exception:
         committed = []
     if committed:
+        return
+    try:
+        body_path.write_bytes(data)
+    except OSError:
         return
     original.unlink(missing_ok=True)
     for path in (ledgers.items, ledgers.items.with_name(ledgers.items.name + ".head")):
