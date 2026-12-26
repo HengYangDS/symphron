@@ -273,6 +273,14 @@ class JsonAsValue(RunCase, unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out)["command"], "symphron item show")
 
+    def test_the_json_switch_before_the_command_is_a_document(self):
+        code, out = self.run_cli("--json", "item", "show", "--record", "invented", "--id", "G-1")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["command"], "symphron item show")
+        code, out = self.run_cli("record", "--json", "status")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out)["command"], "symphron record status")
+
 
 class DisplayWidth(unittest.TestCase):
     def test_a_tab_counts_to_the_next_tab_stop_and_escapes_take_no_room(self):

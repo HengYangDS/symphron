@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from local_zone import local_zone
 from test_state import at, said
@@ -100,6 +101,9 @@ class NonTextSource(unittest.TestCase):
             "prompt": "hello",
         }
         self.assertIsNone(handle(prompt, home))
+        with mock.patch("symphron.delivery.session_state.forget") as forget:
+            self.assertIsNone(handle(start, home))
+        forget.assert_not_called()
         (home / "config.toml").write_text("[[record]\nname = 1\n", encoding="utf-8")
         self.assertIsNotNone(handle(start | {"source": "startup"}, home))
 

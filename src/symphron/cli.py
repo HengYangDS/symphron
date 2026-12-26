@@ -63,14 +63,15 @@ def main(argv: list[str] | None = None) -> int:
         return _version(as_json)
     if words == ["convention"]:
         return _convention(as_json)
-    if argv[:1] == ["install"]:
-        return _install(argv[1:])
-    if argv[:1] == ["record"]:
-        return _record(argv[1:])
-    if argv[:1] == ["destination"]:
-        return destination_command(argv[1:], _home(), as_json, out=sys.stdout)
-    if argv[:1] == ["item"]:
-        return item_command(argv[1:], _home(), out=sys.stdout)
+    tail = words[1:] + (["--json"] if as_json else [])
+    if words[:1] == ["install"]:
+        return _install(tail)
+    if words[:1] == ["record"]:
+        return _record(tail)
+    if words[:1] == ["destination"]:
+        return destination_command(words[1:], _home(), as_json, out=sys.stdout)
+    if words[:1] == ["item"]:
+        return item_command(tail, _home(), out=sys.stdout)
     known = ("--version", "convention", "hook", "install", "record", "destination", "item")
     if not words:
         title = "no command is named"

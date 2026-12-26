@@ -15,10 +15,12 @@ from symphron.install import (
     apply,
     check,
     check_result,
+    convention_text,
     entry_name,
     fileio,
     hermes_hooks,
     install_run,
+    plan,
     trust,
     uninstall,
 )
@@ -222,3 +224,19 @@ class TrustEdges(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NonCanonicalBlock(InstallCase):
+    def test_plan_and_apply_agree_on_a_block_with_extra_blank_lines(self):
+        body = f"Speak plainly.\n\n{convention_text().strip()}"
+        block = (
+            f"<!-- symphron:reply-form:begin -->\n\n{body}\n\n<!-- symphron:reply-form:end -->\n"
+        )
+        path = self.write(CODEX_AGENTS, block)
+        report = plan(self.home, reply_form=self.reply("Speak plainly.\n"))
+        states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
+        self.assertEqual(states["codex"], "would replace")
+        result = apply(self.home, self.state, reply_form=self.reply("Speak plainly.\n"))
+        status = next(a["status"] for a in result["agents"] if a["file"] == str(path))
+        self.assertEqual(status, "written")
+        self.assertIn(f"<!-- symphron:reply-form:begin -->\n{body}\n", path.read_text())
