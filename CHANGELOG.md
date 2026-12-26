@@ -4,6 +4,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
+### Added
+
+- `symphron entry withdraw --record NAME --ledger words|questions --message ID [--agent AGENT
+--session ID]` withdraws a stored words or question entry: it appends a withdrawal to
+  `withdrawals.jsonl`, and from then on the agreement state, quote evidence, the projection,
+  destination listing and `destination set` ignore that message while its rows stay in their
+  ledger. A message the named ledger does not hold, or one already withdrawn, is refused. A
+  withdrawal cannot be undone.
+
+### Fixed
+
+- Command line and screen: `wrap` terminates and keeps its width with tabs; `destination list`
+  orders across records before `--limit`; destination commands catch a busy ledger; empty flag
+  values and `--limit` spellings are validated alike; `--json` is not moved past a value; emoji
+  joiners and variation selectors count zero; a human log record stays on one line.
+- View and reading: extreme and non-padded stamps convert; colon fields read full-width
+  parentheses and colons; labels that look like bold markup are refused; every field keeps its
+  continuation lines; a NUL body value is refused; `_sentence` handles more endings; prompt paths
+  split on punctuation; `read_record` survives an unavailable home.
+- Record and delivery: a NUL in a field label or value is refused; held state validates its
+  `shown` and `unread`; a same-second control reply blocks a typed confirmation; the replacement
+  projection resets held; the state computation skips non-reading rows; a partly marked
+  restatement is not bound; question rows validate kind, control and call id; head line counts
+  refuse booleans and negatives; absolute Plan paths stay in the root; import rollback replaces
+  the body; init refuses any existing ledger file; own word rows are validated; a question store
+  rollback and a status failure keep their state; raw ledger marks are written safely; a failed
+  forget leaves no stale held file.
+- Install: a drifted uninstall keeps pre-existing empty hook event keys; a non-mapping Hermes root
+  is refused; legal YAML quoting and nested fields are read; state-directory errors become report
+  failures; permission errors are not reported absent; a stale entry still names the missing
+  record; trust checks the deadline on every line; an unreleased run sets waiting; resolved parent
+  folders are recorded.
+- Extraction: a same `(uuid, timestamp)` record with different content is refused; a Hermes
+  deadline read skips unread copies and checks their roles; left-out rows do not enter `prior`; a
+  user record must have role `user`; a relayed message needs a string sender; a blank clarify
+  answer counts as unanswered; the replay fast path waits for an unfinished replay; form answers
+  must name asked questions; a deadline at EOF reports the end.
+
 ## [0.10.6] - 2026-12-26
 
 ### Fixed
