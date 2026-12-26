@@ -13,7 +13,7 @@ from unittest import mock
 
 from symphron import cli, reading, screen
 from symphron.cli import INSTALL_USAGE, main
-from symphron.record import Ledgers, adopt, item_commands, registry
+from symphron.record import Ledgers, adopt, item_write, registry
 from symphron.screen import display_width, parse_flags, wrap
 
 BODY = """### G-1 · goal · active
@@ -219,7 +219,7 @@ class Stamps(unittest.TestCase):
         stamp = reading.now_stamp()
         self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
         self.assertEqual(registry.STAMP, reading.STAMP)
-        self.assertEqual(item_commands.STAMP, reading.STAMP)
+        self.assertEqual(item_write.STAMP, reading.STAMP)
         expected = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
         self.assertEqual(registry.local_time(stamp), expected.isoformat(sep=" "))
 

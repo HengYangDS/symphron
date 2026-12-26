@@ -1,4 +1,4 @@
-"""Field, identifier and writer validation for the item commands: labels that read back from the
+"""Field, identifier and writer validation for item writes: labels that read back from the
 body, values without line breaks, and the writer's identity."""
 
 from __future__ import annotations
@@ -7,9 +7,9 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from .items import ItemFault
-from .record import conventions
-from .view import Item, body_defects, label_reads_back
+from ..items import ItemFault
+from ..record import conventions
+from ..view import Item, body_defects, label_reads_back
 
 
 def writer(agent: str | None, session: str | None) -> dict:

@@ -21,7 +21,7 @@ from symphron.record import (
     append,
     destination_command,
     destinations,
-    item_fields,
+    item_write,
     latest_texts,
     question_key,
     rows,
@@ -265,7 +265,7 @@ class Readings(Base):
                 raise ItemFault("the readings ledger cannot be written")
             return real(path, *args, **kwargs)
 
-        with mock.patch("symphron.record.item_commands.append", side_effect=flaky):
+        with mock.patch("symphron.record.item_write.transaction.append", side_effect=flaky):
             code, out = self.run_cli(
                 "item",
                 "add",
@@ -290,9 +290,9 @@ class Readings(Base):
 class Separators(Base):
     def test_line_and_paragraph_separators_are_refused_as_line_breaks(self):
         with self.assertRaises(ItemFault):
-            item_fields.parse_fields(["Carrier=a\u2028b"])
+            item_write.parse_fields(["Carrier=a\u2028b"])
         with self.assertRaises(ItemFault):
-            item_fields._reading_text("a\u2029b")
+            item_write._reading_text("a\u2029b")
 
 
 class RowChecks(Base):

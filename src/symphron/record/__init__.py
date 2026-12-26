@@ -16,8 +16,9 @@ from .entry_cli import ENTRY_USAGE
 from .entry_cli import command as entry_command
 from .item_cli import ITEM_USAGE
 from .item_cli import command as item_command
-from .item_commands import (
+from .item_write import (
     add,
+    adopt,
     change,
     read,
     render_body,
@@ -26,7 +27,6 @@ from .item_commands import (
     start,
     withdraw,
 )
-from .item_import import adopt
 from .items import (
     BodyFault,
     ItemFault,

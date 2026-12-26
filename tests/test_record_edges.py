@@ -90,7 +90,7 @@ class EmptyImport(unittest.TestCase):
             body.write_text(BODY, encoding="utf-8")
             ledgers = Ledgers(root / "records" / "invented")
             with mock.patch(
-                "symphron.record.item_commands.append", side_effect=OSError("disk full")
+                "symphron.record.item_write.transaction.append", side_effect=OSError("disk full")
             ):
                 with self.assertRaises(OSError):
                     adopt(ledgers, body, "2026-12-26T00:00:00Z")
@@ -106,7 +106,7 @@ class EmptyImport(unittest.TestCase):
             body.write_text("Just prose, no items.\n", encoding="utf-8")
             ledgers = Ledgers(root / "records" / "invented")
             with mock.patch(
-                "symphron.record.item_commands.update_declared",
+                "symphron.record.item_write.transaction.update_declared",
                 side_effect=ItemFault("cannot write the note"),
             ):
                 with self.assertRaises(ItemFault):

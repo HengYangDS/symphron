@@ -60,7 +60,7 @@ class HandEdit(Base):
         self.body.write_text("mine\n", encoding="utf-8")
         with (
             mock.patch(
-                "symphron.record.item_commands.update_declared",
+                "symphron.record.item_write.transaction.update_declared",
                 side_effect=ItemFault("the declaration note cannot be written"),
             ),
             self.assertRaises(ItemFault) as raised,

@@ -16,7 +16,7 @@ from symphron.record import (
     adopt,
     append,
     destination_command,
-    item_fields,
+    item_write,
     paths,
     registry,
     view,
@@ -77,9 +77,9 @@ class StampsAndView(unittest.TestCase):
 
     def test_a_field_label_or_value_with_a_nul_is_refused(self):
         with self.assertRaises(ItemFault):
-            item_fields.parse_fields(["Plan=a\x00b.md"])
+            item_write.parse_fields(["Plan=a\x00b.md"])
         with self.assertRaises(ItemFault):
-            item_fields.parse_fields(["Plan\x00x=value"])
+            item_write.parse_fields(["Plan\x00x=value"])
 
     def test_a_continuation_line_of_an_ordinary_field_is_kept(self):
         text = "### T-1 · task · active\n\n- Words: 「w」.\n- Carrier: a long note\n  that wraps\n"

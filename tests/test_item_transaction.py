@@ -11,6 +11,7 @@ from unittest import mock
 from symphron.record import (
     ItemFault,
     Ledgers,
+    add,
     adopt,
     append,
     latest_texts,
@@ -40,7 +41,7 @@ class AdoptRecovery(unittest.TestCase):
             return real(path, *args, **kwargs)
 
         with (
-            mock.patch("symphron.record.item_commands.append", side_effect=flaky),
+            mock.patch("symphron.record.item_write.transaction.append", side_effect=flaky),
             self.assertRaises(ItemFault) as raised,
         ):
             adopt(self.ledgers, self.body, NOW)
@@ -59,13 +60,81 @@ class AdoptRecovery(unittest.TestCase):
             raise AssertionError("no ledger after the first is written")
 
         with (
-            mock.patch("symphron.record.item_commands.append", side_effect=full),
+            mock.patch("symphron.record.item_write.transaction.append", side_effect=full),
             self.assertRaises(OSError),
         ):
             adopt(self.ledgers, self.body, NOW)
         self.assertEqual(self.body.read_text(encoding="utf-8"), BODY)
         self.assertFalse((self.ledgers / "items.jsonl").exists())
         self.assertFalse((self.ledgers / "declared.json").exists())
+
+
+class WriteRecovery(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.ledgers = Ledgers(Path(folder.name) / "records" / "invented")
+        self.ledgers.folder.mkdir(parents=True)
+        self.body = Path(folder.name) / "record.md"
+        self.body.write_text(BODY, encoding="utf-8")
+        adopt(self.ledgers, self.body, NOW)
+
+    def test_a_body_replacement_failure_after_the_append_keeps_the_ledger_version(self):
+        real_replace = __import__("os").replace
+
+        def replace_only_body_fails(source, target):
+            if Path(target).resolve() == self.body.resolve():
+                raise OSError("disk full")
+            return real_replace(source, target)
+
+        with (
+            mock.patch(
+                "symphron.record.item_write.transaction.os.replace",
+                side_effect=replace_only_body_fails,
+            ),
+            self.assertRaises(ItemFault) as raised,
+        ):
+            add(
+                self.ledgers,
+                self.body,
+                id="T-2",
+                level="task",
+                fields=["Carrier=notes.md", "Plan=none yet", "Words=「next」"],
+                by={"person": True},
+                now=NOW,
+            )
+        self.assertIn("T-2", load(self.ledgers))
+        self.assertIn("run `symphron record render", str(raised.exception))
+        self.assertEqual(raised.exception.impact, "the ledger holds the new version")
+
+    def test_a_readings_append_failure_rolls_the_body_forward(self):
+        real = append
+
+        def flaky(path, *args, **kwargs):
+            if Path(path).name == "readings.jsonl":
+                raise ItemFault("the readings ledger cannot be written")
+            return real(path, *args, **kwargs)
+
+        with (
+            mock.patch("symphron.record.item_write.transaction.append", side_effect=flaky),
+            self.assertRaises(ItemFault) as raised,
+        ):
+            add(
+                self.ledgers,
+                self.body,
+                id="T-2",
+                level="task",
+                fields=["Carrier=notes.md", "Plan=none yet", "Words=「next」"],
+                reading="next",
+                by={"person": True},
+                now=NOW,
+            )
+        self.assertIn("T-2", load(self.ledgers))
+        expected = render(load(self.ledgers), latest_texts(self.ledgers))
+        self.assertEqual(self.body.read_text(encoding="utf-8"), expected)
+        self.assertEqual(
+            raised.exception.impact, "the item was changed; its reading was not recorded"
+        )
 
 
 if __name__ == "__main__":
