@@ -34,10 +34,14 @@ STAMP = reading.STAMP
 def local_time(stamp: object) -> str:
     """A time the hook stamped, as this host's clock shows it, with its UTC offset; any other value,
     or a stamp the local clock cannot show, as it is."""
+    if not isinstance(stamp, str):
+        return str(stamp)
     try:
-        moment = dt.datetime.strptime(stamp, STAMP).replace(tzinfo=dt.UTC)
-        return moment.astimezone().isoformat(sep=" ")
-    except TypeError, ValueError, OverflowError, OSError:
+        moment = dt.datetime.strptime(stamp, STAMP)
+        if moment.strftime(STAMP) != stamp:
+            return stamp
+        return moment.replace(tzinfo=dt.UTC).astimezone().isoformat(sep=" ")
+    except ValueError, OverflowError, OSError:
         return str(stamp)
 
 
@@ -376,7 +380,14 @@ def declare(
         encoded = written.encode("utf-8")
     except UnicodeEncodeError as error:
         raise RecordFault(f"the record cannot be written ({error})") from None
-    if ledgers.items.exists() or ledgers.original.exists():
+    existing = (
+        ledgers.items,
+        ledgers.original,
+        ledgers.words,
+        ledgers.readings,
+        ledgers.destinations,
+    )
+    if any(path.exists() for path in existing):
         raise RecordFault(
             f"the ledger folder {ledgers} already holds items; choose another `--name`"
         )

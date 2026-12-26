@@ -20,7 +20,7 @@ from symphron.screen import Field, Problem, Result, parse_flags
 from .config import ConfigFault, records
 from .items import BodyFault, ItemFault, load, require_ledger
 from .paths import local_minute, local_stamp
-from .record import LedgerFault, append, conventions, entries
+from .record import LedgerBusy, LedgerFault, append, conventions, entries
 from .rows import moment
 
 if TYPE_CHECKING:
@@ -90,7 +90,11 @@ def _own_words(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list
         if not isinstance(word, dict) or not needs_destination(word):
             continue
         pair = _identity(word)
-        if pair is None or pair in seen:
+        if pair is None:
+            raise DestinationFault(
+                f"a typed message of the person has no message_id and sha256: {word!r}"
+            )
+        if pair in seen:
             continue
         seen.add(pair)
         out.append((index, word))
@@ -139,9 +143,18 @@ def mark(ledgers: Ledgers) -> None:
     place beside the ledger, so a reader sees it complete or not at all."""
     path = ledgers.destination_mark
     if path.exists():
-        return
+        try:
+            kept = reading.loads(path.read_text(encoding="utf-8"))
+            value = kept.get("after") if isinstance(kept, dict) else None
+        except OSError, ValueError:
+            value = None
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return
     ledgers.folder.mkdir(parents=True, exist_ok=True)
     content = (json.dumps({"after": len(list(entries(ledgers.words)))}) + "\n").encode("utf-8")
+    if path.exists():
+        reading.replace_file(path, content)
+        return
     descriptor, scratch = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=ledgers.folder
     )
@@ -399,12 +412,10 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
     ):
         return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
     if "--limit" in fields:
-        try:
-            limit = int(fields["--limit"])
-        except ValueError:
+        raw = fields["--limit"]
+        if not (raw.isascii() and raw.isdigit()):
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-        if limit < 0:
-            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
+        limit = int(raw)
     today = dt.date.today()
     try:
         declared = records(home, today)
@@ -465,6 +476,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                             "text": flat,
                         }
                     )
+            messages.sort(key=lambda message: moment(message["timestamp"], "a word", LedgerFault))
             if not messages:
                 result = Result(
                     command=name,
@@ -483,7 +495,14 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
                     for message in messages
                 )
                 result = Result(command=name, fields=message_fields, keys=(("messages", messages),))
-    except (BodyFault, DestinationFault, LedgerFault, OSError, UnicodeEncodeError) as fault:
+    except (
+        BodyFault,
+        DestinationFault,
+        LedgerBusy,
+        LedgerFault,
+        OSError,
+        UnicodeEncodeError,
+    ) as fault:
         impact = "no destination was recorded" if sub == "set" else "no listing was produced"
         return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)
     return screen.emit(result, as_json=as_json, out=out)

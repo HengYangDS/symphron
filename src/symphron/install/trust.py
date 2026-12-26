@@ -166,6 +166,8 @@ def _send(process: subprocess.Popen, ident: int | None, method: str, params: obj
 def _reply(lines: queue.Queue, ident: int, method: str, end: float) -> object:
     """The result of request `ident`, skipping notifications and other messages."""
     while True:
+        if time.monotonic() >= end:
+            raise Unread(f"no reply within {DEADLINE} s")
         try:
             line = lines.get(timeout=max(0.0, end - time.monotonic()))
         except queue.Empty:

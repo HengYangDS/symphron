@@ -23,8 +23,9 @@ def display_width(text):
 
 def _cells(text):
     """(end index, width) of each visible character or escape sequence in text. A tab reaches the
-    next tab stop, a combining mark and a terminal escape sequence take no room."""
-    index, column = 0, 0
+    next tab stop, a combining mark, a variation selector, a zero-width joiner and the character
+    it joins, and a terminal escape sequence take no room."""
+    index, column, joined = 0, 0, False
     while index < len(text):
         char = text[index]
         if char == "\x1b" and text[index + 1 : index + 2] == "[":
@@ -34,14 +35,20 @@ def _cells(text):
             index = min(end + 1, len(text))
             yield index, 0
             continue
-        width = 8 - column % 8 if char == "\t" else _char_width(char)
+        if char == "\u200d":
+            joined = True
+            index += 1
+            yield index, 0
+            continue
+        width = 0 if joined else (8 - column % 8 if char == "\t" else _char_width(char))
+        joined = False
         column += width
         index += 1
         yield index, width
 
 
 def _char_width(char):
-    if unicodedata.combining(char):
+    if unicodedata.combining(char) or unicodedata.category(char) in ("Mn", "Me", "Cf"):
         return 0
     return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
 
@@ -84,17 +91,13 @@ def _wrap_paragraph(paragraph, width):
     if not paragraph:
         return [""]
     remaining = paragraph
-    total = display_width(remaining)
-    if total > width:
+    if display_width(remaining) > width:
         remaining = paragraph.lstrip()
-        total = display_width(remaining)
     lines = []
-    while total > width:
+    while remaining and display_width(remaining) > width:
         cut = _break_at(remaining, width)
         lines.append(remaining[:cut].rstrip())
-        rest = remaining[cut:].lstrip()
-        total -= display_width(remaining[: len(remaining) - len(rest)])
-        remaining = rest
+        remaining = remaining[cut:].lstrip()
     if remaining:
         lines.append(remaining)
     return lines or [""]

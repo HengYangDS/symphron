@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -63,7 +64,12 @@ def _hooks_of(document: dict) -> dict:
 
 
 def _without_entries(
-    document: dict, agent: str, events: list[str], *, keep_empty_hooks: bool = False
+    document: dict,
+    agent: str,
+    events: list[str],
+    *,
+    keep_empty_hooks: bool = False,
+    keep_events: tuple[str, ...] = (),
 ) -> tuple[dict, bool]:
     """The document with Symphron's entries at these events removed, and whether any was removed.
     A group that held none of them keeps its entries, even an empty list or an empty hooks list."""
@@ -99,6 +105,8 @@ def _without_entries(
             changed = True
             if kept:
                 hooks[event] = kept
+            elif event in keep_events:
+                hooks[event] = []
             else:
                 hooks.pop(event, None)
     if changed and not hooks and not keep_empty_hooks:
@@ -281,7 +289,18 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
             run.wrote(path, written.encode("utf-8"))
             results.append({"name": agent, "file": str(path), "status": "written"})
         for agent in ENTRIES:
-            if not (home / ENTRIES[agent]["file"]).exists():
+            try:
+                os.stat(home / ENTRIES[agent]["file"])
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                results.append(
+                    {
+                        "name": agent,
+                        "file": str(home / ENTRIES[agent]["file"]),
+                        "status": f"refused: cannot be read ({error})",
+                    }
+                )
                 continue
             for name in SKILLS:
                 path = skill_path(home, agent, name)
@@ -295,7 +314,8 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                         {"name": "skill", "file": str(path), "status": f"refused: {fault}"}
                     )
                     continue
-                folders = [p for p in (path.parent.parent, path.parent) if not p.exists()]
+                base = path.resolve()
+                folders = [p for p in (base.parent.parent, base.parent) if not p.exists()]
                 run.record(path, kind="skill", agent=agent, added=[name], folders=folders)
                 atomic_text(path, wanted)
                 run.wrote(path, wanted.encode("utf-8"))
@@ -319,7 +339,8 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
                 if updated == text:
                     results.append({"name": carrier, "file": str(path), "status": "present"})
                     continue
-                folders = [path.parent] if not path.parent.exists() else []
+                base = path.resolve()
+                folders = [base.parent] if not base.parent.exists() else []
                 run.record(path, kind="block", agent=carrier, added=[], folders=folders, data=data)
                 atomic_text(path, updated)
                 run.wrote(path, updated.encode("utf-8"))
@@ -379,7 +400,10 @@ def uninstall(state: Path) -> dict:
                 drift = True
         prune_created([item for item in manifest["items"] if isinstance(item, dict)])
         if not drift and run.exists():
-            shutil.rmtree(run)
+            try:
+                shutil.rmtree(run)
+            except OSError as error:
+                files.append({"file": str(run), "status": f"refused: {error}"})
     return {"runs": [path.name for path in runs if path.exists()], "files": files}
 
 
@@ -392,6 +416,18 @@ def _before_had_hooks(run: Path, item: dict) -> bool:
     except OSError, ValueError:
         return False
     return isinstance(earlier, dict) and "hooks" in earlier
+
+
+def _before_event_keys(run: Path, item: dict) -> tuple[str, ...]:
+    """The hook event keys the document had before the run, even with an empty list."""
+    if not item.get("before"):
+        return ()
+    try:
+        earlier = reading.loads((run / item["before"]).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return ()
+    hooks = earlier.get("hooks") if isinstance(earlier, dict) else None
+    return tuple(hooks) if isinstance(hooks, dict) else ()
 
 
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
@@ -430,6 +466,7 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
             item["agent"],
             item["added"],
             keep_empty_hooks=_before_had_hooks(run, item),
+            keep_events=_before_event_keys(run, item),
         )
         if not changed:
             return {

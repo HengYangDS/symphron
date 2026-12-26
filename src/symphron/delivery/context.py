@@ -122,6 +122,7 @@ def context_of(
             top = _said(frame, trouble, names)
             projection = _fitted(record, read, budget, most - _units(top) - 1)
             shown = sorted(projection.shown)
+            held = held_items(read)
             left = min(budget, most - _units(top) - 1) - _units(projection.text) - 1
             if before is not None:
                 waiting, listed = unfiled(told=None)  # the list it replaces is listed again

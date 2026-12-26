@@ -85,7 +85,8 @@ def _read_head(path: Path) -> tuple[int, str]:
         raise LedgerFault(path, 0, "has a head that is not JSON") from None
     if not (
         isinstance(head, dict)
-        and isinstance(head.get("lines"), int)
+        and type(head.get("lines")) is int
+        and head["lines"] >= 0
         and isinstance(head.get("last"), str)
     ):
         raise LedgerFault(path, 0, "has a head without its line count and last hash")

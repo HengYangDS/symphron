@@ -464,12 +464,13 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
     with open(path, "rb") as log:
         log.seek(began)
         while True:
-            if deadline is not None and offset > began and time.monotonic() >= deadline:
-                reached_end = False
-                break
             line = log.readline()
             if not line.endswith(b"\n"):
                 break  # the end, or a line still being written
+            if deadline is not None and offset > began and time.monotonic() >= deadline:
+                log.seek(offset)
+                reached_end = False
+                break
             if line.strip():
                 try:
                     found = reading.loads(line.decode("utf-8"))

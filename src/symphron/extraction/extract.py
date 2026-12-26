@@ -135,6 +135,11 @@ class ClaudeCodeWords:
         self.unshown_models = set(criteria["assistant"]["unshown_models"])
         state = state or {}
         self.asked: dict[str, str] = dict(state.get("asked") or {})  # form call id -> control
+        self.asked_questions: dict[str, list[str]] = {
+            call: list(questions)
+            for call, questions in (state.get("asked_questions") or {}).items()
+            if isinstance(questions, list)
+        }
         # buttons shown just before the next reply, with the id and the time of the call;
         # labels are None when the options are not objects, which the call's result must explain
         kept = state.get("offered")
@@ -144,13 +149,15 @@ class ClaudeCodeWords:
         # The client may write a part of the history into the record again. A question and a
         # user-role record are judged once, so an offer that was answered, withdrawn or never shown
         # does not open again.
-        self.seen: dict[str, None] = dict.fromkeys(state.get("seen") or ())
+        kept_seen = state.get("seen")
+        self.seen: dict[str, str] = dict(kept_seen) if isinstance(kept_seen, dict) else {}
 
     def state(self) -> dict:
         """What the next record needs from the ones before it, as JSON values."""
         offered = self.offered
         return {
             "asked": dict(self.asked),
+            "asked_questions": dict(self.asked_questions),
             "offered": [
                 offered[0],
                 offered[1],
@@ -159,17 +166,30 @@ class ClaudeCodeWords:
             ]
             if offered
             else None,
-            "seen": list(self.seen),
+            "seen": dict(self.seen),
         }
 
     def _again(self, record: dict, held) -> bool:
         """Whether the record, known by its id, its time and what it held, was judged before; from
-        now on it was. The id alone does not tell: one message may stand there at two times."""
+        now on it was. The id alone does not tell: one message may stand there at two times; and
+        one id and time holding something else is not known, so the run stops on it."""
+        key = hashlib.sha256(
+            json.dumps([record.get("type"), record.get("uuid"), record.get("timestamp")]).encode(
+                "utf-8"
+            )
+        ).hexdigest()[:16]
         told = json.dumps([record.get("uuid"), record.get("timestamp"), held], sort_keys=True)
         mark = hashlib.sha256(told.encode("utf-8")).hexdigest()[:16]
-        again = mark in self.seen
-        self.seen[mark] = None
-        return again
+        known = self.seen.get(key)
+        if known is not None:
+            if known != mark:
+                raise UnknownFormat(
+                    f"record {record.get('uuid')!r} at {record.get('timestamp')!r} was read "
+                    "with other content, so what it says is not known"
+                )
+            return True
+        self.seen[key] = mark
+        return False
 
     def keep(self, record: dict, source: str, text: str, evidence: str, **more) -> None:
         primitives.keep(
@@ -218,6 +238,12 @@ class ClaudeCodeWords:
                             "an id, so its answer could not be tied to it"
                         )
                     self.asked[call_id] = control["tool"]
+                    asked = asks.get(control["questions"]) or []
+                    self.asked_questions[call_id] = [
+                        item.get(control["question"])
+                        for item in asked
+                        if isinstance(item, dict) and isinstance(item.get(control["question"]), str)
+                    ]
                     self.offered = None  # a newer question withdraws buttons offered before it
                 else:
                     options = asks.get(control["options"]) or []
@@ -250,6 +276,15 @@ class ClaudeCodeWords:
                 )
             return
 
+        if (
+            record.get("type") in carriers["read"]
+            and record.get("type") == "user"
+            and message.get("role") != "user"
+        ):
+            raise UnknownFormat(
+                f"record {record.get('uuid')!r} is a user record whose message role is "
+                f"{message.get('role')!r}, not the user's"
+            )
         if not (
             isinstance(content, str)
             or isinstance(content, list)
@@ -323,6 +358,7 @@ class ClaudeCodeWords:
             tool = self.asked.get(call) if call else None
             if call:
                 self.asked.pop(call, None)
+            known_questions = self.asked_questions.pop(call, None) if call else None
             # a multi-select answer is a list of the chosen texts
             answers = {
                 question: "; ".join(item for item in answer if item.strip())
@@ -337,6 +373,12 @@ class ClaudeCodeWords:
                         f"{type(answer).__name__}, not text"
                     )
             answers = {question: answer for question, answer in answers.items() if answer.strip()}
+            if known_questions is not None:
+                answers = {
+                    question: answer
+                    for question, answer in answers.items()
+                    if question in known_questions
+                }
             if tool is None or not answers:
                 primitives.leave_out(
                     result,
@@ -382,9 +424,10 @@ class ClaudeCodeWords:
         if others:
             evidence += f"; {others} content block(s) that are not text"
         if source == "relayed":
-            self.keep(
-                record, source, text, evidence, sender=(record.get("origin") or {}).get("from")
-            )
+            sender = (record.get("origin") or {}).get("from")
+            if not isinstance(sender, str) or not sender.strip():
+                raise UnknownFormat(f"record {record.get('uuid')!r} is relayed but names no sender")
+            self.keep(record, source, text, evidence, sender=sender)
         elif source == "own" and live and live[2] is None:
             raise UnknownFormat(
                 f"{live[0]} offered options that are not objects, and its result does not say "

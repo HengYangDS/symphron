@@ -58,18 +58,27 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] in HOOKS:
         return _hook(argv[1])
     as_json = "--json" in argv
-    words = [argument for argument in argv if argument != "--json"]
-    if words == ["--version"]:
+    if argv.count("--json") > 1:
+        return screen.refuse_usage("symphron", argv, USAGE, as_json=True, out=sys.stdout)
+    leading = argv[:1] == ["--json"]
+    words = list(argv[1:]) if leading else list(argv)
+    plain = [argument for argument in words if argument != "--json"]
+    if plain == ["--version"]:
         return _version(as_json)
-    if words == ["convention"]:
+    if plain == ["convention"]:
         return _convention(as_json)
-    tail = words[1:] + (["--json"] if as_json else [])
+    if not leading and len(words) >= 2 and words[1] == "--json":
+        words = [words[0]] + words[2:]
+        leading = True
+    tail = words[1:]
+    if leading:
+        tail = tail[:1] + ["--json"] + tail[1:]
     if words[:1] == ["install"]:
         return _install(tail)
     if words[:1] == ["record"]:
         return _record(tail)
     if words[:1] == ["destination"]:
-        return destination_command(words[1:], _home(), as_json, out=sys.stdout)
+        return destination_command(tail, _home(), as_json, out=sys.stdout)
     if words[:1] == ["item"]:
         return item_command(tail, _home(), out=sys.stdout)
     known = ("--version", "convention", "hook", "install", "record", "destination", "item")
