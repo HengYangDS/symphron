@@ -6,7 +6,8 @@ import os
 import sys
 from dataclasses import dataclass
 
-from .layout import Field, frame, wrap
+from .flags import parse_flags
+from .layout import Field, display_width, frame, wrap
 from .logs import configure_logging, logger
 
 SCHEMA_VERSION = 1
@@ -19,10 +20,12 @@ __all__ = [
     "Result",
     "SCHEMA_VERSION",
     "configure_logging",
+    "display_width",
     "emit",
     "emit_hook",
     "emit_text",
     "logger",
+    "parse_flags",
     "refuse",
     "refuse_fault",
     "refuse_usage",
@@ -131,11 +134,26 @@ def emit_hook(output, out=None):
     if not output:
         return
     out = sys.stdout if out is None else out
-    _write_text(out, json.dumps(output, indent=2, ensure_ascii=False) + "\n")
+    if out is None:
+        return
+    try:
+        _write_text(out, json.dumps(output, indent=2, ensure_ascii=False) + "\n")
+    except Exception:
+        # a hook output that cannot be printed still must not block the turn
+        pass
+
+
+def _encodable(text):
+    """The text with each lone surrogate written as U+FFFD, so every stream can take it."""
+    return "".join("\ufffd" if 0xD800 <= ord(char) <= 0xDFFF else char for char in text)
 
 
 def _write_text(out, text):
-    """Write whole text to a stream; a reader that closed the pipe is not an error."""
+    """Write whole text to a stream; a reader that closed the pipe is not an error, and a lone
+    surrogate is written as U+FFFD."""
+    if out is None:
+        return
+    text = _encodable(text)
     binary = getattr(out, "buffer", None)
     try:
         if binary is None:

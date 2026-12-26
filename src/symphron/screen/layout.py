@@ -18,7 +18,26 @@ class Field:
 
 
 def display_width(text):
-    return sum(_char_width(char) for char in text)
+    return sum(width for _, width in _cells(text))
+
+
+def _cells(text):
+    """(end index, width) of each visible character or escape sequence in text. A tab reaches the
+    next tab stop, a combining mark and a terminal escape sequence take no room."""
+    index, column = 0, 0
+    while index < len(text):
+        char = text[index]
+        if char == "\x1b" and text[index + 1 : index + 2] == "[":
+            end = index + 2
+            while end < len(text) and not "@" <= text[end] <= "~":
+                end += 1
+            index = min(end + 1, len(text))
+            yield index, 0
+            continue
+        width = 8 - column % 8 if char == "\t" else _char_width(char)
+        column += width
+        index += 1
+        yield index, width
 
 
 def _char_width(char):
@@ -64,9 +83,12 @@ def wrap(text, width):
 def _wrap_paragraph(paragraph, width):
     if not paragraph:
         return [""]
-    lines = []
     remaining = paragraph
     total = display_width(remaining)
+    if total > width:
+        remaining = paragraph.lstrip()
+        total = display_width(remaining)
+    lines = []
     while total > width:
         cut = _break_at(remaining, width)
         lines.append(remaining[:cut].rstrip())
@@ -75,18 +97,17 @@ def _wrap_paragraph(paragraph, width):
         remaining = rest
     if remaining:
         lines.append(remaining)
-    return lines
+    return lines or [""]
 
 
 def _break_at(text, width):
     total = 0
     cut = 0
-    for index, char in enumerate(text):
-        char_width = _char_width(char)
+    for index, char_width in _cells(text):
         if total + char_width > width:
             break
         total += char_width
-        cut = index + 1
+        cut = index
     if cut == 0:
         return 1
     if cut < len(text) and text[cut] == " ":

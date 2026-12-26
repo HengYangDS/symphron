@@ -156,22 +156,47 @@ def read_claude_code(
     the returned cursor, not logged. A shape the criteria do not know stops the read."""
     size = path.stat().st_size
     start = cursor if cursor is not None and still_there(path, cursor, size) else Cursor()
-    if start.offset and "seen" not in start.words:
-        place = (start.offset, start.last_length, start.last_sha256)
-        start = Cursor(questions=start.questions, stored=place)
+    # A walker whose state has no `seen` came from a version that kept no marks: its state is
+    # rebuilt by replaying the lines before the cursor, and what was stored then is not returned.
+    words_old = bool(start.offset) and "seen" not in start.words
+    questions_old = bool(start.offset) and "seen" not in start.questions
+    stored_end = start.stored[0]
+    if (words_old or questions_old) and not stored_end:
+        stored_end = start.offset
+        start = Cursor(
+            start.offset,
+            start.last_length,
+            start.last_sha256,
+            start.words,
+            start.questions,
+            (start.offset, start.last_length, start.last_sha256),
+        )
+    replay = 0 if stored_end else start.offset
     after = Cursor(start.offset, start.last_length, start.last_sha256, stored=start.stored)
     extraction, log = Extraction(), QuestionLog()
     words = ClaudeCodeWords(extraction, start.words)
     questions = ClaudeCodeQuestions(log, start.questions)
-    unreadable, reached_end = 0, True
+    replay_questions = (
+        ClaudeCodeQuestions(QuestionLog(), {"held": list(start.questions.get("held") or [])})
+        if questions_old
+        else None
+    )
+    replaying = bool(stored_end)
+
+    def settle() -> None:
+        nonlocal questions, replaying
+        if not replaying:
+            return
+        if replay_questions is not None:
+            questions = ClaudeCodeQuestions(log, replay_questions.state())
+        after.stored = (0, 0, "")
+        replaying = False
+
+    unreadable, reached_end, position = 0, True, replay
     with open(path, "rb") as record:
-        record.seek(start.offset)
+        record.seek(replay)
         while True:
-            if (
-                deadline is not None
-                and after.offset > start.offset
-                and time.monotonic() >= deadline
-            ):
+            if deadline is not None and position > replay and time.monotonic() >= deadline:
                 reached_end = False
                 break
             line = record.readline()
@@ -182,19 +207,29 @@ def read_claude_code(
                     found = reading.loads(line.decode("utf-8"))
                 except ValueError, RecursionError:
                     found = None
-                if after.offset < start.stored[0]:
+                if position < stored_end:
                     if isinstance(found, dict):
                         words.result = Extraction()  # stored already: dropped
                         words.feed(found)
                         words.result = extraction
+                        if replay_questions is not None:
+                            replay_questions.feed(found)
                 elif isinstance(found, dict):
                     if not words.feed(found):
                         questions.feed(found)
                 else:
                     unreadable += 1
-            after.offset += len(line)
+            position += len(line)
+            after.offset = position
             after.last_length, after.last_sha256 = len(line), hashlib.sha256(line).hexdigest()
-    after.words, after.questions = words.state(), questions.state()
+            if replaying and position >= stored_end:
+                settle()
+    if replaying and replay_questions is not None:
+        questions = ClaudeCodeQuestions(log, replay_questions.state())
+        after.questions = start.questions  # the next read replays this prefix again
+    else:
+        after.questions = questions.state()
+    after.words = words.state()
     return SessionRead(
         extraction.messages,
         log.questions,

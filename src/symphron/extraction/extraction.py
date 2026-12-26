@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from .. import reading
@@ -72,7 +73,7 @@ def turn_ended(agent: str, record: Path | None, since: str) -> bool | None:
         with open(record, "rb") as source:
             source.seek(max(0, record.stat().st_size - TAIL_BYTES))
             lines = source.read().splitlines()
-    except OSError:
+    except OSError, ValueError:
         return None
     for line in reversed(lines):
         if mark.encode() not in line:
@@ -82,5 +83,20 @@ def turn_ended(agent: str, record: Path | None, since: str) -> bool | None:
         except ValueError:
             continue
         if isinstance(entry, dict) and entry.get("subtype") == mark:
-            return str(entry.get("timestamp"))[:19] > since[:19]
+            told, asked = _instant(entry.get("timestamp")), _instant(since)
+            if told is None or asked is None:
+                return None
+            if (told.tzinfo is None) != (asked.tzinfo is None):
+                return None
+            return told > asked
     return False
+
+
+def _instant(stamp: object) -> datetime | None:
+    """An ISO 8601 instant, or None when the value is not one."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(stamp)
+    except ValueError:
+        return None

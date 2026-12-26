@@ -345,7 +345,14 @@ class _CodexWalk:
                     clues.append("no completed item for this message")
                     self.awaiting.setdefault(turn, deque()).append(sha)
             else:
-                clues = [f"content kind={message['kind']}", f"thread source={self.source}"]
+                trigger = self.triggers.get(turn)
+                clues = [
+                    f"content kind={message['kind']}",
+                    f"turn_trigger={trigger} (declared by the client)"
+                    if trigger
+                    else "no turn trigger stated",
+                    f"thread source={self.source}",
+                ]
                 if not first:
                     clues.append("not the first message of its turn")
             if message["not_text"]:

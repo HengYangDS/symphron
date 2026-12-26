@@ -36,8 +36,10 @@ def _hooks_key(lines: list[str], path: Path) -> int:
         raise InstallFault(f"{path} holds more than one top-level `hooks:` key")
     if not found:
         return -1
-    tail = lines[found[0]].partition(":")[2].strip()
-    if tail and not tail.startswith("#"):
+    tail = lines[found[0]].partition(":")[2]
+    if tail and tail[0] not in " \t":
+        raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
+    if tail.strip() and not tail.strip().startswith("#"):
         raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
     return found[0]
 
@@ -104,6 +106,8 @@ def _hook_spots(
         name = name.strip().strip("'\"")
         if not colon or name not in events:
             continue
+        if tail and tail[0] not in " \t":
+            raise InstallFault(f"{path}'s `{name}` is not a block list")
         if name in spots:
             raise InstallFault(f"{path} holds `{name}` more than once")
         spots[name] = (index, tail.strip())
@@ -178,61 +182,111 @@ def _item_fields(
         if not line.startswith(ITEM_INDENT + "  "):
             continue
         field = line[len(ITEM_INDENT) + 2 :]
-        if not field or field[0] in " \t#":
+        stripped = field.lstrip()
+        if not stripped or stripped.startswith("#"):
             continue
+        if stripped[:1] in "{[":
+            if not strict:
+                return []
+            raise InstallFault(
+                f"{path}'s `{event}` holds a flow-style item this editor cannot read"
+            )
         fields.append(field)
     return fields
 
 
-def _scalar(text: str) -> str | None:
-    """One YAML field's scalar value: quoted, bare up to a comment, or absent."""
+def _scalar(text: str, where: str) -> str | None:
+    """One YAML field's scalar value: quoted, bare up to a comment, or absent. Text after a
+    closing quote that is not a comment is refused."""
     value = text.strip()
     if not value or value.startswith("#"):
         return None
     if value[:1] in ("'", '"'):
         close = value.find(value[0], 1)
-        return value[1:close] if close > 0 else None
+        if close <= 0:
+            return None
+        rest = value[close + 1 :].strip()
+        if rest and not rest.startswith("#"):
+            raise InstallFault(f"{where} has text after its quoted value: {value!r}")
+        return value[1:close]
     return value.split(" #", 1)[0].strip()
 
 
-def _field(fields: list[str], name: str) -> str | None:
+def _fields_of(fields: list[str], path: Path, event: str) -> dict[str, str | None]:
+    """One item's fields by name; a field given twice or a line that is not a field is refused."""
+    parsed: dict[str, str | None] = {}
     for field in fields:
         key, colon, tail = field.partition(":")
-        if colon and key.strip().strip("'\"") == name:
-            return _scalar(tail)
-    return None
+        name = key.strip().strip("'\"")
+        if not colon or not name:
+            raise InstallFault(f"{path}'s `{event}` holds an item field this editor cannot read")
+        if name in parsed:
+            raise InstallFault(f"{path}'s `{event}` gives `{name}` twice in one item")
+        parsed[name] = _scalar(tail, f"{path}'s `{event}` field `{name}`")
+    return parsed
+
+
+def _span_fields(
+    lines: list[str], span: tuple[int, int], path: Path, event: str, *, strict: bool = True
+) -> dict[str, str | None]:
+    fields = _item_fields(lines, *span, path, event, strict=strict)
+    if not fields:
+        return {}
+    try:
+        return _fields_of(fields, path, event)
+    except InstallFault:
+        if strict:
+            raise
+        return {}
 
 
 def _span_command(
     lines: list[str], span: tuple[int, int], path: Path, event: str, *, strict: bool = True
 ) -> str | None:
-    return _field(_item_fields(lines, *span, path, event, strict=strict), "command")
+    return _span_fields(lines, span, path, event, strict=strict).get("command")
+
+
+def _own_spans(
+    lines: list[str],
+    begin: int,
+    end: int,
+    path: Path,
+    spots: dict[str, tuple[int, str]],
+    event: str,
+    command: str,
+) -> tuple[int, int, int, list[tuple[int, int]]]:
+    """An event's key line, the item area under it, and the spans of the items that run this
+    command."""
+    key, tail = spots[event]
+    if tail and not tail.startswith("#"):
+        raise InstallFault(f"{path}'s `{event}` is not a block list")
+    first, stop = _event_area(lines, begin, end, key)
+    own = [
+        span
+        for span in _items(lines, first, stop, path, event)
+        if _span_fields(lines, span, path, event).get("command") == command
+    ]
+    return key, first, stop, own
 
 
 def states(text: str, path: Path, events: dict, command: str, timeout: int) -> dict[str, str]:
     """Each event as `present` (exactly one entry with this command, its timeout the declared
-    one), `stale` (any other number of entries with this command, or one with another timeout) or
-    `missing` (none). A second entry would run the hook twice, so the apply replaces it."""
+    one, and no other field), `stale` (any other number of entries with this command, or one
+    that is not the declared entry) or `missing` (none). A second entry would run the hook twice,
+    so the apply replaces it."""
     lines = _lines_of(text, path)
     report = {event: "missing" for event in events}
     begin, end = _hooks_block(lines, path)
     if begin < 0:
         return report
-    for event, (key, tail) in _hook_spots(lines, begin, end, path, events).items():
-        if tail and not tail.startswith("#"):
-            raise InstallFault(f"{path}'s `{event}` is not a block list")
-        first, stop = _event_area(lines, begin, end, key)
-        own = [
-            span
-            for span in _items(lines, first, stop, path, event)
-            if _span_command(lines, span, path, event) == command
-        ]
-        if len(own) == 1 and _field(_item_fields(lines, *own[0], path, event), "timeout") == str(
-            timeout
-        ):
-            report[event] = "present"
-        elif own:
-            report[event] = "stale"
+    spots = _hook_spots(lines, begin, end, path, events)
+    for event in spots:
+        _, _, _, own = _own_spans(lines, begin, end, path, spots, event, command)
+        if not own:
+            continue
+        entry = _span_fields(lines, own[0], path, event)
+        declared = {"command": command, "timeout": str(timeout)}
+        report[event] = "present" if len(own) == 1 and entry == declared else "stale"
     return report
 
 
@@ -292,12 +346,7 @@ def with_entries(
         begin, end = _hooks_block(lines, path)
         spots = _hook_spots(lines, begin, end, path, events)
         if event in spots:
-            first, stop = _event_area(lines, begin, end, spots[event][0])
-            own = [
-                span
-                for span in _items(lines, first, stop, path, event)
-                if _span_command(lines, span, path, event) == command
-            ]
+            _, first, stop, own = _own_spans(lines, begin, end, path, spots, event, command)
             if own:
                 at = own[0][0]
                 for start, last in reversed(own):
@@ -338,13 +387,7 @@ def without_entries(
         spots = _hook_spots(lines, begin, end, path, events)
         if event not in spots:
             continue
-        key = spots[event][0]
-        first, stop = _event_area(lines, begin, end, key)
-        own = [
-            span
-            for span in _items(lines, first, stop, path, event)
-            if _span_command(lines, span, path, event) == command
-        ]
+        key, first, stop, own = _own_spans(lines, begin, end, path, spots, event, command)
         removed = 0
         for start, last in reversed(own):
             removed += last - start
@@ -393,6 +436,11 @@ def auto_accept(text: str, path: Path) -> bool:
     if len(found) > 1 or (following and following[0][0] in " \t-"):
         raise refused
     value = found[0][1]
+    if not value or value.startswith("#"):
+        return False
+    anchor = re.match(r"&[A-Za-z0-9_.-]+(?:[ \t]+|$)", value)
+    if anchor:
+        value = value[anchor.end() :].lstrip()
     if not value or value.startswith("#"):
         return False
     if value[0] in "'\"":

@@ -92,7 +92,7 @@ def context_of(
     told = (session_state.held(home, agent, session, name) if asked else None) or {}
     if every_turn:
         told = {"prompt": told.get("prompt")}  # the rest was said in a text the client dropped
-    before, projection = told.get("items"), None
+    before, projection, shown = told.get("items"), None, told.get("shown")
     try:
         ledgers.folder.mkdir(parents=True, exist_ok=True)
         read = read_record(
@@ -109,7 +109,7 @@ def context_of(
         waiting, listed = unfiled(told=told.get("waiting"))
         news, names, held = [], [], held_items(read)
         if before is not None:
-            lines, gone, known, held = changes(read, before)
+            lines, gone, known, held = changes(read, before, shown)
             news, names = [*gone, *lines], [*known, *gone]
             if news:
                 news.insert(0, f"## Changed in record {name}: this is how these items stand now")
@@ -121,6 +121,7 @@ def context_of(
                 frame += " This replaces any earlier projection."
             top = _said(frame, trouble, names)
             projection = _fitted(record, read, budget, most - _units(top) - 1)
+            shown = sorted(projection.shown)
             left = min(budget, most - _units(top) - 1) - _units(projection.text) - 1
             if before is not None:
                 waiting, listed = unfiled(told=None)  # the list it replaces is listed again
@@ -149,6 +150,8 @@ def context_of(
         }
         context += _log(ledgers, entry)
     kept = {"record": name, "items": held, "unread": unread, "waiting": listed}
+    if shown is not None:
+        kept["shown"] = shown
     session_state.hold(home, agent, session, kept | ({"prompt": now} if asked else {}))
     return context, projection
 

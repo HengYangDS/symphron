@@ -62,7 +62,13 @@ def hermes_directory(store: Path, session: str, stated: object) -> object:
     store, a column or a row it is `stated`, what the hook's payload says: where the store states
     one, the payload's may be another conversation's."""
     rows = _ask(store, "SELECT cwd FROM sessions WHERE id = ?", (session,))
-    return (rows[0][0] or None) if rows else stated
+    if not rows:
+        return stated
+    cwd = rows[0][0]
+    if cwd is not None and not isinstance(cwd, str):
+        msg = f"the session {session!r} states a directory that is not text"
+        raise UnknownFormat(msg)
+    return cwd or None
 
 
 def chat_sources() -> list[str]:
@@ -90,14 +96,17 @@ def hermes_chat(store: Path, session: str) -> str | None:
 def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
     """Every such chat in which a message was typed, how many were, and whether its session in use
     has the id of the person in it, without which it is not served."""
+    criteria = primitives.criteria("hermes")
     rows = _ask(
         store,
         "SELECT s.source || ':' || s.chat_id, COUNT(DISTINCT m.message_uid), "
         # beside MAX, SQLite takes a bare column from the row of the maximum: the newest message's
         "COALESCE(s.chat_id = s.user_id, 0), MAX(m.id) FROM sessions s "
         f"JOIN messages m ON m.session_id = s.id WHERE {_direct()} AND m.role = 'user' "
-        "AND m.display_kind IS NULL AND m.observed = 0 AND m._compressed_summary = 0 "
+        "AND (m.display_kind IS NULL OR m.display_kind IN (?, ?)) "
+        "AND m.observed = 0 AND m._compressed_summary = 0 "
         "GROUP BY 1 ORDER BY 1",
+        (criteria["steer_display_kind"], criteria["refused_display_kind"]),
     )
     return [(chat, typed, bool(own)) for chat, typed, own, _ in rows]
 
@@ -168,7 +177,7 @@ def _uid(row: sqlite3.Row) -> str:
 
 def _when(row: sqlite3.Row, message_id: str) -> str:
     try:
-        return datetime.fromtimestamp(row["timestamp"], UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.fromtimestamp(row["timestamp"], UTC).strftime(reading.STAMP)
     except (OverflowError, OSError, TypeError, ValueError) as error:
         msg = f"message {message_id!r} has a timestamp that is not a time"
         raise UnknownFormat(msg) from error
@@ -356,6 +365,18 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
     return events
 
 
+def _copy_text(copy: dict, criteria: dict) -> str:
+    """The text a copy shows the reader: an archived copy of a steer keeps the wrapper though its
+    display kind is gone."""
+    if copy["source"] == "control":
+        return copy["text"]
+    opening, closing = criteria["steer_open"] + "\n", "\n" + criteria["steer_close"]
+    content = copy["content"]
+    if copy["steer"] or (content.startswith(opening) and content.endswith(closing)):
+        return _steered(content, copy["uid"], criteria["steer_open"], criteria["steer_close"])
+    return _text(content, criteria["content_json_prefix"], copy["uid"])[0]
+
+
 def _groups(events: list[dict], sessions: dict) -> dict[tuple, list[dict]]:
     """The copies of each message, in the order they were said."""
     said: dict[tuple, list[dict]] = {}
@@ -393,7 +414,8 @@ def _said(
         return lineage[sid][1]
 
     for copies in _groups(events, sessions).values():
-        if len({copy["content"].strip() for copy in copies}) > 1:
+        shown = {_copy_text(copy, criteria).strip() for copy in copies}
+        if len(shown) > 1:
             msg = f"rows that share the message uid {copies[0]['uid']!r} hold different texts"
             raise UnknownFormat(msg)
         holder = min((copy["session"] for copy in copies), key=depth)

@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .record import conventions, entries, real
+from .paths import real
+from .record import conventions, entries
 from .rows import Row, check_row, positive
 
 if TYPE_CHECKING:
@@ -53,8 +55,8 @@ def pattern_problem(pattern: object) -> str | None:
     """Why a pattern cannot be stored, or None when it can."""
     if not isinstance(pattern, str) or not pattern.strip():
         return "a pattern cannot be empty"
-    if any(ch in pattern for ch in ",\n\r"):
-        return "a pattern cannot hold a comma or a line break"
+    if any(ch in pattern for ch in ",\n\r\x00"):
+        return "a pattern cannot hold a comma, a line break or a NUL character"
     if pattern.strip().startswith("~"):
         return "a pattern cannot start with ~"
     return None
@@ -218,22 +220,23 @@ def compare(body_text: str | None, expected: str) -> list[str]:
     return out
 
 
-def latest_texts(ledgers: Ledgers) -> dict[str, str]:
-    """The latest reading text stored for each item identifier."""
+def latest_readings(rows: Iterable[dict]) -> dict[str, tuple[int, str]]:
+    """The latest reading of each item among `rows`; a reading entry that lacks its identifier,
+    version or text is refused rather than silently skipped."""
     found: dict[str, tuple[int, str]] = {}
-    for entry in entries(ledgers.readings):
+    for entry in rows:
         if not isinstance(entry, dict) or entry.get("kind") != "reading":
             continue
-        ident, version, text = (
-            entry.get("entry"),
-            entry.get("version"),
-            entry.get("text"),
-        )
-        if (
-            isinstance(ident, str)
-            and _is_number(version)
-            and isinstance(text, str)
-            and (ident not in found or version > found[ident][0])
-        ):
+        ident, version, text = entry.get("entry"), entry.get("version"), entry.get("text")
+        if not (isinstance(ident, str) and _is_number(version) and isinstance(text, str)):
+            raise ItemFault(
+                f"a readings entry lacks its entry or version (or its text): {sorted(entry)}"
+            )
+        if ident not in found or version > found[ident][0]:
             found[ident] = (version, text)
-    return {ident: text for ident, (_, text) in found.items()}
+    return found
+
+
+def latest_texts(ledgers: Ledgers) -> dict[str, str]:
+    """The latest reading text stored for each item identifier."""
+    return {ident: text for ident, (_, text) in latest_readings(entries(ledgers.readings)).items()}

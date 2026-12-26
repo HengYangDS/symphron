@@ -314,7 +314,10 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
     latest: dict[tuple[str, int], dict] = {}
     for item in shown:
         key = bound(item)
-        if key is not None and (key not in latest or item["_at"] > latest[key]["_at"]):
+        place = (item["_at"], item.get("position", 0))
+        if key is not None and (
+            key not in latest or place > (latest[key]["_at"], latest[key].get("position", 0))
+        ):
             latest[key] = item
     for key, item in latest.items():
         states[key].state = "awaiting answer"

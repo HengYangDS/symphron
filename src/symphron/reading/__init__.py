@@ -5,6 +5,7 @@ one step."""
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -13,6 +14,14 @@ from pathlib import Path
 from typing import IO, Any
 
 MAX_DEPTH = 512
+# The form, in UTC, of every time the product stores, independent of the host's zone.
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def now_stamp() -> str:
+    """The current time in the one stored UTC form."""
+    return dt.datetime.now(dt.UTC).strftime(STAMP)
+
 
 # One whole JSON string (to its closing quote, or an optional trailing backslash and the end of
 # the text), or one bracket; a string token is skipped whole, so the brackets inside it never
@@ -100,8 +109,10 @@ def replace_file(path: Path, data: bytes, mode: int | None = None) -> None:
 __all__ = [
     "MAX_DEPTH",
     "NestedTooDeep",
+    "STAMP",
     "load",
     "loads",
+    "now_stamp",
     "replace_file",
     "stage_file",
 ]

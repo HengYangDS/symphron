@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .items import BodyFault, latest_texts, load, repository_root, require_ledger
-from .record import conventions, entries, local_minute, real
-from .rows import text_hash
+from .paths import local_minute, real
+from .record import conventions, entries
+from .rows import moment, text_hash
 from .state import State, StateFault, collapse
 
 if TYPE_CHECKING:
@@ -48,6 +49,7 @@ class Projection:
     cut: int
     exceeded: bool
     not_selected: int = 0
+    shown: frozenset[str] = frozenset()
 
 
 def _grammar(rules: dict) -> tuple[re.Pattern, re.Pattern]:
@@ -91,6 +93,7 @@ def parse_body(text: str) -> list[Item]:
     heading = re.compile(rules["heading"])
     grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
     labelled, bold_grammar = _grammar(rules)
+    bold_any = re.compile(r"^- \*\*([^*]+?)\*\*\s*[—:：]\s*(.*)$")
     item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(\s|$)")
     items: list[Item] = []
     ids: set[str] = set()
@@ -137,9 +140,14 @@ def parse_body(text: str) -> list[Item]:
                 raise BodyFault(
                     f"line {number} writes a field the body grammar does not know: {line!r}"
                 )
-            elif ": " in stripped:
-                label, value = stripped[2:].split(": ", 1)
+            elif bold_any.match(stripped):
+                bold_fields = bold_any.match(stripped)
+                label = _cut_label(re.split(r"[（(]", bold_fields.group(1))[0].strip())
+                value = bold_fields.group(2)
+            elif ":" in stripped:
+                label, value = stripped[2:].split(":", 1)
                 label = _cut_label(label)
+                value = value.lstrip()
             else:
                 opened = None
                 continue
@@ -270,7 +278,8 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     opening = "\"'`“‘([{<「『（【《*—–"
     closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
     paths: list[Path] = []
-    for raw in prompt.split():
+    seen: set[Path] = set()
+    for raw in dict.fromkeys(prompt.split()):
         token = raw.lstrip(opening).rstrip(closing)
         if "/" not in token or "://" in token:
             continue
@@ -287,8 +296,9 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
         except ValueError, OSError:
             continue
         # the filesystem root covers every absolute path, so it is never a named path
-        if resolved == resolved.parent or resolved in above:
+        if resolved == resolved.parent or resolved in above or resolved in seen:
             continue
+        seen.add(resolved)
         paths.append(resolved)
     return paths
 
@@ -389,11 +399,12 @@ class RecordRead:
             said.append(f"The reading: {self._agreed(item) or 'not in the readings ledger'}.")
         for quote in self._quotes(item, found=True):
             wanted = collapse(quote)
-            times = sorted(
-                word["timestamp"]
+            found_times = [
+                (moment(word.get("timestamp"), "a word", StateFault), word.get("timestamp"))
                 for word in self.rows
                 if word.get("source") in ("own", "control") and wanted in collapse(word["text"])
-            )
+            ]
+            times = [stamp for _, stamp in sorted(found_times, key=lambda pair: pair[0])]
             first, last = local_minute(times[0]), local_minute(times[-1])
             when = f"in {len(times)} messages between {first} and {last}"
             said.append(f"Said {first if len(times) == 1 else when}: 「{quote}」")
@@ -438,9 +449,13 @@ def read_record(
             latest[key[0]] = state
 
     anchor = real(str(repository_root(body_path)))
-    cwd_path = real(str(cwd)) if cwd is not None else None
-    prompt_paths = [] if no_directory else (_prompt_paths(prompt, cwd) if prompt else [])
-    scoped = no_directory or cwd is not None or bool(prompt and prompt.strip())
+    cwd_text = str(cwd) if cwd is not None else ""
+    try:
+        cwd_path = real(cwd_text) if cwd_text else None
+    except ValueError:
+        cwd_path = None
+    prompt_paths = [] if no_directory else (_prompt_paths(prompt, cwd_path) if prompt else [])
+    scoped = no_directory or bool(cwd_text) or bool(prompt and prompt.strip())
 
     def applies_here(ident: str) -> bool:
         return not scoped or _selects(loaded[ident].get("applies"), anchor, cwd_path, prompt_paths)
@@ -542,7 +557,12 @@ def project(
         here = sorted((i for i in keep if i.level == level and i.id not in cut), key=_line)
         text += [heading(level), *(lines[item.id] for item in here)] if here else []
     return Projection(
-        "\n".join(text), len(bare), len(cut), exceeded, len(record.in_force) - len(record.shown)
+        "\n".join(text),
+        len(bare),
+        len(cut),
+        exceeded,
+        len(record.in_force) - len(record.shown),
+        frozenset(left),
     )
 
 

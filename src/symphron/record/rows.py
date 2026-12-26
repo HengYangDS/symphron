@@ -86,7 +86,9 @@ def check_row(row: object, where: str, rules: Row, fault: type[Exception]) -> da
     if not isinstance(row, dict):
         raise fault(f"{where} is not a row")
     for name, expected in rules.required.items():
-        if not isinstance(row.get(name), expected) or (expected is str and not row[name]):
+        value = row.get(name)
+        wrong = not isinstance(value, expected) or (expected is int and isinstance(value, bool))
+        if wrong or (expected is str and not value):
             raise fault(f"{where} lacks a valid {name}")
     if "entry" in row and not (isinstance(row["entry"], str) and row["entry"]):
         raise fault(f"{where} has an entry that is not an identifier")

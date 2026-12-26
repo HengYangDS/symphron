@@ -42,7 +42,7 @@ def _named(says: str, names: list[str]) -> list[str]:
 
 
 def changes(
-    record: RecordRead, held: dict[str, list[str]]
+    record: RecordRead, held: dict[str, list[str]], beside: set[str] | None = None
 ) -> tuple[list[str], list[str], list[str], dict[str, list[str]]]:
     """What is new to a session that holds `held`: the lines of the items it does not hold or
     holds otherwise; a line naming those it holds that left force or apply elsewhere now; a line
@@ -67,7 +67,7 @@ def changes(
             changed.append(in_force[ident])
         now[ident] = mark
     now |= {ident: held[ident] for ident in list(left)[NAMED:]}
-    lines = [record.line(item, level=True) for item in changed]
+    lines = [record.line(item, level=True, beside=beside) for item in changed]
     gone = _named("No longer in force here", [f"{ident} ({why})" for ident, why in left.items()])
     known = [item.id for item in changed if item.id in held]
     return lines, gone, _named("Changed since it was shown", known), now

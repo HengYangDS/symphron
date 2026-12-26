@@ -88,10 +88,11 @@ class Run:
         self._persist()
         return data
 
-    def wrote(self, path: Path) -> None:
+    def wrote(self, path: Path, written: bytes) -> None:
+        """Record the hash of the exact bytes this run wrote, not whatever the file holds later."""
         for item in self.items:
             if item["file"] == str(path):
-                item["after_sha256"] = sha256(path.read_bytes())
+                item["after_sha256"] = sha256(written)
         self._persist()
 
     def finish(self) -> None:

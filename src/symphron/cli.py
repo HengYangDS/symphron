@@ -17,7 +17,7 @@ from pathlib import Path
 
 from symphron import reading, screen
 from symphron.record import DESTINATION_USAGE, ITEM_USAGE, destination_command, item_command
-from symphron.screen import Field, Problem, Result
+from symphron.screen import Field, Problem, Result, parse_flags
 
 HOOKS = (["hook", "claude-code"], ["hook", "codex"], ["hook", "hermes"])
 
@@ -31,10 +31,15 @@ RECORD_COMMANDS = (
 )
 RECORD_USAGE = "usage: " + "\n       ".join(RECORD_COMMANDS)
 
+INSTALL_USAGE = (
+    "symphron install [--apply|--uninstall|--check] [--reply-form PATH] [--output-style PATH] "
+    "[--json]"
+)
+
+
 USAGE = (
     "usage: symphron hook claude-code|codex|hermes  (reads the hook payload on standard input)\n"
-    "       symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
-    "[--output-style PATH] [--json]\n"
+    f"       {INSTALL_USAGE}\n"
     "       symphron convention [--json]  (prints the convention for agents)\n"
     + "".join(f"       {line}\n" for line in RECORD_COMMANDS)
     + DESTINATION_USAGE
@@ -53,29 +58,29 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] in HOOKS:
         return _hook(argv[1])
     as_json = "--json" in argv
-    argv = [argument for argument in argv if argument != "--json"]
-    if argv == ["--version"]:
+    words = [argument for argument in argv if argument != "--json"]
+    if words == ["--version"]:
         return _version(as_json)
-    if argv == ["convention"]:
+    if words == ["convention"]:
         return _convention(as_json)
     if argv[:1] == ["install"]:
-        return _install(argv[1:], as_json)
+        return _install(argv[1:])
     if argv[:1] == ["record"]:
-        return _record(argv[1:], as_json)
+        return _record(argv[1:])
     if argv[:1] == ["destination"]:
         return destination_command(argv[1:], _home(), as_json, out=sys.stdout)
     if argv[:1] == ["item"]:
-        return item_command(argv[1:], _home(), as_json, out=sys.stdout)
+        return item_command(argv[1:], _home(), out=sys.stdout)
     known = ("--version", "convention", "hook", "install", "record", "destination", "item")
-    if not argv:
+    if not words:
         title = "no command is named"
         evidence = "(no arguments)"
-    elif argv[0] in known:
+    elif words[0] in known:
         title = "invalid arguments"
-        evidence = " ".join(argv)
+        evidence = " ".join(words)
     else:
-        title = f"unknown command {argv[0]!r}"
-        evidence = " ".join(argv)
+        title = f"unknown command {words[0]!r}"
+        evidence = " ".join(words)
     problem = Problem(title=title, evidence=evidence, impact="nothing changed", fix=USAGE)
     return screen.refuse("symphron", problem, exit_code=2, as_json=as_json, out=sys.stdout)
 
@@ -96,7 +101,10 @@ def _hook(which: str) -> int:
             output = handle(payload, _home())
     except Exception as error:
         # never block the turn; where the client shows the output, show the failure to the agent
-        from symphron.delivery import EVENTS
+        try:
+            from symphron.delivery import EVENTS
+        except Exception:
+            return 0
 
         agent = which if which in EVENTS else "claude-code"
         each = EVENTS[agent]
@@ -151,11 +159,12 @@ def _version(as_json: bool) -> int:
     return 0
 
 
-def _record(argv: list[str], as_json: bool) -> int:
+def _record(argv: list[str]) -> int:
     """`init` adopts a body and declares where the record is in force; `extend` gives a declared
     record a later end date; `status` reports every record, its body's hashes and its items."""
     from symphron.record import BodyFault, RecordFault, declare, extend, states
 
+    as_json = "--json" in argv
     usage = RECORD_USAGE
     if not argv or argv[0] not in ("init", "extend", "status", "import", "render"):
         return screen.refuse_usage("symphron record", argv, usage, as_json=as_json, out=sys.stdout)
@@ -172,12 +181,13 @@ def _record(argv: list[str], as_json: bool) -> int:
             render_body,
         )
 
-        if len(argv) != 3 or argv[1] != "--record" or argv[2].startswith("-"):
+        rest = [argument for argument in argv[1:] if argument != "--json"]
+        if len(rest) != 2 or rest[0] != "--record" or rest[1].startswith("-"):
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
         try:
-            record = in_force(_home(), argv[2])
+            record = in_force(_home(), rest[1])
             if sub == "import":
-                count = adopt(record["ledgers"], record["body"], _now())
+                count = adopt(record["ledgers"], record["body"], reading.now_stamp())
                 result = Result(
                     command=name,
                     reasons=(f"imported {count} items into {record['name']}",),
@@ -212,7 +222,7 @@ def _record(argv: list[str], as_json: bool) -> int:
             )
         return screen.emit(result, as_json=as_json, out=sys.stdout)
     if sub == "status":
-        if len(argv) > 1:
+        if [argument for argument in argv[1:] if argument != "--json"]:
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
         try:
             found = states(_home())
@@ -221,39 +231,23 @@ def _record(argv: list[str], as_json: bool) -> int:
                 name, fault, "nothing changed", as_json=as_json, out=sys.stdout
             )
         return screen.emit(_status_result(found, name), as_json=as_json, out=sys.stdout)
-    repeated = {
-        "--scope": "scope",
-        "--session": "sessions",
-        "--conversation": "conversations",
-    }
-    fields, index = {field: [] for field in repeated.values()}, 1
-    while index < len(argv):
-        item = argv[index]
-        if item == "--new":
-            if "new" in fields:
-                return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
-            fields["new"] = True
-        elif item in ("--body", "--name", "--until", "--budget", *repeated):
-            if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
-                return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
-            index += 1
-            if item in repeated:
-                fields[repeated[item]].append(argv[index])
-            else:
-                fields[item[2:]] = argv[index]
-        else:
-            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
-        index += 1
+    parsed = parse_flags(
+        argv[1:],
+        flags=("--body", "--name", "--until", "--budget"),
+        repeated=("--scope", "--session", "--conversation"),
+        switches=("--new", "--json"),
+    )
+    if parsed is None or "" in (
+        *parsed[0].values(),
+        *(value for values in parsed[1].values() for value in values),
+    ):
+        return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
+    fields, lists, chosen = parsed
     if sub == "extend":
-        if (
-            "body" in fields
-            or any(fields[field] for field in repeated.values())
-            or "budget" in fields
-            or "new" in fields
-        ):
+        if set(fields) - {"--name", "--until"} or any(lists.values()) or chosen - {"--json"}:
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
         try:
-            record = extend(_home(), name=fields.get("name"), until=fields.get("until"))
+            record = extend(_home(), name=fields.get("--name"), until=fields.get("--until"))
         except (RecordFault, BodyFault) as fault:
             return screen.refuse_fault(
                 name, fault, "the record was not changed", as_json=as_json, out=sys.stdout
@@ -264,14 +258,14 @@ def _record(argv: list[str], as_json: bool) -> int:
     try:
         record = declare(
             _home(),
-            body=fields.get("body"),
-            scope=fields["scope"],
-            name=fields.get("name"),
-            until=fields.get("until"),
-            sessions=fields["sessions"],
-            conversations=fields["conversations"],
-            budget=fields.get("budget"),
-            new=fields.get("new", False),
+            body=fields.get("--body"),
+            scope=lists["--scope"],
+            name=fields.get("--name"),
+            until=fields.get("--until"),
+            sessions=lists["--session"],
+            conversations=lists["--conversation"],
+            budget=fields.get("--budget"),
+            new="--new" in chosen,
         )
     except (RecordFault, BodyFault) as fault:
         return screen.refuse_fault(
@@ -368,39 +362,30 @@ def _status_result(found: list[dict], command: str, *, single: bool = False) -> 
     return Result(command=command, fields=fields, keys=((key, value),))
 
 
-def _install(argv: list[str], as_json: bool) -> int:
+def _install(argv: list[str]) -> int:
     """Plan by default; `--apply`, `--uninstall` or `--check` choose the operation."""
     from symphron import install as installer
 
-    operations, reply_form, output_style, index = [], None, None, 0
-    usage = (
-        "usage: symphron install [--apply|--uninstall|--check] [--reply-form PATH] "
-        "[--output-style PATH] [--json]"
-    )
+    as_json = "--json" in argv
+    usage = "usage: " + INSTALL_USAGE
     given = ["install", *argv]
-    while index < len(argv):
-        item = argv[index]
-        if item in ("--apply", "--uninstall", "--check"):
-            operations.append(item)
-        elif item in ("--reply-form", "--output-style"):
-            if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
-                return screen.refuse_usage(
-                    "symphron install", given, usage, as_json=as_json, out=sys.stdout
-                )
-            index += 1
-            if item == "--reply-form":
-                reply_form = Path(argv[index])
-            else:
-                output_style = Path(argv[index])
-        else:
-            return screen.refuse_usage(
-                "symphron install", given, usage, as_json=as_json, out=sys.stdout
-            )
-        index += 1
+    parsed = parse_flags(
+        argv,
+        flags=("--reply-form", "--output-style"),
+        switches=("--apply", "--uninstall", "--check", "--json"),
+    )
+    if parsed is None or "" in parsed[0].values():
+        return screen.refuse_usage(
+            "symphron install", given, usage, as_json=as_json, out=sys.stdout
+        )
+    fields, _, chosen = parsed
+    operations = [flag for flag in ("--apply", "--uninstall", "--check") if flag in chosen]
     if len(operations) > 1:
         return screen.refuse_usage(
             "symphron install", given, usage, as_json=as_json, out=sys.stdout
         )
+    reply_form = Path(fields["--reply-form"]) if "--reply-form" in fields else None
+    output_style = Path(fields["--output-style"]) if "--output-style" in fields else None
     operation = {
         "--apply": "apply",
         "--uninstall": "uninstall",
@@ -442,9 +427,7 @@ def _install(argv: list[str], as_json: bool) -> int:
 
 
 def _now() -> str:
-    import datetime as dt
-
-    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return reading.now_stamp()
 
 
 if __name__ == "__main__":

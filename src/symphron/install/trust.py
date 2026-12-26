@@ -82,7 +82,9 @@ def _codex_states(reply: object, source: Path, events: list[str], command: str) 
             status = hook["trustStatus"]
             if status not in STATUSES:
                 status = f"unread: unknown trust status {status!r}"
-            found[event].add(status if hook["enabled"] else "disabled")
+            if not hook["enabled"] and not status.startswith("unread:"):
+                status = f"disabled/{status}"
+            found[event].add(status)
     return {
         event: "/".join(sorted(states, key=lambda state: (state.startswith("unread:"), state)))
         or "not listed"
@@ -106,7 +108,11 @@ def _hooks_list(executable: str | None, codex_home: Path) -> object:
     if executable is None:
         raise Unread("codex is not on PATH")
     end = time.monotonic() + DEADLINE
-    with tempfile.TemporaryDirectory() as cwd:
+    try:
+        holder = tempfile.TemporaryDirectory()
+    except OSError as error:
+        raise Unread(f"no temporary folder for codex ({error.strerror or error})") from None
+    with holder as cwd:
         try:
             process = subprocess.Popen(
                 [executable, "app-server"],
