@@ -3,49 +3,49 @@
 lockfile_version = 4
 
 [[tools."github:Fission-AI/OpenSpec"]]
-version = "2.4.1"
+version = "2.4.2"
 backend = "github:Fission-AI/OpenSpec"
-specifiers = ["2.4.1"]
+specifiers = ["2.4.2"]
 
 [tools."github:Fission-AI/OpenSpec"."platforms.linux-arm64"]
-checksum = "sha256:a1a46c75e9eb611b405b4479a0dad0ec2d44cf0d25cbc8a490b0e98d9155f52e"
-url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.1/openspec-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/871812331"
+checksum = "sha256:8d04d0023eff65b2b32990877161db9156c5767bd1ca12c0b616a87625c42ea1"
+url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.2/openspec-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/917356749"
 provenance = "github-attestations"
 
 [tools."github:Fission-AI/OpenSpec"."platforms.linux-x64"]
-checksum = "sha256:2eda46e7945b2cd046012e51077884f9f70d769ffc11caba5b29b408c2e2a1c0"
-url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.1/openspec-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/871812426"
+checksum = "sha256:4443afb24a83aa30750f7ea4c3baff4c9bf0873babc6f4548560003cd776e875"
+url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.2/openspec-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/917356907"
 provenance = "github-attestations"
 
 [tools."github:Fission-AI/OpenSpec"."platforms.macos-arm64"]
-checksum = "sha256:ffece205ac9ae9b7acdfc395b55801a6565257cfb789f28457f20169feb7948d"
-url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.1/openspec-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/871812336"
+checksum = "sha256:a846f898656ca36d2fd8d36c95b4b987b5eb080407d5ff4216690f90197a93f9"
+url = "https://github.com/Fission-AI/OpenSpec/releases/download/v2.4.2/openspec-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/Fission-AI/OpenSpec/releases/assets/917356731"
 provenance = "github-attestations"
 
 [[tools."github:HengYangDS/ethos"]]
-version = "0.2.0"
+version = "0.3.0-beta.1"
 backend = "github:HengYangDS/ethos"
-specifiers = ["0.2.0"]
+specifiers = ["0.3.0-beta.1"]
 
 [tools."github:HengYangDS/ethos"."platforms.linux-arm64"]
-checksum = "sha256:0f88683ae3dd10f029857760d31753bb2bd39e6108f11f5be57d15fc7d1e46cd"
-url = "https://github.com/HengYangDS/ethos/releases/download/v0.2.0/ethos-0.2.0-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/HengYangDS/ethos/releases/assets/925938659"
+checksum = "sha256:729af4f6324b6dc8245fe4d62c2ce8324abd33c31441c8fb45a758589d17c06f"
+url = "https://github.com/HengYangDS/ethos/releases/download/v0.3.0-beta.1/ethos-0.3.0-beta.1-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/HengYangDS/ethos/releases/assets/943482873"
 provenance = "github-attestations"
 
 [tools."github:HengYangDS/ethos"."platforms.linux-x64"]
-checksum = "sha256:561012de16a4b42cc9c9878b0832bdc0c8da8be5390d0bd5d5808e7233af8424"
-url = "https://github.com/HengYangDS/ethos/releases/download/v0.2.0/ethos-0.2.0-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/HengYangDS/ethos/releases/assets/925938746"
+checksum = "sha256:a8ae0f5e3979ab824d28d49c423ac5c347613515e0333641faa0127e6f2890bd"
+url = "https://github.com/HengYangDS/ethos/releases/download/v0.3.0-beta.1/ethos-0.3.0-beta.1-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/HengYangDS/ethos/releases/assets/943482949"
 provenance = "github-attestations"
 
 [tools."github:HengYangDS/ethos"."platforms.macos-arm64"]
-checksum = "sha256:c1f2e4bb4633dea412ffe5b9d7379e2ef9b9d7b3bb0cb42900ae20d2c8ebb9d9"
-url = "https://github.com/HengYangDS/ethos/releases/download/v0.2.0/ethos-0.2.0-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/HengYangDS/ethos/releases/assets/925938805"
+checksum = "sha256:9ac841d7303effae772744fcc26e22da00e8a6e37f27a72a6ac9eda74ae01308"
+url = "https://github.com/HengYangDS/ethos/releases/download/v0.3.0-beta.1/ethos-0.3.0-beta.1-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/HengYangDS/ethos/releases/assets/943483019"
 provenance = "github-attestations"
 
 [[tools.gitleaks]]
@@ -92,47 +92,47 @@ url = "https://github.com/astral-sh/python-build-standalone/releases/download/20
 provenance = "github-attestations"
 
 [[tools.ruff]]
-version = "0.17.6"
+version = "0.17.8"
 backend = "aqua:astral-sh/ruff"
-specifiers = ["0.17.6"]
+specifiers = ["0.17.8"]
 
 [tools.ruff."platforms.linux-arm64"]
-checksum = "sha256:d4eea36ee6228f6c6bbcf0aea4ebf66fe0e595eedc6cffe628d7b8ba3623390f"
-url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768306985"
+checksum = "sha256:331d7d3e4a1c2f2faf54336f796c5b77f31befd57fab370b9eeec02b29c46e19"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881366"
 provenance = "github-attestations"
 
 [tools.ruff."platforms.linux-x64"]
-checksum = "sha256:94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3"
-url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768307340"
+checksum = "sha256:eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881758"
 provenance = "github-attestations"
 
 [tools.ruff."platforms.macos-arm64"]
-checksum = "sha256:72a886253072cd1bb6a5978a33a5a7add848ee315a8b0f1589f164a11c26328d"
-url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/768306954"
+checksum = "sha256:4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/ruff/releases/assets/896881325"
 provenance = "github-attestations"
 
 [[tools.uv]]
-version = "0.13.15"
+version = "0.14.0"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.15"]
+specifiers = ["0.14.0"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648134"
+checksum = "sha256:8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257719"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648597"
+checksum = "sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258101"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-arm64"]
-checksum = "sha256:fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/869648064"
+checksum = "sha256:9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257654"
 provenance = "github-attestations"
