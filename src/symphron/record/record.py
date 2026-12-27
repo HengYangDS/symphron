@@ -56,15 +56,10 @@ class Unfinished(Exception):
 
 
 def _line(prev: str, entry: dict) -> bytes:
-    return (
-        json.dumps(
-            {"prev": prev, "entry": entry},
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        + b"\n"
+    packed = json.dumps(
+        {"prev": prev, "entry": entry}, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     )
+    return packed.encode("utf-8") + b"\n"
 
 
 def _digest(line: bytes) -> str:
@@ -296,10 +291,13 @@ def append(
             _write_head(path, 0, GENESIS)
         prev, count = (committed[-1][0] if committed else GENESIS), len(committed)
         entries = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
+        if kind is not None and (key is not None or same is not None):
+            raise ValueError("append cannot take kind with key or same")
         if kind is None and key is not None:
             kind = EntryKind(key, same=same or (lambda stored, incoming: stored == incoming))
-        if aliases is not None:
-            aliases = list(aliases)
+        aliases = list(aliases) if aliases is not None else None
+        if aliases is not None and len(aliases) != len(entries):
+            raise ValueError("aliases must name one alias per entry")
         new, present = [], 0
         if kind is not None:
             index = _Committed(path, committed, kind)
@@ -309,6 +307,7 @@ def append(
                     present += 1
                 else:
                     new.append(entry)
+                    index.add(entry)
         else:
             new = entries
         lines = []
@@ -393,15 +392,6 @@ def _entry_matches(entry: dict, fields: dict, *, kind: str) -> bool:
     return redacted_matches(entry["text"], fields["text"])
 
 
-def word_matches(entry: dict, fields: dict) -> bool:
-    """Whether a stored words entry is the incoming message, whose kind is `words`."""
-    if "index" not in entry:
-        # a form answer stored before its position was kept holds its raw question, which tells
-        # the answers apart
-        fields = {name: value for name, value in fields.items() if name != "index"}
-    return _entry_matches(entry, fields, kind="words")
-
-
 def _alias_matches(entry: dict, fields: dict) -> bool:
     """Whether a stored entry is the incoming message when the stored entry keeps the id and
     time of the message's completed item instead of its own record's: the record id and the time
@@ -426,7 +416,9 @@ def _same_entry(stored: dict, incoming: dict) -> bool:
 
 def _words_same(stored: dict, incoming: dict) -> bool:
     """Whether a stored words entry is the incoming one, ignoring the answer's position when
-    either side was stored before that position was kept."""
+    either side was stored before that position was kept. A row of another kind is not one."""
+    if stored.get("kind") != "words":
+        return False
     if "index" in stored and "index" in incoming:
         return _same_entry(stored, incoming)
     first = {k: v for k, v in stored.items() if k != "index"}
@@ -461,17 +453,23 @@ class _Committed:
         self.by_prefix: dict[tuple, list[dict]] = {}
         self.by_record: dict[tuple, list[dict]] = {}
         for number, (_, entry) in enumerate(committed, start=1):
-            try:
-                identity = kind.key(entry)
-                if identity is not None:
-                    self.by_key[identity] = entry
-                if kind.prefix is not None:
-                    self.by_prefix.setdefault(kind.prefix(entry), []).append(entry)
-                if kind.alias:
-                    record = (entry.get("agent"), entry.get("session"), entry.get("message_id"))
-                    self.by_record.setdefault(record, []).append(entry)
-            except (KeyError, TypeError) as error:
-                raise LedgerFault(path, number, f"lacks a field its key needs ({error})") from None
+            self.add(entry, number)
+
+    def add(self, entry: dict, number: int = 0) -> None:
+        """Index a committed entry, or one accepted into the batch so a later entry of the same
+        batch is settled against it as against a committed entry."""
+        kind = self.kind
+        try:
+            identity = kind.key(entry)
+            if identity is not None:
+                self.by_key[identity] = entry
+            if kind.prefix is not None:
+                self.by_prefix.setdefault(kind.prefix(entry), []).append(entry)
+            if kind.alias:
+                record = (entry.get("agent"), entry.get("session"), entry.get("message_id"))
+                self.by_record.setdefault(record, []).append(entry)
+        except (KeyError, TypeError) as error:
+            raise LedgerFault(self.path, number, f"lacks a field its key needs ({error})") from None
 
     def settle(self, entry: dict, alias: str | None = None, *, refuse: bool = True) -> bool:
         """Whether the ledger already holds this entry as the same one: True when an equal one is

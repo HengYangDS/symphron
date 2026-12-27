@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.record import RewrittenWords, append, questions_kind, words_kind
+from symphron.record import RewrittenWords, append, questions_kind, word_key, words_kind
 
 
 def sha(text):
@@ -94,3 +94,48 @@ class QuestionsKind(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BatchDuplicates(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "words.jsonl"
+
+    def lines(self):
+        return self.path.read_text(encoding="utf-8").splitlines() if self.path.exists() else []
+
+    def test_an_equal_repeat_in_one_batch_is_present(self):
+        self.assertEqual(append(self.path, [word(), word()], kind=words_kind), (1, 1))
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_a_differing_repeat_in_one_batch_is_refused(self):
+        with self.assertRaises(RewrittenWords):
+            append(self.path, [word(text="a"), word(text="b")], kind=words_kind)
+        self.assertEqual(self.lines(), [])
+
+    def test_an_equal_repeat_of_a_question_in_one_batch_is_present(self):
+        shown = {
+            "kind": "question",
+            "agent": "codex",
+            "session": "s-1",
+            "message_id": "q-1",
+            "timestamp": "2026-12-19T08:00:00Z",
+            "position": 0,
+            "text": "Proceed?",
+        }
+        path = self.path.with_name("questions.jsonl")
+        self.assertEqual(append(path, [shown, shown], kind=questions_kind), (1, 1))
+
+    def test_kind_with_key_or_same_and_a_misaligned_aliases_are_refused(self):
+        with self.assertRaises(ValueError):
+            append(self.path, [word()], kind=words_kind, key=word_key)
+        with self.assertRaises(ValueError):
+            append(self.path, [word()], kind=words_kind, aliases=[])
+        self.assertEqual(self.lines(), [])
+
+    def test_a_stored_non_words_row_under_the_same_prefix_is_a_rewrite(self):
+        other = dict(word(), kind="question")
+        append(self.path, [other])
+        with self.assertRaises(RewrittenWords):
+            append(self.path, [word()], kind=words_kind)

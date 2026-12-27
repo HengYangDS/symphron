@@ -45,7 +45,6 @@ from .record import (
     store_words,
     verify,
     word_key,
-    word_matches,
     words_kind,
 )
 from .redact import RedactionUnavailable, redact_texts, redacted_matches
@@ -153,6 +152,5 @@ __all__ = [
     "verify_quotes",
     "withdraw",
     "word_key",
-    "word_matches",
     "words_kind",
 ]
