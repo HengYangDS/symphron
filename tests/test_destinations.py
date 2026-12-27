@@ -1,10 +1,13 @@
 """Destinations: the ledger, the acknowledgement rule, the projection section and the command;
 on invented words and records only."""
 
+import fcntl
+import os
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from test_state import SESSION, Ledgers, at, said
 
@@ -134,6 +137,33 @@ class DestinationLedger(unittest.TestCase):
         entry = self.set("m-2", item="G-1")
         self.assertEqual(destinations.applied(self.ledgers, NOW), 0)
         self.assertEqual(self.stored(), [entry])
+
+    def test_applied_reads_the_words_ledger_under_the_destinations_lock(self):
+        self.add_words(word("m-1", "继续"))
+        held = []
+        bounded = destinations.entries
+
+        def spy(path):
+            if path == self.ledgers.words:
+                descriptor = os.open(self.ledgers.destinations, os.O_RDWR | os.O_CREAT)
+                try:
+                    try:
+                        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        held.append(False)
+                    except BlockingIOError:
+                        held.append(True)
+                finally:
+                    os.close(descriptor)
+            yield from bounded(path)
+
+        with mock.patch.object(destinations, "entries", side_effect=spy):
+            self.assertEqual(destinations.applied(self.ledgers, NOW), 1)
+        self.assertEqual(held, [True])
+
+    def test_applied_uses_the_given_words_snapshot(self):
+        self.add_words(word("m-1", "继续"))
+        self.assertEqual(destinations.applied(self.ledgers, NOW, words=[]), 0)
+        self.assertEqual(self.stored(), [])
 
     def test_latest_wins_and_history_stays(self):
 

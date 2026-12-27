@@ -21,13 +21,6 @@ def _excerpt(text: object, limit: int) -> str:
     return flat if len(flat) <= limit else flat[:limit] + " […]"
 
 
-def _excerpt(text: object, limit: int) -> str:
-    if not isinstance(text, str):
-        return ""
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[:limit] + " […]"
-
-
 def section(
     ledgers: Ledgers,
     name: str,

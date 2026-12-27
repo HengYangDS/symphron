@@ -132,7 +132,7 @@ def decided(text: object) -> str | None:
 class Mark:
     """The destinations mark beside a ledger: the count of words older than it. It is written once
     and moved into place whole, so a reader sees it complete or not at all. An absent mark counts
-    no word as older; one that exists and cannot be read is a fault naming it."""
+    every word as older; one that exists and cannot be read is a fault naming it."""
 
     def __init__(self, ledgers: Ledgers):
         self.path = ledgers.destination_mark
@@ -233,9 +233,9 @@ def applied(ledgers: Ledgers, now: str, *, words: Iterable[dict] | None = None) 
     """Apply the acknowledgement rule under the ledger lock to every own typed message without a
     destination; return how many entries it appended."""
     rules = conventions()["destinations"]
-    rows = list(entries(ledgers.words)) if words is None else list(words)
 
     def prepare(committed: list) -> list[dict]:
+        rows = list(entries(ledgers.words)) if words is None else list(words)
         have = latest(committed)
         batch = []
         for _, word in _own_words(ledgers, words=rows):
