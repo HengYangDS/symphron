@@ -180,7 +180,7 @@ class FailedStatus(unittest.TestCase):
         ledgers = Ledgers(Path(folder.name) / "ledgers")
         ledgers.folder.mkdir(parents=True)
         session_state.write_json(ledgers.status("s-1"), {"state": "failed", "error": "odd"})
-        said, _ = session_state.trouble({"ledgers": ledgers}, "s-1", {}, "2031-01-02T03:00:00Z")
+        said, _ = session_state.trouble({"ledgers": ledgers}, "s-1", None, "2031-01-02T03:00:00Z")
         self.assertEqual(said, "Ledger update failed: odd.")
 
 

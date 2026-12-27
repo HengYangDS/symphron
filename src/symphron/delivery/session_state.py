@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -70,6 +71,62 @@ def reach(status: dict) -> str:
     return said
 
 
+@dataclass(frozen=True)
+class Told:
+    """What a session was told of one record: the marks of the items it last received, those
+    shown, what is left to read, the destination list it was given and the prompt's time."""
+
+    record: str
+    items: dict | None = None
+    unread: str = ""
+    waiting: list[str] | None = None
+    shown: list[str] | None = None
+    prompt: str | None = None
+
+    def to_dict(self) -> dict:
+        kept = {
+            "record": self.record,
+            "items": self.items,
+            "unread": self.unread,
+            "waiting": self.waiting,
+        }
+        if self.shown is not None:
+            kept["shown"] = self.shown
+        if self.prompt is not None:
+            kept["prompt"] = self.prompt
+        return kept
+
+    @classmethod
+    def from_dict(cls, found: dict) -> Told:
+        """The held state read back; a field that is not the shape it was written with raises
+        ValueError, so a damaged file counts as nothing told."""
+        items, waiting = found.get("items"), found.get("waiting")
+        shown, unread = found.get("shown"), found.get("unread", "")
+        whole = isinstance(items, dict) and all(
+            isinstance(mark, list) and len(mark) == 2 for mark in items.values()
+        )
+        whole = whole and (
+            waiting is None
+            or isinstance(waiting, list)
+            and all(isinstance(w, str) for w in waiting)
+        )
+        whole = whole and (
+            shown is None or isinstance(shown, list) and all(isinstance(s, str) for s in shown)
+        )
+        whole = whole and ("prompt" not in found or isinstance(found["prompt"], str))
+        whole = whole and isinstance(unread, str)
+        if not whole:
+            raise ValueError("the held state does not hold the shape it was written with")
+        return cls(
+            record=found["record"],
+            items=items,
+            unread=unread,
+            waiting=waiting,
+            shown=shown,
+            prompt=found.get("prompt"),
+        )
+
+
 def held_path(home: Path, agent: str, session: str) -> Path:
     """Where what a session was told is kept: beside the configuration and not beside a record's
     ledgers, so that a start which no record can serve still clears it."""
@@ -89,18 +146,19 @@ def forget(home: Path, agent: str, session: str) -> None:
                 os.truncate(path, 0)
 
 
-def hold(home: Path, agent: str, session: str, kept: dict) -> None:
+def hold(home: Path, agent: str, session: str, told: Told) -> None:
     """Keep what a session was told. What cannot be kept up to date is dropped, so the next prompt
     says it again and never compares with something older."""
     try:
-        write_json(held_path(home, agent, session), kept | {"session": session})
+        write_json(held_path(home, agent, session), told.to_dict() | {"session": session})
     except OSError:
         forget(home, agent, session)
 
 
-def held(home: Path, agent: str, session: str, name: str) -> dict | None:
+def held(home: Path, agent: str, session: str, name: str, every_turn: bool = False) -> Told | None:
     """What the session was told of this record; None when it was told nothing, was told of
-    another record, or what is kept cannot be read, and it then receives the projection."""
+    another record, or what is kept cannot be read, and it then receives the projection. A client
+    that does not keep a hook's text (`every_turn`) is only told the prompt's time."""
     try:
         found = reading.loads(held_path(home, agent, session).read_text(encoding="utf-8"))
     except OSError, ValueError:
@@ -110,18 +168,11 @@ def held(home: Path, agent: str, session: str, name: str) -> dict | None:
         session,
     ):
         return None
-    items, waiting = found.get("items"), found.get("waiting") or []
-    whole = isinstance(items, dict) and all(
-        isinstance(mark, list) and len(mark) == 2 for mark in items.values()
-    )
-    whole = whole and isinstance(waiting, list) and all(isinstance(w, str) for w in waiting)
-    whole = whole and ("prompt" not in found or isinstance(found["prompt"], str))
-    whole = whole and (
-        "shown" not in found
-        or (isinstance(found["shown"], list) and all(isinstance(s, str) for s in found["shown"]))
-    )
-    whole = whole and ("unread" not in found or isinstance(found["unread"], str))
-    return found if whole else None
+    try:
+        told = Told.from_dict(found)
+    except ValueError:
+        return None
+    return Told(record=told.record, prompt=told.prompt) if every_turn else told
 
 
 def _status(record: dict, session: str) -> dict | None:
@@ -145,33 +196,35 @@ def _may_still_run(started: object, now: str) -> bool:
 
 
 def trouble(
-    record: dict, session: str, before: dict, now: str, ended: bool | None = None
+    record: dict, session: str, before: Told | None, now: str, ended: bool | None = None
 ) -> tuple[str | None, str]:
     """What there is to say of the ledgers, None when they are in order, and what is left to read
     as last told: an update that failed, did not finish or cannot be read; a turn that ended
     without one; or a change in what is left to read since `before`, which the session was told.
     `ended` says whether a turn ended since the session's previous prompt, None when unknown."""
+    was = before.unread if before else ""
+    asked = before.prompt if before else None
     status = _status(record, session)
     if status is None:
         where = status_path(record, session)
-        return f"The ledger status at {where} cannot be read.", before.get("unread", "")
-    state, asked = status.get("state"), before.get("prompt")
+        return f"The ledger status at {where} cannot be read.", was
+    state = status.get("state")
     if state == "failed":
         stamp = status.get("failed_at")
         when = f" at {local_time(stamp)}" if isinstance(stamp, str) else ""
         said = f"Ledger update failed{when}: {status.get('error')}.{reach(status)}"
-        return said, before.get("unread", "")
+        return said, was
     if state == "running" and _may_still_run(status.get("started_at"), now):
-        return None, before.get("unread", "")
+        return None, was
     if state == "running":
         try:
             datetime.fromisoformat(status.get("started_at"))
         except TypeError, ValueError:
             where = status_path(record, session)
-            return f"The ledger status at {where} cannot be read.", before.get("unread", "")
+            return f"The ledger status at {where} cannot be read.", was
         when = local_time(status.get("started_at"))
         said = f"The ledger update started at {when} has not finished."
-        return said, before.get("unread", "")
+        return said, was
     updated, unread = status.get("updated_at"), reach(status).strip()
     late = not isinstance(updated, str) or (isinstance(asked, str) and updated < asked)
     if asked and late and ended is not False:
@@ -181,4 +234,4 @@ def trouble(
             since = ": what was said"
         said = f"No ledger update ran in this session{since} may not be stored yet."
         return said, unread
-    return (unread if unread and unread != before.get("unread", "") else None), unread
+    return (unread if unread and unread != was else None), unread

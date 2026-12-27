@@ -55,7 +55,7 @@ class UnreadableRunningStatus(unittest.TestCase):
             path = Path(folder) / "status.json"
             path.write_text(json.dumps({"state": "running"}), encoding="utf-8")
             record = {"ledgers": SimpleNamespace(status=lambda session: path)}
-            said, _ = session_state.trouble(record, "sess-1", {}, "2031-01-02T03:05:00Z")
+            said, _ = session_state.trouble(record, "sess-1", None, "2031-01-02T03:05:00Z")
         self.assertIn("cannot be read", said)
 
 

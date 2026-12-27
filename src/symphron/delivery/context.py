@@ -89,10 +89,9 @@ def context_of(
         frame += (
             f" The session was {PROJECTED_STARTS[source]}: this replaces every earlier projection."
         )
-    told = (session_state.held(home, agent, session, name) if asked else None) or {}
-    if every_turn:
-        told = {"prompt": told.get("prompt")}  # the rest was said in a text the client dropped
-    before, projection, shown = told.get("items"), None, told.get("shown")
+    told = session_state.held(home, agent, session, name, every_turn=every_turn) if asked else None
+    before, shown = (told.items, told.shown) if told else (None, None)
+    projection = None
     try:
         ledgers.folder.mkdir(parents=True, exist_ok=True)
         read = read_record(
@@ -101,12 +100,12 @@ def context_of(
         budget = record["budget"] or conventions()["projection"]["budget"]
         limit = context_limit(agent)
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
-        ended = turn_ended(agent, transcript, told["prompt"]) if told.get("prompt") else None
+        ended = turn_ended(agent, transcript, told.prompt) if told and told.prompt else None
         trouble, unread = session_state.trouble(record, session, told, now, ended)
         unfiled = partial(
             destinations.section, ledgers, name, agent=agent, session=session, words=read.rows
         )
-        waiting, listed = unfiled(told=told.get("waiting"))
+        waiting, listed = unfiled(told=told.waiting if told else None)
         news, names, held = [], [], held_items(read)
         if before is not None:
             lines, gone, known, held = changes(read, before, shown)
@@ -150,10 +149,15 @@ def context_of(
             "exceeded": projection.exceeded if projection else False,
         }
         context += _log(ledgers, entry)
-    kept = {"record": name, "items": held, "unread": unread, "waiting": listed}
-    if shown is not None:
-        kept["shown"] = shown
-    session_state.hold(home, agent, session, kept | ({"prompt": now} if asked else {}))
+    kept = session_state.Told(
+        record=name,
+        items=held,
+        unread=unread,
+        waiting=listed,
+        shown=shown,
+        prompt=now if asked else None,
+    )
+    session_state.hold(home, agent, session, kept)
     return context, projection
 
 
