@@ -16,7 +16,7 @@ file.
 ## Decisions
 
 - **Lock scope:** `applied` moves `rows = list(entries(ledgers.words)) if words is None else
-  list(words)` into `prepare`, which `append` calls under the ledger lock.
+list(words)` into `prepare`, which `append` calls under the ledger lock.
 - **Duplicate and docstring:** delete the second `_excerpt`; reword `Mark` to say an absent mark
   counts every word as older.
 - **Test:** a test calls `applied(words=[...])` with a snapshot and checks only those rows are
