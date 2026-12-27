@@ -15,7 +15,7 @@ change to how the delivery store consumes `SessionRead`.
 ## Decisions
 
 - **Module and interface:** `extraction/claude_code.py` defines `ClaudeCodeRecord(result, log,
-  state=None)` with `feed(record)`, `finish()` and `state()`. The words and questions readers
+state=None)` with `feed(record)`, `finish()` and `state()`. The words and questions readers
   become private collaborators of the walker; the old classes are removed.
 - **Single dedupe rule:** the walker keeps one `seen` map keyed by
   `sha256([type, uuid, timestamp])` with one signature over the record's contribution to both
