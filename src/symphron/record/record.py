@@ -257,10 +257,12 @@ def append(
         raise ValueError("append cannot take seen with prepare")
     if kind is not None and (key is not None or same is not None):
         raise ValueError("append cannot take kind with key or same")
+    if kind is None and same is not None and key is None:
+        raise ValueError("append cannot take same without key")
     if kind is None and key is not None:
         kind = EntryKind(key, same=same or (lambda stored, incoming: stored == incoming))
-    if aliases is not None and kind is None:
-        raise ValueError("append cannot take aliases without a kind or key")
+    if aliases is not None and (kind is None or not kind.alias):
+        raise ValueError("append cannot take aliases without a kind that uses them")
     aliases = list(aliases) if aliases is not None else None
     if aliases is not None and prepare is None and len(aliases) != len(batch := list(batch)):
         raise ValueError("aliases must name one alias per entry")
@@ -302,7 +304,7 @@ def append(
         entries = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
         if aliases is not None and len(aliases) != len(entries):
             raise ValueError("aliases must name one alias per entry")
-        new, present = [], 0
+        new, present = ([] if kind is not None else entries), 0
         if kind is not None:
             index = _Committed(path, committed, kind)
             for position, entry in enumerate(entries):
@@ -312,8 +314,6 @@ def append(
                 else:
                     new.append(entry)
                     index.add(entry)
-        else:
-            new = entries
         lines = []
         for entry in new:
             line = _line(prev, entry)
@@ -564,7 +564,7 @@ def _store(
             path,
             batch,
             kind=kind,
-            aliases=batch_aliases,
+            aliases=batch_aliases if kind.alias else None,
             seen=committed,
             with_entries=with_entries,
         )

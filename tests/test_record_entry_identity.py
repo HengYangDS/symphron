@@ -104,7 +104,7 @@ class BatchDuplicates(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / "words.jsonl"
+        self.path = Path(folder.name) / "sub" / "words.jsonl"
 
     def lines(self):
         return self.path.read_text(encoding="utf-8").splitlines() if self.path.exists() else []
@@ -136,11 +136,14 @@ class BatchDuplicates(unittest.TestCase):
             lambda: append(self.path, [word()], kind=words_kind, key=word_key),
             lambda: append(self.path, [word()], kind=words_kind, same=lambda a, b: a == b),
             lambda: append(self.path, [word()], kind=words_kind, aliases=[]),
+            lambda: append(self.path, [word()], kind=questions_kind, aliases=["done-1"]),
+            lambda: append(self.path, [word()], key=word_key, aliases=["done-1"]),
+            lambda: append(self.path, [word()], same=lambda a, b: a == b),
             lambda: append(self.path, [word(), word()], aliases=["a", "b"]),
         ):
             with self.subTest(call=call), self.assertRaises(ValueError):
                 call()
-        self.assertEqual(list(self.path.parent.iterdir()), [])
+        self.assertFalse(self.path.parent.exists())
 
     def test_a_later_batch_entry_matches_an_earlier_one_by_alias(self):
         first = word(message_id="done-1", timestamp="2026-12-18T23:59:59Z")
