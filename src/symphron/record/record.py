@@ -14,8 +14,8 @@ import json
 import os
 import time
 import tomllib
-from collections.abc import Iterable, Iterator
-from dataclasses import asdict
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import asdict, dataclass
 from importlib import resources
 from pathlib import Path
 
@@ -233,6 +233,7 @@ def append(
     path: Path,
     batch: Iterable[dict] = (),
     *,
+    kind: EntryKind | None = None,
     key=None,
     same=None,
     prepare=None,
@@ -240,12 +241,15 @@ def append(
     seen: tuple[list[tuple[str, dict]], int] | None = None,
     with_entries: bool = False,
     lock_held: bool = False,
+    aliases: Iterable[str | None] | None = None,
 ):
     """Append entries under an exclusive lock, waited for at most `wait` seconds (LedgerBusy after
     that). With `prepare`, the batch is made under the lock from the committed entries, so what it
-    decides from them is still true when it is written. With `key`, an entry whose key is stored
-    adds nothing when it equals the stored entry or `same(stored, incoming)` holds, and one whose
-    key is stored with a different entry stops the whole batch.
+    decides from them is still true when it is written. With `kind`, an entry the ledger already
+    holds as the same entry adds nothing, and one whose identity is stored with a different entry
+    stops the whole batch; `aliases`, aligned with the batch, names each entry's completed item
+    when a stored entry may keep that item's id and time. `key` and `same` build a kind whose
+    entries are the same when `same(stored, incoming)` holds, or only when identical.
     `seen` is an earlier `committed_entries` read of this ledger (its entries with their line
     hashes, and their length); it is used instead of reading the ledger again when the head still
     pins it and the head file is there, and cannot be given with `prepare`, whose batch is decided
@@ -291,39 +295,22 @@ def append(
             # whole append (none) and the lines after it are moved aside by the next writer
             _write_head(path, 0, GENESIS)
         prev, count = (committed[-1][0] if committed else GENESIS), len(committed)
-        batch = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
-        stored = {}
-        if key is not None:
-            for number, (_, entry) in enumerate(committed, start=1):
-                try:
-                    identity = key(entry)
-                    if identity is not None:
-                        stored[identity] = entry
-                except (KeyError, TypeError) as error:
-                    raise LedgerFault(
-                        path, number, f"lacks a field its key needs ({error})"
-                    ) from None
+        entries = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
+        if kind is None and key is not None:
+            kind = EntryKind(key, same=same or (lambda stored, incoming: stored == incoming))
+        if aliases is not None:
+            aliases = list(aliases)
         new, present = [], 0
-        for entry in batch:
-            if key is None:
-                new.append(entry)
-                continue
-            identity = key(entry)
-            if identity is None:
-                new.append(entry)
-                continue
-            if identity in stored:
-                if stored[identity] != entry and (
-                    same is None or not same(stored[identity], entry)
-                ):
-                    raise RewrittenWords(
-                        f"{path.name}: {identity!r} is stored with a different entry; "
-                        "stored entries are never rewritten"
-                    )
-                present += 1
-                continue
-            stored[identity] = entry
-            new.append(entry)
+        if kind is not None:
+            index = _Committed(path, committed, kind)
+            for position, entry in enumerate(entries):
+                alias = aliases[position] if aliases is not None else None
+                if index.settle(entry, alias):
+                    present += 1
+                else:
+                    new.append(entry)
+        else:
+            new = entries
         lines = []
         for entry in new:
             line = _line(prev, entry)
@@ -419,9 +406,10 @@ def _alias_matches(entry: dict, fields: dict) -> bool:
     """Whether a stored entry is the incoming message when the stored entry keeps the id and
     time of the message's completed item instead of its own record's: the record id and the time
     are left out of the comparison."""
-    return word_matches(
-        {k: v for k, v in entry.items() if k not in ("message_id", "timestamp")},
-        {k: v for k, v in fields.items() if k not in ("message_id", "timestamp")},
+    drop = ("message_id", "timestamp")
+    return _words_same(
+        {k: v for k, v in entry.items() if k not in drop},
+        {k: v for k, v in fields.items() if k not in drop},
     )
 
 
@@ -436,40 +424,131 @@ def _same_entry(stored: dict, incoming: dict) -> bool:
     return False
 
 
+def _words_same(stored: dict, incoming: dict) -> bool:
+    """Whether a stored words entry is the incoming one, ignoring the answer's position when
+    either side was stored before that position was kept."""
+    if "index" in stored and "index" in incoming:
+        return _same_entry(stored, incoming)
+    first = {k: v for k, v in stored.items() if k != "index"}
+    second = {k: v for k, v in incoming.items() if k != "index"}
+    return _same_entry(first, second)
+
+
+@dataclass(frozen=True)
+class EntryKind:
+    """How one ledger tells its entries apart: the key each entry has (None for an entry the
+    ledger keeps beside its own kind), when a stored entry is the incoming one, the fields a
+    store scans for secrets, its row rules, and for extracted words the identity prefix several
+    keys can share, whether an entry may share that prefix with its siblings, and whether a
+    stored entry may keep its completed item's id and time."""
+
+    key: Callable[[dict], tuple | None]
+    same: Callable[[dict, dict], bool] = lambda stored, incoming: stored == incoming
+    scan: tuple[str, ...] = ()
+    rules: Row | None = None
+    prefix: Callable[[dict], tuple] | None = None
+    share_prefix: Callable[[dict], bool] | None = None
+    alias: bool = False
+
+
+class _Committed:
+    """The committed entries of one ledger as its kind looks them up: by key, by the shared
+    prefix and, when a stored entry may keep its completed item's id, by record."""
+
+    def __init__(self, path: Path, committed: list[tuple[str, dict]], kind: EntryKind) -> None:
+        self.path, self.kind = path, kind
+        self.by_key: dict[tuple, dict] = {}
+        self.by_prefix: dict[tuple, list[dict]] = {}
+        self.by_record: dict[tuple, list[dict]] = {}
+        for number, (_, entry) in enumerate(committed, start=1):
+            try:
+                identity = kind.key(entry)
+                if identity is not None:
+                    self.by_key[identity] = entry
+                if kind.prefix is not None:
+                    self.by_prefix.setdefault(kind.prefix(entry), []).append(entry)
+                if kind.alias:
+                    record = (entry.get("agent"), entry.get("session"), entry.get("message_id"))
+                    self.by_record.setdefault(record, []).append(entry)
+            except (KeyError, TypeError) as error:
+                raise LedgerFault(path, number, f"lacks a field its key needs ({error})") from None
+
+    def settle(self, entry: dict, alias: str | None = None, *, refuse: bool = True) -> bool:
+        """Whether the ledger already holds this entry as the same one: True when an equal one is
+        stored, False when it is new; RewrittenWords when its identity is stored with a different
+        entry. With `refuse` false a different entry under the key is left to the append under the
+        lock, so only a shared prefix that cannot hold another entry is refused now."""
+        kind = self.kind
+        identity = kind.key(entry)
+        if identity is None:
+            return False
+        if kind.prefix is not None:
+            prefix = kind.prefix(entry)
+            candidates = list(self.by_prefix.get(prefix, ()))
+            if kind.alias and alias is not None:
+                key = (entry.get("agent"), entry.get("session"), alias)
+                candidates += [k for k in self.by_record.get(key, ()) if k not in candidates]
+            for known in candidates:
+                if kind.same(known, entry):
+                    return True
+                if (
+                    kind.alias
+                    and alias is not None
+                    and known.get("message_id") == alias
+                    and _alias_matches(known, entry)
+                ):
+                    return True
+            if candidates and not (kind.share_prefix and kind.share_prefix(entry)):
+                raise RewrittenWords(
+                    f"{self.path.name}: {prefix!r} is stored with a different entry; "
+                    "stored entries are never rewritten"
+                )
+        if identity in self.by_key:
+            if kind.same(self.by_key[identity], entry):
+                return True
+            if not refuse:
+                return False
+            raise RewrittenWords(
+                f"{self.path.name}: {identity!r} is stored with a different entry; "
+                "stored entries are never rewritten"
+            )
+        return False
+
+
 def _store(
     path: Path,
     entries: list[dict],
     *,
-    rules: Row,
-    key,
-    same,
-    present,
+    kind: EntryKind,
+    aliases: list[str | None] | None = None,
     committed: tuple[list[tuple[str, dict]], int],
     deadline: float | None,
     with_entries: bool,
-    scan: tuple[str, ...],
 ):
-    """Store entries once each with secrets redacted, for every ledger: refuse a malformed entry
-    before scanning, report one already stored present without scanning it again, scan only what
-    is new within the deadline, and append what was scanned with its text, hash and redaction
-    count. With a deadline (a `time.monotonic()` value), the entries scanned by then are stored
-    and Unfinished is raised. Returns (added, present) and, with `with_entries`, every entry the
-    ledger holds after the store."""
+    """Store entries once each with secrets redacted, for the ledger its kind describes: refuse a
+    malformed entry before scanning, report one already stored present without scanning it again,
+    scan only what is new within the deadline, and append what was scanned with its text, hash and
+    redaction count. With a deadline (a `time.monotonic()` value), the entries scanned by then are
+    stored and Unfinished is raised. Returns (added, present) and, with `with_entries`, every
+    entry the ledger holds after the store."""
     if entries:
-        checked_rows(entries, rules, StateFault)
-        checked_rows([entry for _, entry in committed[0]], rules, StateFault)
-    fresh = []
+        checked_rows(entries, kind.rules, StateFault)
+        checked_rows([entry for _, entry in committed[0]], kind.rules, StateFault)
+    aliases = aliases if aliases is not None else [None] * len(entries)
+    fresh: list[tuple[dict, str | None]] = []
     already_present = 0
-    for entry in entries:
-        if present(entry):
-            already_present += 1
-        else:
-            fresh.append(entry)
-    texts = [entry[name] for entry in fresh for name in scan if name in entry]
+    if entries:
+        index = _Committed(path, committed[0], kind)
+        for entry, alias in zip(entries, aliases, strict=True):
+            if index.settle(entry, alias, refuse=False):
+                already_present += 1
+            else:
+                fresh.append((entry, alias))
+    texts = [entry[name] for entry, _ in fresh for name in kind.scan if name in entry]
     scanned = redact_texts(texts, deadline) if texts else []
-    batch, cursor = [], 0
-    for entry in fresh:
-        names = [name for name in scan if name in entry]
+    batch, batch_aliases, cursor = [], [], 0
+    for entry, alias in fresh:
+        names = [name for name in kind.scan if name in entry]
         if cursor + len(names) > len(scanned):
             break
         stored = dict(entry)
@@ -481,12 +560,13 @@ def _store(
         stored["sha256"] = text_hash(stored["text"])
         stored["redacted"] = places
         batch.append(stored)
+        batch_aliases.append(alias)
     if batch:
         added, already, *held = append(
             path,
             batch,
-            key=key,
-            same=same,
+            kind=kind,
+            aliases=batch_aliases,
             seen=committed,
             with_entries=with_entries,
         )
@@ -498,6 +578,22 @@ def _store(
     if with_entries:
         return added, already_present + already, *held[:1]
     return added, already_present + already
+
+
+words_kind = EntryKind(
+    key=word_key,
+    same=_words_same,
+    scan=("text", "question"),
+    rules=WORDS_ROW,
+    prefix=lambda entry: (
+        entry.get("agent"),
+        entry.get("session"),
+        entry.get("message_id"),
+        entry.get("timestamp"),
+    ),
+    share_prefix=lambda entry: _form_answer(entry.get("agent"), entry.get("control")),
+    alias=True,
+)
 
 
 def store_words(
@@ -514,78 +610,24 @@ def store_words(
     value), the messages scanned by then are stored and Unfinished is raised. Returns (added,
     already present), and with `with_entries` also every entry the words ledger holds after the
     store."""
-    messages = list(messages)
     committed, size = committed_entries(path)
-    stored: dict[tuple, list[dict]] = {}
-    by_record: dict[tuple, list[dict]] = {}
-    for _, entry in committed:
-        identity = (
-            entry.get("agent"),
-            entry.get("session"),
-            entry.get("message_id"),
-            entry.get("timestamp"),
-        )
-        stored.setdefault(identity, []).append(entry)
-        by_record.setdefault(
-            (entry.get("agent"), entry.get("session"), entry.get("message_id")), []
-        ).append(entry)
-    entries, aliases = [], {}
+    entries, aliases = [], []
     for message in messages:
         fields = {
             name: value
             for name, value in asdict(message).items()
             if value is not None and name != "completed_id"
         }
-        entry = {"kind": "words"} | fields
-        entries.append(entry)
-        aliases[id(entry)] = getattr(message, "completed_id", None)
-
-    def present(entry: dict) -> bool:
-        fields = {name: value for name, value in entry.items() if name != "kind"}
-        alias = aliases.get(id(entry))
-        identity = (
-            fields.get("agent"),
-            fields.get("session"),
-            fields.get("message_id"),
-            fields.get("timestamp"),
-        )
-        candidates = list(stored.get(identity, []))
-        if alias is not None:
-            # a stored Codex message may keep the id of its completed item instead of its own
-            # record's: the same session, agent and id find it
-            for known in by_record.get((fields.get("agent"), fields.get("session"), alias), []):
-                if known not in candidates:
-                    candidates.append(known)
-        matched = any(
-            word_matches(known, fields)
-            or (
-                alias is not None
-                and known.get("message_id") == alias
-                and _alias_matches(known, fields)
-            )
-            for known in candidates
-        )
-        if matched:
-            return True
-        is_form = _form_answer(fields.get("agent"), fields.get("control"))
-        if candidates and not is_form:
-            raise RewrittenWords(
-                f"{path.name}: {identity!r} is stored with a different entry; "
-                "stored entries are never rewritten"
-            )
-        return False
-
+        entries.append({"kind": "words"} | fields)
+        aliases.append(getattr(message, "completed_id", None))
     return _store(
         path,
         entries,
-        rules=WORDS_ROW,
-        key=word_key,
-        same=_same_entry,
-        present=present,
+        kind=words_kind,
+        aliases=aliases,
         committed=(committed, size),
         deadline=deadline,
         with_entries=with_entries,
-        scan=("text", "question"),
     )
 
 
@@ -603,6 +645,14 @@ def question_key(entry: dict) -> tuple | None:
     )
 
 
+questions_kind = EntryKind(
+    key=question_key,
+    same=_same_entry,
+    scan=("text",),
+    rules=QUESTION_ROW,
+)
+
+
 def store_questions(
     path: Path,
     log: QuestionLog,
@@ -616,29 +666,11 @@ def store_questions(
     `with_entries` also every entry the question ledger holds after the store."""
     wanted = [shown.entry_for_ledger() for shown in log.questions]
     committed, size = committed_entries(path)
-    stored = {}
-    if wanted:
-        for number, (_, entry) in enumerate(committed, start=1):
-            try:
-                identity = question_key(entry)
-                if identity is not None:
-                    stored[identity] = entry
-            except (KeyError, TypeError) as error:
-                raise LedgerFault(path, number, f"lacks a field its key needs ({error})") from None
-
-    def present(entry: dict) -> bool:
-        known = stored.get(question_key(entry))
-        return known is not None and _same_entry(known, entry)
-
     return _store(
         path,
         wanted,
-        rules=QUESTION_ROW,
-        key=question_key,
-        same=_same_entry,
-        present=present,
+        kind=questions_kind,
         committed=(committed, size),
         deadline=deadline,
         with_entries=with_entries,
-        scan=("text",),
     )

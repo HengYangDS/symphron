@@ -37,6 +37,7 @@ from .items import (
 )
 from .ledgers import Ledgers
 from .record import (
+    EntryKind,
     LedgerBusy,
     LedgerFault,
     RewrittenWords,
@@ -46,11 +47,13 @@ from .record import (
     entries,
     ledger_lock,
     question_key,
+    questions_kind,
     store_questions,
     store_words,
     verify,
     word_key,
     word_matches,
+    words_kind,
 )
 from .redact import RedactionUnavailable, redact_texts, redacted_matches
 from .registry import RecordFault, declare, extend, in_force, states
@@ -98,6 +101,7 @@ __all__ = [
     "RecordFault",
     "RecordRead",
     "RedactionUnavailable",
+    "EntryKind",
     "RewrittenWords",
     "State",
     "StateFault",
@@ -131,6 +135,7 @@ __all__ = [
     "parse_body",
     "project",
     "question_key",
+    "questions_kind",
     "read",
     "read_record",
     "reading_entry",
@@ -156,4 +161,5 @@ __all__ = [
     "withdraw",
     "word_key",
     "word_matches",
+    "words_kind",
 ]
