@@ -10,9 +10,10 @@ from functools import partial
 from pathlib import Path
 
 from ..extraction import context_limit, conventions, turn_ended
-from ..record import Projection, RecordRead, changes, destinations, held_items, project, read_record
+from ..record import Projection, RecordRead, changes, held_items, project, read_record
 from ..record.registry import local_time
 from . import session_state
+from .destination_section import section
 from .events import EVENTS, PROJECTED_STARTS
 
 # The events that bring the person's message of a turn: the text they carry says when it arrived.
@@ -102,9 +103,7 @@ def context_of(
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
         ended = turn_ended(agent, transcript, told.prompt) if told and told.prompt else None
         trouble, unread = session_state.trouble(record, session, told, now, ended)
-        unfiled = partial(
-            destinations.section, ledgers, name, agent=agent, session=session, words=read.rows
-        )
+        unfiled = partial(section, ledgers, name, agent=agent, session=session, words=read.rows)
         waiting, listed = unfiled(told=told.waiting if told else None)
         news, names, held = [], [], held_items(read)
         if before is not None:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from test_state import SESSION, Ledgers, at, said
 
+from symphron.delivery import destination_section
 from symphron.extraction import conventions
 from symphron.record import Ledgers as RecordLedgers
 from symphron.record import adopt, append, destinations, entries, word_key
@@ -291,9 +292,9 @@ class DestinationLedger(unittest.TestCase):
             for n in (0, 1)
         ]
         self.assertEqual(
-            destinations.section(self.ledgers, "main", agent="codex", session=long["session"])[0][
-                2:
-            ],
+            destination_section.section(
+                self.ledgers, "main", agent="codex", session=long["session"]
+            )[0][2:],
             [f"- m-1 {local[0]} {'word ' * 12} […]", f"- m-2 {local[1]} "],
         )
 
@@ -311,7 +312,7 @@ class Destinations(unittest.TestCase):
         self.folder.cleanup()
 
     def section(self, session=SESSION, told=None):
-        return destinations.section(
+        return destination_section.section(
             self.dir, "invented", agent="claude-code", session=session, told=told
         )
 

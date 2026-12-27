@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
+from symphron.delivery import destination_section
 from symphron.extraction import QuestionLog
 from symphron.record import (
     ItemFault,
@@ -202,11 +203,13 @@ class DestinationErrors(Base):
             [said(f"please do thing {n}", 1 + n, f"m-{n}") for n in range(7)],
             key=word_key,
         )
-        first, known = destinations.section(self.ledgers, "invented", agent=AGENT, session=SESSION)
+        first, known = destination_section.section(
+            self.ledgers, "invented", agent=AGENT, session=SESSION
+        )
         bullets = [line for line in first if line.startswith("- ")]
         self.assertEqual(len(bullets), 5)
         self.assertTrue(any("2 more messages have none" in line for line in first), first)
-        second, known = destinations.section(
+        second, known = destination_section.section(
             self.ledgers, "invented", agent=AGENT, session=SESSION, told=known
         )
         bullets = [line for line in second if line.startswith("- ")]

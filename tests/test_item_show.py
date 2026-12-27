@@ -11,7 +11,7 @@ from unittest import mock
 from test_state import at, said, shown
 
 from symphron.cli import main
-from symphron.record import Ledgers, adopt, append, destinations
+from symphron.record import Ledgers, adopt, append, paths
 
 ITEM = """### T-1 · task · active
 
@@ -57,9 +57,7 @@ class ItemShow(unittest.TestCase):
         append(self.ledgers / "words.jsonl", [said("No.", 0, "r-1")])
         shown = self.run_cli("--id", "D-1")[1]
         self.assertTrue(
-            shown.endswith(
-                f"- Words: 「No.」\n\nSaid {destinations.local_minute(at(0))}: 「No.」\n"
-            )
+            shown.endswith(f"- Words: 「No.」\n\nSaid {paths.local_minute(at(0))}: 「No.」\n")
         )
 
     def test_words_that_stand_in_several_messages_name_the_first_and_the_last(self):
@@ -70,7 +68,7 @@ class ItemShow(unittest.TestCase):
             said("No.", 4, "r-3"),
         ]
         append(self.ledgers / "words.jsonl", rows)
-        between = f"{destinations.local_minute(at(0))} and {destinations.local_minute(at(9))}"
+        between = f"{paths.local_minute(at(0))} and {paths.local_minute(at(9))}"
         said_in = f"Said in 3 messages between {between}: 「No.」"
         self.assertIn(said_in, self.run_cli("--id", "D-1")[1])
 

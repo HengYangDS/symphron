@@ -166,7 +166,7 @@ class DestinationOrder(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertEqual([m["message_id"] for m in data["messages"]], ["early"])
         with mock.patch(
-            "symphron.record.destinations.set_destination", side_effect=LedgerBusy("busy")
+            "symphron.record.destination_cli.set_destination", side_effect=LedgerBusy("busy")
         ):
             out = io.StringIO()
             code = destination_command(

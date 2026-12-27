@@ -135,6 +135,15 @@ class DestinationMark(unittest.TestCase):
             with self.assertRaises(DestinationFault):
                 destinations.awaiting(ledgers)
 
+    def test_marking_a_partial_mark_is_a_fault_and_leaves_it_as_it_was(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            append(ledgers.words, [word("m-1", "one")])
+            ledgers.destination_mark.write_text('{"after":', encoding="utf-8")
+            with self.assertRaises(DestinationFault):
+                destinations.mark(ledgers)
+            self.assertEqual(ledgers.destination_mark.read_text(encoding="utf-8"), '{"after":')
+
     def test_the_mark_is_written_whole_and_leaves_no_scratch_file(self):
         with tempfile.TemporaryDirectory() as folder:
             ledgers = Ledgers(Path(folder))

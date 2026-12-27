@@ -2,16 +2,9 @@
 
 from .changes import changes, held_items
 from .config import ConfigFault, records
-from .destinations import (
-    DESTINATION_USAGE,
-    DestinationFault,
-    listing,
-    set_destination,
-    undestined,
-)
-from .destinations import (
-    command as destination_command,
-)
+from .destination_cli import DESTINATION_USAGE
+from .destination_cli import command as destination_command
+from .destinations import DestinationFault, listing, set_destination, undestined
 from .entry_cli import ENTRY_USAGE
 from .entry_cli import command as entry_command
 from .item_cli import ITEM_USAGE

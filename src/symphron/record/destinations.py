@@ -13,23 +13,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from symphron import reading, screen
-from symphron.screen import Field, Result, parse_flags
+from symphron import reading
 
-from .config import ConfigFault
-from .items import BodyFault, ItemFault, load, require_ledger
-from .paths import local_minute, local_stamp
-from .record import LedgerBusy, LedgerFault, append, conventions, entries
+from .items import ItemFault, load, require_ledger
+from .record import LedgerFault, append, conventions, entries
 from .rows import moment
 
 if TYPE_CHECKING:
     from .ledgers import Ledgers
-
-DESTINATION_USAGE = (
-    "       symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
-    "--agent AGENT --session ID [--json]\n"
-    "       symphron destination list [--record NAME] [--limit N] [--json]\n"
-)
 
 
 class DestinationFault(Exception):
@@ -138,78 +129,86 @@ def decided(text: object) -> str | None:
     )
 
 
-def mark(ledgers: Ledgers) -> None:
-    """Mark the record as having destinations enabled, once: the words held now are older than
-    the mark, and messages stored later count as new. The mark is written whole and moved into
-    place beside the ledger, so a reader sees it complete or not at all."""
-    path = ledgers.destination_mark
-    if path.exists():
+class Mark:
+    """The destinations mark beside a ledger: the count of words older than it. It is written once
+    and moved into place whole, so a reader sees it complete or not at all. An absent mark counts
+    no word as older; one that exists and cannot be read is a fault naming it."""
+
+    def __init__(self, ledgers: Ledgers):
+        self.path = ledgers.destination_mark
+
+    def read(self) -> int | None:
+        """The count the mark holds, or None when there is no mark."""
         try:
-            kept = reading.loads(path.read_text(encoding="utf-8"))
-            value = kept.get("after") if isinstance(kept, dict) else None
-        except OSError, ValueError:
-            value = None
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except (OSError, UnicodeDecodeError) as error:
+            raise DestinationFault(
+                f"the destination mark {self.path} cannot be read ({error})"
+            ) from None
+        try:
+            kept = reading.loads(text)
+        except ValueError as error:
+            raise DestinationFault(
+                f"the destination mark {self.path} cannot be read ({error})"
+            ) from None
+        value = kept.get("after") if isinstance(kept, dict) else None
         if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-            return
-    ledgers.folder.mkdir(parents=True, exist_ok=True)
-    content = (json.dumps({"after": len(list(entries(ledgers.words)))}) + "\n").encode("utf-8")
-    if path.exists():
-        reading.replace_file(path, content)
-        return
-    descriptor, scratch = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=ledgers.folder
-    )
-    scratch_path = Path(scratch)
-    try:
-        with os.fdopen(descriptor, "wb") as out:
-            out.write(content)
-            out.flush()
-            os.fsync(out.fileno())
-        os.chmod(scratch_path, 0o600)
+            return value
+        raise DestinationFault(
+            f"the destination mark {self.path} cannot be read (no `after` count)"
+        )
+
+    def write(self, count: int) -> None:
+        """Write the mark with `count` once; an existing mark is left as it is."""
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = (json.dumps({"after": count}) + "\n").encode("utf-8")
+        descriptor, scratch = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        )
+        scratch_path = Path(scratch)
         try:
-            os.link(scratch_path, path)
-        except FileExistsError:
-            return
-        except OSError as error:
-            if error.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, errno.EOPNOTSUPP):
-                raise
-            # no hard links here: create the mark empty and write it in one exclusive open
-            try:
-                exclusive = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                return
-            with os.fdopen(exclusive, "wb") as out:
+            with os.fdopen(descriptor, "wb") as out:
                 out.write(content)
                 out.flush()
                 os.fsync(out.fileno())
-    finally:
-        scratch_path.unlink(missing_ok=True)
+            os.chmod(scratch_path, 0o600)
+            try:
+                os.link(scratch_path, path)
+            except FileExistsError:
+                return
+            except OSError as error:
+                if error.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, errno.EOPNOTSUPP):
+                    raise
+                # no hard links here: create the mark empty and write it in one exclusive open
+                try:
+                    exclusive = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    return
+                with os.fdopen(exclusive, "wb") as out:
+                    out.write(content)
+                    out.flush()
+                    os.fsync(out.fileno())
+        finally:
+            scratch_path.unlink(missing_ok=True)
 
 
-def _after(ledgers: Ledgers, count: int) -> int:
-    """The number of words the mark says are older than it. A mark that cannot be read is a fault
-    naming it, not a reason to count every message as old."""
-    path = ledgers.destination_mark
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return count
-    except (OSError, UnicodeDecodeError) as error:
-        raise DestinationFault(f"the destination mark {path} cannot be read ({error})") from None
-    try:
-        kept = reading.loads(text)
-    except ValueError as error:
-        raise DestinationFault(f"the destination mark {path} cannot be read ({error})") from None
-    value = kept.get("after") if isinstance(kept, dict) else None
-    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-        return value
-    raise DestinationFault(f"the destination mark {path} cannot be read (no `after` count)")
+def mark(ledgers: Ledgers) -> None:
+    """Mark the record as having destinations enabled, once: the words held now are older than
+    the mark, and messages stored later count as new."""
+    if Mark(ledgers).read() is not None:
+        return
+    Mark(ledgers).write(len(list(entries(ledgers.words))))
 
 
 def awaiting(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> tuple[list[dict], int]:
     """The undestined own typed messages stored after the mark, and the count of those before it."""
     rows = list(entries(ledgers.words)) if words is None else list(words)
-    after = _after(ledgers, len(rows))
+    after = Mark(ledgers).read()
+    if after is None:
+        after = len(rows)
     fresh, older = [], 0
     for index, word in undestined(ledgers, words=rows):
         if index >= after:
@@ -230,15 +229,16 @@ def _rule_entry(word: dict, reason: str, version: int, now: str) -> dict:
     }
 
 
-def applied(ledgers: Ledgers, now: str) -> int:
+def applied(ledgers: Ledgers, now: str, *, words: Iterable[dict] | None = None) -> int:
     """Apply the acknowledgement rule under the ledger lock to every own typed message without a
     destination; return how many entries it appended."""
     rules = conventions()["destinations"]
+    rows = list(entries(ledgers.words)) if words is None else list(words)
 
     def prepare(committed: list) -> list[dict]:
         have = latest(committed)
         batch = []
-        for _, word in _own_words(ledgers):
+        for _, word in _own_words(ledgers, words=rows):
             if _destination(word, have) is not None:
                 continue
             reason = decided(word.get("text"))
@@ -332,163 +332,3 @@ def listing(ledgers: Ledgers, now: str) -> list[dict]:
     mark(ledgers)
     applied(ledgers, now)
     return [word for _, word in undestined(ledgers)]
-
-
-def _excerpt(text: object, limit: int) -> str:
-    if not isinstance(text, str):
-        return ""
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[:limit] + " […]"
-
-
-def section(
-    ledgers: Ledgers,
-    name: str,
-    *,
-    agent: str,
-    session: str,
-    words: Iterable[dict] | None = None,
-    told: Iterable[str] | None = None,
-) -> tuple[list[str], list[str]]:
-    """The lines on the person's own typed messages that still have no destination, and the ids the
-    session has been told of. Only what was typed in the session is quoted. For a session that was
-    told of some, only its other messages are listed; otherwise the rest of the record's count."""
-    fresh, others = awaiting(ledgers, words=words)
-    mine = [word for word in fresh if word.get("session") == session]
-    if told is None:
-        others += len(fresh) - len(mine)
-    else:
-        before = set(told)
-        mine, others = [word for word in mine if word["message_id"] not in before], 0
-    rules = conventions()["destinations"]
-    listed = mine[-rules["projection_limit"] :]
-    others += len(mine) - len(listed)
-    known = [*(told or ()), *(word["message_id"] for word in listed)]
-    lines = []
-    if listed:
-        lines.append(
-            f"Each needs one: `symphron destination set --record {name} --agent {agent} --session "
-            f"{session} --message ID` with `--item ITEM` or `--none {'|'.join(rules['reasons'])}`."
-        )
-        lines += [
-            f"- {word['message_id']} {local_minute(word.get('timestamp'))} "
-            f"{_excerpt(word.get('text'), rules['excerpt_limit'])}"
-            for word in listed
-        ]
-    if others:
-        noun, verb = ("message", "has") if others == 1 else ("messages", "have")
-        more = "more " if listed else ""
-        lines.append(
-            f"{others} {more}{noun} {verb} none: `symphron destination list --record {name}`."
-        )
-    return ["## No destination yet", *lines] if lines else [], known
-
-
-def command(argv: list[str], home: Path, as_json: bool, out) -> int:
-    """`symphron destination set`: record where one of the person's own typed messages stands in
-    the body, or that it is not a request with a reason code. `symphron destination list`: apply
-    the acknowledgement rule and report the own typed messages that still have no destination,
-    oldest first."""
-    usage = (
-        "usage: symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
-        "--agent AGENT --session ID [--json]\n"
-        "       symphron destination list [--record NAME] [--limit N] [--json]"
-    )
-    if not argv or argv[0] not in ("set", "list"):
-        return screen.refuse_usage("symphron destination", argv, usage, as_json=as_json, out=out)
-    sub, args = argv[0], argv[1:]
-    name = f"symphron destination {sub}"
-    takes = {
-        "set": ("--record", "--message", "--item", "--none", "--agent", "--session"),
-        "list": ("--record", "--limit"),
-    }[sub]
-    parsed = parse_flags(args, flags=takes, switches=("--json",))
-    if parsed is None:
-        return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-    fields, _, _ = parsed
-    limit = None
-    if sub == "set" and (
-        ("--item" in fields) + ("--none" in fields) != 1
-        or any(flag not in fields for flag in ("--record", "--message", "--agent", "--session"))
-    ):
-        return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-    if "--limit" in fields:
-        raw = fields["--limit"]
-        if not (raw.isascii() and raw.isdigit()):
-            return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
-        limit = int(raw)
-    from .registry import in_force, in_force_records
-
-    record_name = fields.get("--record")
-    try:
-        if record_name is not None:
-            declared = [in_force(home, record_name)]
-        else:
-            declared = in_force_records(home)
-    except ConfigFault as fault:
-        return screen.refuse_fault(name, fault, "nothing changed", as_json=as_json, out=out)
-    now = reading.now_stamp()
-    try:
-        if sub == "set":
-            record = declared[0]
-            entry = set_destination(
-                record["ledgers"],
-                record["body"],
-                message=fields["--message"],
-                item=fields.get("--item"),
-                none=fields.get("--none"),
-                agent=fields["--agent"],
-                session=fields["--session"],
-                now=now,
-            )
-            to = entry["to"]
-            where = to["item"] if "item" in to else f"none:{to['none']}"
-            result = Result(
-                command=name,
-                reasons=(f"recorded {entry['message_id']} -> {where}",),
-                keys=(("message_id", entry["message_id"]), ("to", to)),
-            )
-        else:
-            messages = []
-            for record in declared:
-                for word in listing(record["ledgers"], now):
-                    text = word.get("text")
-                    flat = " ".join(text.split()) if isinstance(text, str) else ""
-                    messages.append(
-                        {
-                            "message_id": word["message_id"],
-                            "agent": word.get("agent"),
-                            "timestamp": word.get("timestamp"),
-                            "text": flat,
-                        }
-                    )
-            messages.sort(key=lambda message: moment(message["timestamp"], "a word", LedgerFault))
-            if not messages:
-                result = Result(
-                    command=name,
-                    reasons=("no message is without a destination",),
-                    keys=(("messages", []),),
-                )
-            else:
-                if limit is not None:
-                    messages = messages[:limit]
-                message_fields = tuple(
-                    Field(
-                        message["message_id"],
-                        f"({message['agent']}, {local_stamp(message['timestamp'])})",
-                        (message["text"],),
-                    )
-                    for message in messages
-                )
-                result = Result(command=name, fields=message_fields, keys=(("messages", messages),))
-    except (
-        BodyFault,
-        DestinationFault,
-        LedgerBusy,
-        LedgerFault,
-        OSError,
-        UnicodeEncodeError,
-    ) as fault:
-        impact = "no destination was recorded" if sub == "set" else "no listing was produced"
-        return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)
-    return screen.emit(result, as_json=as_json, out=out)
