@@ -9,7 +9,7 @@ import json
 import os
 import tempfile
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -76,14 +76,15 @@ def _own_words(
     *,
     words: Iterable[dict] | None = None,
     live=None,
-    indexed: Iterable[tuple[int, dict]] | None = None,
+    indexed: Sequence[tuple[int, dict]] | None = None,
 ) -> list[tuple[int, dict]]:
     """The person's own typed words, each message once at its first index."""
     seen: set[tuple[str, str]] = set()
     out = []
-    live = live if live is not None else ledgers.live()
-    pairs = indexed if indexed is not None else live.indexed("words", words)
-    for index, word in pairs:
+    if indexed is None:
+        live = live if live is not None else ledgers.live()
+        indexed = live.indexed("words", words)
+    for index, word in indexed:
         if not isinstance(word, dict) or not needs_destination(word):
             continue
         pair = _identity(word)
@@ -102,7 +103,7 @@ def undestined(
     ledgers: Ledgers,
     *,
     words: Iterable[dict] | None = None,
-    indexed: Iterable[tuple[int, dict]] | None = None,
+    indexed: Sequence[tuple[int, dict]] | None = None,
 ) -> list[tuple[int, dict]]:
     """The person's own typed words with no destination, oldest first by their time, with their
     ledger index. `indexed` are the live words rows with their ledger indexes, already read."""
@@ -214,12 +215,12 @@ def mark(ledgers: Ledgers) -> None:
 
 
 def awaiting(
-    ledgers: Ledgers, *, indexed: Iterable[tuple[int, dict]] | None = None
+    ledgers: Ledgers, *, indexed: Sequence[tuple[int, dict]] | None = None
 ) -> tuple[list[dict], int]:
     """The undestined own typed messages stored after the mark, and the count of those before it.
     `indexed` are the live words rows with their ledger indexes, already read; without it they
     are read here."""
-    words = undestined(ledgers) if indexed is None else undestined(ledgers, indexed=indexed)
+    words = undestined(ledgers, indexed=indexed)
     after = Mark(ledgers).read()
     fresh, older = [], 0
     for index, word in words:

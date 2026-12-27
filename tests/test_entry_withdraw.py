@@ -251,6 +251,14 @@ class LiveView(LedgerCase):
         self.assertEqual([word["message_id"] for word in fresh], ["rec-w2"])
         self.assertEqual(older, 0)
 
+    def test_awaiting_without_a_mark_counts_every_word_older_after_a_withdrawal(self):
+        from symphron.record import destinations
+
+        self.withdraw("words", "rec-w1")
+        self.ledgers.add(words=[said("Another one.", 4, "rec-w2")])
+        indexed = self.ledgers.live().indexed("words")
+        self.assertEqual(destinations.awaiting(self.ledgers, indexed=indexed), ([], 1))
+
     def test_indexed_refuses_a_ledger_that_cannot_be_withdrawn(self):
         with self.assertRaises(ValueError):
             self.ledgers.live().indexed("readings")

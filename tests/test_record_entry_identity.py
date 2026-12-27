@@ -5,7 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.record import RewrittenWords, append, questions_kind, word_key, words_kind
+from symphron.extraction import Message
+from symphron.record import (
+    RewrittenWords,
+    append,
+    questions_kind,
+    store_words,
+    word_key,
+    words_kind,
+)
 
 
 def sha(text):
@@ -92,10 +100,6 @@ class QuestionsKind(unittest.TestCase):
                 append(path, [dict(shown, text="Different?")], kind=questions_kind)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BatchDuplicates(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -127,15 +131,44 @@ class BatchDuplicates(unittest.TestCase):
         path = self.path.with_name("questions.jsonl")
         self.assertEqual(append(path, [shown, shown], kind=questions_kind), (1, 1))
 
-    def test_kind_with_key_or_same_and_a_misaligned_aliases_are_refused(self):
-        with self.assertRaises(ValueError):
-            append(self.path, [word()], kind=words_kind, key=word_key)
-        with self.assertRaises(ValueError):
-            append(self.path, [word()], kind=words_kind, aliases=[])
-        self.assertEqual(self.lines(), [])
+    def test_misused_arguments_are_refused_before_the_ledger_is_touched(self):
+        for call in (
+            lambda: append(self.path, [word()], kind=words_kind, key=word_key),
+            lambda: append(self.path, [word()], kind=words_kind, same=lambda a, b: a == b),
+            lambda: append(self.path, [word()], kind=words_kind, aliases=[]),
+            lambda: append(self.path, [word(), word()], aliases=["a", "b"]),
+        ):
+            with self.subTest(call=call), self.assertRaises(ValueError):
+                call()
+        self.assertEqual(list(self.path.parent.iterdir()), [])
+
+    def test_a_later_batch_entry_matches_an_earlier_one_by_alias(self):
+        first = word(message_id="done-1", timestamp="2026-12-18T23:59:59Z")
+        second = word(message_id="m-1", timestamp="2026-12-19T08:00:00Z")
+        self.assertEqual(
+            append(self.path, [first, second], kind=words_kind, aliases=[None, "done-1"]),
+            (1, 1),
+        )
+
+    def test_store_words_settles_a_repeat_in_one_batch(self):
+        message = Message(
+            source="own",
+            text="hi",
+            sha256=sha("hi"),
+            agent="codex",
+            session="s-1",
+            message_id="m-1",
+            timestamp="2026-12-19T08:00:00Z",
+            evidence="invented",
+        )
+        self.assertEqual(store_words(self.path, [message, message]), (1, 1))
 
     def test_a_stored_non_words_row_under_the_same_prefix_is_a_rewrite(self):
         other = dict(word(), kind="question")
         append(self.path, [other])
         with self.assertRaises(RewrittenWords):
             append(self.path, [word()], kind=words_kind)
+
+
+if __name__ == "__main__":
+    unittest.main()

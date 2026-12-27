@@ -255,6 +255,15 @@ def append(
     as a tuple."""
     if seen is not None and prepare is not None:
         raise ValueError("append cannot take seen with prepare")
+    if kind is not None and (key is not None or same is not None):
+        raise ValueError("append cannot take kind with key or same")
+    if kind is None and key is not None:
+        kind = EntryKind(key, same=same or (lambda stored, incoming: stored == incoming))
+    if aliases is not None and kind is None:
+        raise ValueError("append cannot take aliases without a kind or key")
+    aliases = list(aliases) if aliases is not None else None
+    if aliases is not None and prepare is None and len(aliases) != len(batch := list(batch)):
+        raise ValueError("aliases must name one alias per entry")
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
@@ -291,11 +300,6 @@ def append(
             _write_head(path, 0, GENESIS)
         prev, count = (committed[-1][0] if committed else GENESIS), len(committed)
         entries = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
-        if kind is not None and (key is not None or same is not None):
-            raise ValueError("append cannot take kind with key or same")
-        if kind is None and key is not None:
-            kind = EntryKind(key, same=same or (lambda stored, incoming: stored == incoming))
-        aliases = list(aliases) if aliases is not None else None
         if aliases is not None and len(aliases) != len(entries):
             raise ValueError("aliases must name one alias per entry")
         new, present = [], 0
@@ -489,13 +493,9 @@ class _Committed:
             for known in candidates:
                 if kind.same(known, entry):
                     return True
-                if (
-                    kind.alias
-                    and alias is not None
-                    and known.get("message_id") == alias
-                    and _alias_matches(known, entry)
-                ):
-                    return True
+                if kind.alias and alias is not None:
+                    if known.get("message_id") == alias and _alias_matches(known, entry):
+                        return True
             if candidates and not (kind.share_prefix and kind.share_prefix(entry)):
                 raise RewrittenWords(
                     f"{self.path.name}: {prefix!r} is stored with a different entry; "

@@ -145,7 +145,7 @@ class DestinationLedger(unittest.TestCase):
 
         def spy(path):
             if path == self.ledgers.words:
-                descriptor = os.open(self.ledgers.destinations, os.O_RDWR | os.O_CREAT)
+                descriptor = os.open(self.ledgers.destinations, os.O_RDWR | os.O_CREAT, 0o600)
                 try:
                     try:
                         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -162,8 +162,11 @@ class DestinationLedger(unittest.TestCase):
 
     def test_applied_uses_the_given_words_snapshot(self):
         self.add_words(word("m-1", "继续"))
-        self.assertEqual(destinations.applied(self.ledgers, NOW, words=[]), 0)
-        self.assertEqual(self.stored(), [])
+        with mock.patch.object(destinations, "entries", side_effect=AssertionError("read")):
+            self.assertEqual(
+                destinations.applied(self.ledgers, NOW, words=[word("m-1", "继续")]), 1
+            )
+        self.assertEqual([entry["message_id"] for entry in self.stored()], ["m-1"])
 
     def test_latest_wins_and_history_stays(self):
 

@@ -3,7 +3,7 @@ destination."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 
 from ..extraction import conventions
@@ -27,7 +27,7 @@ def section(
     *,
     agent: str,
     session: str,
-    indexed: Iterable[tuple[int, dict]] | None = None,
+    indexed: Sequence[tuple[int, dict]] | None = None,
     told: Iterable[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """The lines on the person's own typed messages that still have no destination, and the ids the
