@@ -49,17 +49,72 @@ class Cursor:
 
     @classmethod
     def from_dict(cls, kept: dict) -> Cursor:
-        fresh = "state" in kept
+        state = ClaudeCodeRecord.kept_state(kept)
         replay = bool(kept.get("replay"))
         return cls(
             int(kept["offset"]),
             int(kept["last_length"]),
             str(kept["last_sha256"]),
-            dict(kept["state"] or {}) if fresh else {},
+            state or {},
             tuple(kept.get("stored") or cls.stored),
             replay,
-            0 if replay and not fresh else int(kept.get("progress") or 0),
+            0 if replay and state is None else int(kept.get("progress") or 0),
         )
+
+    def resume(self, path: Path, size: int) -> Resume:
+        """The plan to read this record from where the cursor stopped, or from the record's
+        start when it was rewritten. A state without marks, or a rebuild that stopped before
+        its boundary, replays the lines before the boundary first without returning them."""
+        start = self if still_there(path, self, size) else Cursor()
+        resuming = start.replay
+        boundary = start.stored[0]
+        if not resuming and boundary:
+            boundary = 0  # an old boundary has no more work
+        if (
+            not resuming
+            and not boundary
+            and start.offset
+            and not ClaudeCodeRecord.has_marks(start.state)
+        ):
+            boundary = start.offset
+        return Resume(
+            start.offset,
+            start.progress if resuming else (0 if boundary else start.offset),
+            boundary,
+            start.state,
+            start.state if resuming else {},
+            (start.offset, start.last_length, start.last_sha256),
+            start.stored
+            if start.stored[0]
+            else (start.offset, start.last_length, start.last_sha256),
+        )
+
+
+@dataclass(frozen=True)
+class Resume:
+    """Where one read begins: the offset the cursor held, the byte to start reading at, the byte
+    up to which lines rebuild the walker (0 when none does), each walker's starting state, the
+    last line the cursor knew and the boundary kept while a rebuild is unfinished."""
+
+    begins: int
+    start: int
+    boundary: int
+    state: dict
+    replay_state: dict
+    kept: tuple[int, int, str]
+    stored: tuple[int, int, str]
+
+    def finished(self, position: int, last_line: bytes, state: dict) -> Cursor:
+        """The cursor after a read that reached the end of its replay, if one ran."""
+        _offset, last_length, last_sha256 = self.kept
+        if last_line:
+            last_length, last_sha256 = len(last_line), hashlib.sha256(last_line).hexdigest()
+        return Cursor(position, last_length, last_sha256, state)
+
+    def unfinished(self, position: int, state: dict) -> Cursor:
+        """The cursor after a read that stopped inside the replay, at `position`."""
+        offset, last_length, last_sha256 = self.kept
+        return Cursor(offset, last_length, last_sha256, state, self.stored, True, position)
 
 
 @dataclass
@@ -160,42 +215,29 @@ def read_claude_code(
     written and is left. An assistant record whose control calls have no result yet is carried in
     the returned cursor, not logged. A shape the criteria do not know stops the read."""
     size = path.stat().st_size
-    start = cursor if cursor is not None and still_there(path, cursor, size) else Cursor()
-    # A walker whose state has no `seen` came from a version that kept no marks, or carried the
-    # older state shape: its state is rebuilt by replaying the lines before the boundary, and
-    # what was stored then is not returned.
-    resuming = start.replay
-    stored_end = start.stored[0]
-    if not resuming and stored_end:
-        stored_end = 0  # an old boundary has no more work
-    if not resuming and not stored_end and start.offset and "seen" not in start.state:
-        stored_end = start.offset
-    seek = start.progress if resuming else (0 if stored_end else start.offset)
-    boundary = (
-        start.stored if start.stored[0] else (start.offset, start.last_length, start.last_sha256)
-    )
-    after = Cursor(start.offset, start.last_length, start.last_sha256)
+    plan = (cursor or Cursor()).resume(path, size)
+    stored_end = plan.boundary
     extraction, log = Extraction(), QuestionLog()
-    walk = ClaudeCodeRecord(extraction, log, start.state)
+    walk = ClaudeCodeRecord.from_state(extraction, log, plan.state)
     replay = (
-        ClaudeCodeRecord(Extraction(), QuestionLog(), start.state if resuming else {})
+        ClaudeCodeRecord.from_state(Extraction(), QuestionLog(), plan.replay_state)
         if stored_end
         else None
     )
 
     def finish_replay() -> None:
         nonlocal walk, replay
-        walk = ClaudeCodeRecord(extraction, log, replay.state())
+        walk = ClaudeCodeRecord.from_state(extraction, log, replay.state())
         replay = None
 
-    unreadable, reached_end, position, last_line = 0, True, seek, b""
+    unreadable, reached_end, position, last_line = 0, True, plan.start, b""
     with open(path, "rb") as record:
-        record.seek(seek)
+        record.seek(plan.start)
         while True:
             line = record.readline()
             if not line.endswith(b"\n"):
                 break  # the end, or a line still being written
-            if deadline is not None and position > seek and time.monotonic() >= deadline:
+            if deadline is not None and position > plan.start and time.monotonic() >= deadline:
                 record.seek(position)
                 reached_end = False
                 break
@@ -218,35 +260,15 @@ def read_claude_code(
             if stored_end and position >= stored_end:
                 finish_replay()
                 stored_end = 0
-                after.stored = (0, 0, "")
-                after.replay = False
-                after.progress = 0
     if stored_end:
-        after.replay = True
-        after.progress = position
-        after.state = replay.state()
-        after.stored = boundary
-        after.offset, after.last_length, after.last_sha256 = (
-            start.offset,
-            start.last_length,
-            start.last_sha256,
-        )
+        after = plan.unfinished(position, replay.state())
     else:
-        after.offset = position
-        if last_line:
-            after.last_length, after.last_sha256 = (
-                len(last_line),
-                hashlib.sha256(last_line).hexdigest(),
-            )
-        after.state = walk.state()
-        after.stored = (0, 0, "")
-        after.replay = False
-        after.progress = 0
+        after = plan.finished(position, last_line, walk.state())
     return SessionRead(
         extraction.messages,
         log.questions,
         unreadable,
-        start.offset,
+        plan.begins,
         after,
         reached_end,
         max(0, size - after.offset),

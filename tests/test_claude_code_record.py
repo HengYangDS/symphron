@@ -94,7 +94,7 @@ class Walker(unittest.TestCase):
         first = claude_code.ClaudeCodeRecord(result, log)
         first.feed(record)
         kept = json.loads(json.dumps(first.state()))
-        claude_code.ClaudeCodeRecord(Extraction(), QuestionLog(), kept).feed(
+        claude_code.ClaudeCodeRecord.from_state(Extraction(), QuestionLog(), kept).feed(
             reply("u-1", "Keep it.")
         )
         self.assertEqual(kept, first.state())

@@ -7,6 +7,7 @@ import copy
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import primitives
@@ -21,12 +22,32 @@ from .extraction import Extraction, UnknownFormat
 from .questions import QuestionLog, conventions, log_shown
 
 
+@dataclass(frozen=True)
+class Offered:
+    """Buttons a control call offered, kept open until the next user-role record answers them."""
+
+    tool: str
+    question: str
+    labels: frozenset[str] | None
+    call: str
+    timestamp: str
+
+    @classmethod
+    def from_value(cls, kept: list) -> Offered:
+        tool, question, labels, call, timestamp = kept
+        return cls(tool, question, None if labels is None else frozenset(labels), call, timestamp)
+
+    def value(self) -> list:
+        labels = None if self.labels is None else sorted(self.labels)
+        return [self.tool, self.question, labels, self.call, self.timestamp]
+
+
 class ClaudeCodeRecord:
     """A Claude Code session record walked once: the person's words and what the agent showed are
     judged together, each record under one duplicate-record rule and one state blob. State is
     what crosses a record boundary; the full read and the read from a cursor both feed it."""
 
-    def __init__(self, result: Extraction, log: QuestionLog, state: dict | None = None):
+    def __init__(self, result: Extraction, log: QuestionLog):
         criteria, rules = primitives.criteria("claude-code"), conventions()
         tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
         self.criteria, self.result, self.log = criteria, result, log
@@ -45,9 +66,22 @@ class ClaudeCodeRecord:
         self.unshown = set(assistant["unshown_blocks"])
         self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
         self.phrases = tuple(rules["restatement_phrases"])
+        self.asked: dict[str, str] = {}
+        self.asked_questions: dict[str, list[str]] = {}
+        self.offered: Offered | None = None
+        self.held: list[dict] = []
+        self.seen: dict[str, str] = {}
+
+    @classmethod
+    def from_state(
+        cls, result: Extraction, log: QuestionLog, state: dict | None = None
+    ) -> ClaudeCodeRecord:
+        """A walker from the state a previous walk saved, in the current shape, in an older one
+        without marks, or none."""
+        walker = cls(result, log)
         state = state or {}
-        self.asked: dict[str, str] = dict(state.get("asked") or {})
-        self.asked_questions: dict[str, list[str]] = {
+        walker.asked: dict[str, str] = dict(state.get("asked") or {})
+        walker.asked_questions: dict[str, list[str]] = {
             call: list(questions)
             for call, questions in (state.get("asked_questions") or {}).items()
             if isinstance(questions, list)
@@ -55,31 +89,35 @@ class ClaudeCodeRecord:
         # buttons shown just before the next reply, with the id and the time of the call;
         # labels are None when the options are not objects, which the call's result must explain
         kept = state.get("offered")
-        self.offered: tuple[str, str, set[str] | None, str, str] | None = (
-            (*kept[:2], None if kept[2] is None else set(kept[2]), *kept[3:]) if kept else None
-        )
+        walker.offered: Offered | None = Offered.from_value(kept) if kept else None
         # a call whose result has not arrived, with the pieces it showed; copied, so that feeding
         # never changes the state the caller passed in
-        self.held: list[dict] = copy.deepcopy(list(state.get("held") or []))
+        walker.held: list[dict] = copy.deepcopy(list(state.get("held") or []))
         # a record and a user-role record are judged once, so one the client wrote again does not
         # open an offer, a question or a word again
         kept_seen = state.get("seen")
-        self.seen: dict[str, str] = dict(kept_seen) if isinstance(kept_seen, dict) else {}
+        walker.seen: dict[str, str] = dict(kept_seen) if isinstance(kept_seen, dict) else {}
+        return walker
+
+    @staticmethod
+    def kept_state(kept: dict) -> dict | None:
+        """The walker state a cursor saved, or None for a cursor from a version that split its
+        state into words and questions."""
+        if "state" not in kept:
+            return None
+        return dict(kept["state"] or {})
+
+    @staticmethod
+    def has_marks(state: dict) -> bool:
+        """Whether a saved state knows the records it judged; when not, they are walked again."""
+        return "seen" in state
 
     def state(self) -> dict:
         """What the next record needs from the ones before it, as JSON values."""
-        offered = self.offered
         return {
             "asked": dict(self.asked),
             "asked_questions": dict(self.asked_questions),
-            "offered": [
-                offered[0],
-                offered[1],
-                None if offered[2] is None else sorted(offered[2]),
-                *offered[3:],
-            ]
-            if offered
-            else None,
+            "offered": self.offered.value() if self.offered else None,
             "held": copy.deepcopy(self.held),
             "seen": dict(self.seen),
         }
@@ -235,10 +273,10 @@ class ClaudeCodeRecord:
                     if all(isinstance(o, dict) for o in options)
                     else None
                 )
-                self.offered = (
+                self.offered = Offered(
                     control["tool"],
                     asks.get(control["question"], ""),
-                    labels,
+                    None if labels is None else frozenset(labels),
                     block.get("id") or "",
                     record.get("timestamp") or "",
                 )
@@ -315,7 +353,7 @@ class ClaudeCodeRecord:
                 f"{record.get('origin')!r}, which is not the person's"
             )
         if tool_result and self.offered:
-            if primitives.tool_results(record, self.refused_markers).get(self.offered[3]):
+            if primitives.tool_results(record, self.refused_markers).get(self.offered.call):
                 self.offered = None  # refused before it ran: the buttons were never shown
         if tool_result and not form:
             for block in content:
@@ -332,7 +370,7 @@ class ClaudeCodeRecord:
             self.offered,
             None,
         )  # an offer is answered only by the user-role record that directly follows it
-        if live and sent_before(record.get("timestamp"), live[4]):
+        if live and sent_before(record.get("timestamp"), live.timestamp):
             live = None
         if form:
             if answers is None:
@@ -423,20 +461,20 @@ class ClaudeCodeRecord:
             if not isinstance(sender, str) or not sender.strip():
                 raise UnknownFormat(f"record {record.get('uuid')!r} is relayed but names no sender")
             self.keep(record, source, text, evidence, sender=sender)
-        elif source == "own" and live and live[2] is None:
+        elif source == "own" and live and live.labels is None:
             raise UnknownFormat(
-                f"{live[0]} offered options that are not objects, and its result does not say "
+                f"{live.tool} offered options that are not objects, and its result does not say "
                 "the call was refused before it was shown"
             )
-        elif source == "own" and live and text in live[2]:
+        elif source == "own" and live and text in live.labels:
             self.keep(
                 record,
                 "control",
                 text,
                 evidence + "; equals an option offered just before",
-                control=live[0],
-                question=live[1],
-                asked_in=live[3] or None,
+                control=live.tool,
+                question=live.question,
+                asked_in=live.call or None,
             )
         else:
             self.keep(record, source, text, evidence)
