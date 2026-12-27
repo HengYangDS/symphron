@@ -83,8 +83,8 @@ class QuestionsAcrossReads(unittest.TestCase):
 
 class FormRewrittenWithNewAnswers(unittest.TestCase):
     def test_a_form_record_rewritten_with_changed_answers_stops_the_read(self):
-        from symphron.extraction import Extraction, UnknownFormat
-        from symphron.extraction import extract as extract_module
+        from symphron.extraction import Extraction, QuestionLog, UnknownFormat
+        from symphron.extraction import claude_code as record_module
 
         question = "Which layout?"
         asking = claude_code.assistant_tool_use(
@@ -99,10 +99,10 @@ class FormRewrittenWithNewAnswers(unittest.TestCase):
             )
 
         result = Extraction()
-        words = extract_module.ClaudeCodeWords(result)
+        walker = record_module.ClaudeCodeRecord(result, QuestionLog())
         with self.assertRaises(UnknownFormat):
             for record in (asking, answered("Landscape"), answered("Portrait")):
-                words.feed(record)
+                walker.feed(record)
 
 
 class EmptyPromptContent(unittest.TestCase):

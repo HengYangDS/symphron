@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.extraction import Extraction, UnknownFormat, extract_claude_code
-from symphron.extraction import extract as extract_module
+from symphron.extraction import Extraction, QuestionLog, UnknownFormat, extract_claude_code
+from symphron.extraction import claude_code as record_module
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 
@@ -427,7 +427,7 @@ class ExtractClaudeCode(unittest.TestCase):
             },
         )
         result = Extraction()
-        words = extract_module.ClaudeCodeWords(result)
+        words = record_module.ClaudeCodeRecord(result, QuestionLog())
         for record in (asking, answered):
             words.feed(record)
 
@@ -452,7 +452,7 @@ class ExtractClaudeCode(unittest.TestCase):
             "u-1",
         )
         result = Extraction()
-        words = extract_module.ClaudeCodeWords(result)
+        words = record_module.ClaudeCodeRecord(result, QuestionLog())
         for record in (asking, refused):
             words.feed(record)
 

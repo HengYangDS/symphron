@@ -89,7 +89,19 @@ class Reads:
 
     def upgraded(self, offered=None):
         """The cursor as 0.10.0 left it: it knew the open offer and nothing of the ones before."""
-        self.cursor.words = {"asked": self.cursor.words["asked"], "offered": offered}
+        kept = self.cursor.as_dict()
+        self.cursor = Cursor.from_dict(
+            {
+                "offset": kept["offset"],
+                "last_length": kept["last_length"],
+                "last_sha256": kept["last_sha256"],
+                "words": {"asked": kept["state"]["asked"], "offered": offered},
+                "questions": {"held": kept["state"]["held"]},
+                "stored": [0, 0, ""],
+                "replay": "",
+                "progress": 0,
+            }
+        )
 
 
 class OfferRepeats(unittest.TestCase):

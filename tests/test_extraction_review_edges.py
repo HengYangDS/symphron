@@ -65,20 +65,18 @@ class ResumableReplay(unittest.TestCase):
             offset=end,
             last_length=len(line2),
             last_sha256=hashlib.sha256(line2.encode("utf-8")).hexdigest(),
-            words={},
-            questions={},
         )
         with mock.patch("symphron.extraction.incremental.time.monotonic", return_value=2.0):
             stopped = read_claude_code(self.path, cursor, deadline=1.0)
         self.assertEqual(stopped.messages, [])
         self.assertFalse(stopped.reached_end)
         self.assertEqual(stopped.cursor.offset, end)
-        self.assertEqual(stopped.cursor.replay, "both")
+        self.assertTrue(stopped.cursor.replay)
         self.assertGreater(stopped.cursor.progress, 0)
         self.assertLess(stopped.cursor.progress, end)
         resumed = read_claude_code(self.path, stopped.cursor)
         self.assertEqual([m.text for m in resumed.messages], ["New."])
-        self.assertEqual(resumed.cursor.replay, "")
+        self.assertFalse(resumed.cursor.replay)
         self.assertEqual(resumed.cursor.stored, (0, 0, ""))
         self.assertEqual(
             resumed.cursor.offset,
@@ -92,7 +90,7 @@ class ResumableReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             prefix = Path(folder) / "session.jsonl"
             prefix.write_text(line, encoding="utf-8")
-            held = read_claude_code(prefix).cursor.questions["held"]
+            held = read_claude_code(prefix).cursor.state["held"]
         answer = {
             "type": "user",
             "uuid": "u-1",
@@ -105,16 +103,21 @@ class ResumableReplay(unittest.TestCase):
             },
         }
         self.write(ask, answer)
-        cursor = Cursor(
-            offset=len(line.encode("utf-8")),
-            last_length=len(line),
-            last_sha256=hashlib.sha256(line.encode("utf-8")).hexdigest(),
-            words={},
-            questions={"held": held},
+        cursor = Cursor.from_dict(
+            {
+                "offset": len(line.encode("utf-8")),
+                "last_length": len(line),
+                "last_sha256": hashlib.sha256(line.encode("utf-8")).hexdigest(),
+                "words": {},
+                "questions": {"held": held},
+                "stored": [0, 0, ""],
+                "replay": "",
+                "progress": 0,
+            }
         )
         found = read_claude_code(self.path, cursor)
         self.assertEqual([q.text for q in found.questions], ["Keep it?"])
-        self.assertEqual(found.cursor.questions["held"], [])
+        self.assertEqual(found.cursor.state["held"], [])
 
     def test_a_cursor_from_the_released_version_gets_its_question_marks_rebuilt(self):
         ask = asked()
@@ -132,17 +135,21 @@ class ResumableReplay(unittest.TestCase):
         self.write(ask, answer)
         line = json.dumps(ask, ensure_ascii=False) + "\n"
         end = len(line.encode("utf-8"))
-        cursor = Cursor(
-            offset=end,
-            last_length=len(line),
-            last_sha256=hashlib.sha256(line.encode("utf-8")).hexdigest(),
-            words={"asked": {"toolu_1": "AskUserQuestion"}, "offered": None, "seen": []},
-            questions={"held": [], "seen": {}},
-            stored=(end, len(line), hashlib.sha256(line.encode("utf-8")).hexdigest()),
+        cursor = Cursor.from_dict(
+            {
+                "offset": end,
+                "last_length": len(line),
+                "last_sha256": hashlib.sha256(line.encode("utf-8")).hexdigest(),
+                "words": {"asked": {"toolu_1": "AskUserQuestion"}, "offered": None, "seen": []},
+                "questions": {"held": [], "seen": {}},
+                "stored": [end, len(line), hashlib.sha256(line.encode("utf-8")).hexdigest()],
+                "replay": "",
+                "progress": 0,
+            }
         )
         found = read_claude_code(self.path, cursor)
         self.assertEqual([q.text for q in found.questions], ["Keep it?"])
-        self.assertTrue(found.cursor.questions["seen"])
+        self.assertTrue(found.cursor.state["seen"])
 
 
 class QueuedPromptFinishesHeld(unittest.TestCase):
@@ -166,7 +173,7 @@ class QueuedPromptFinishesHeld(unittest.TestCase):
             )
             found = read_claude_code(path)
         self.assertEqual([q.text for q in found.questions], ["Keep it?"])
-        self.assertEqual(found.cursor.questions["held"], [])
+        self.assertEqual(found.cursor.state["held"], [])
 
 
 class HermesRefusedSteer(hermes.HermesStore):

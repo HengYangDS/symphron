@@ -133,7 +133,7 @@ class ClaudeCodeSource:
         ledgers = record["ledgers"]
 
         def held(cursor: Cursor | None) -> int:
-            return len(cursor.questions.get("held") or []) if cursor else 0
+            return len(cursor.state.get("held") or []) if cursor else 0
 
         def one(file: Path, cursor: Cursor | None, deadline: float) -> tuple[int, int]:
             """Continue one session record; the bytes it leaves and the records it holds."""

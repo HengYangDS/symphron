@@ -74,8 +74,6 @@ class ClaudeCodeShapes(unittest.TestCase):
             offset=end,
             last_length=len(line),
             last_sha256=hashlib.sha256(line.encode("utf-8")).hexdigest(),
-            words={},
-            questions={},
         )
         found = read_claude_code(self.path, cursor)
         self.assertEqual([m.text for m in found.messages], ["Second."])

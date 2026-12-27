@@ -96,35 +96,36 @@ class OldCursor(unittest.TestCase):
             last_sha256=hashlib.sha256(
                 (json.dumps(asked_record, ensure_ascii=False) + "\n").encode("utf-8")
             ).hexdigest(),
-            words={},
-            questions={},
         )
         found = read_claude_code(self.path, cursor)
 
         self.assertEqual([m.text for m in found.messages], ["Second."])
-        self.assertIn("seen", found.cursor.words)
-        self.assertIn("seen", found.cursor.questions)
-        self.assertTrue(found.cursor.questions["seen"])
+        self.assertIn("seen", found.cursor.state)
+        self.assertTrue(found.cursor.state["seen"])
 
-    def test_a_cursor_whose_words_alone_lack_marks_replays_only_the_words_state(self):
+    def test_a_cursor_in_the_old_split_state_shape_replays_once(self):
         first = reply("u-1", "First.")
         self.write(first, reply("u-2", "Second."))
-        offset = len((json.dumps(first, ensure_ascii=False) + "\n").encode("utf-8"))
-        cursor = Cursor(
-            offset=offset,
-            last_length=len(json.dumps(first, ensure_ascii=False)) + 1,
-            last_sha256=hashlib.sha256(
-                (json.dumps(first, ensure_ascii=False) + "\n").encode("utf-8")
-            ).hexdigest(),
-            words={},
-            questions={"seen": {}, "held": []},
+        cursor = Cursor.from_dict(
+            {
+                "offset": len((json.dumps(first, ensure_ascii=False) + "\n").encode("utf-8")),
+                "last_length": len(json.dumps(first, ensure_ascii=False)) + 1,
+                "last_sha256": hashlib.sha256(
+                    (json.dumps(first, ensure_ascii=False) + "\n").encode("utf-8")
+                ).hexdigest(),
+                "words": {},
+                "questions": {"seen": {}, "held": []},
+                "stored": [0, 0, ""],
+                "replay": "",
+                "progress": 0,
+            }
         )
         found = read_claude_code(self.path, cursor)
 
         self.assertEqual([m.text for m in found.messages], ["Second."])
-        self.assertIn("seen", found.cursor.words)
+        self.assertIn("seen", found.cursor.state)
 
-    def test_a_cursor_whose_questions_lack_marks_replays_only_the_questions_state(self):
+    def test_a_cursor_with_marks_in_the_old_shape_still_rebuilds_them(self):
         asked_record = asked()
         line = json.dumps(asked_record, ensure_ascii=False) + "\n"
         with tempfile.TemporaryDirectory() as folder:
@@ -132,19 +133,25 @@ class OldCursor(unittest.TestCase):
             prefix.write_text(line, encoding="utf-8")
             before = read_claude_code(prefix)
         self.write(asked_record, reply("u-1", "Keep it."))
-        cursor = Cursor(
-            offset=len(line.encode("utf-8")),
-            last_length=len(line),
-            last_sha256=hashlib.sha256(line.encode("utf-8")).hexdigest(),
-            words=before.cursor.words,
-            questions={},
+        cursor = Cursor.from_dict(
+            {
+                "offset": len(line.encode("utf-8")),
+                "last_length": len(line),
+                "last_sha256": hashlib.sha256(line.encode("utf-8")).hexdigest(),
+                "words": before.cursor.state,
+                "questions": {},
+                "stored": [0, 0, ""],
+                "replay": "",
+                "progress": 0,
+            }
         )
         found = read_claude_code(self.path, cursor)
 
         self.assertEqual([m.text for m in found.messages], ["Keep it."])
-        self.assertIn("seen", found.cursor.questions)
+        self.assertIn("seen", found.cursor.state)
         self.assertEqual(
-            found.cursor.questions["seen"].keys(), before.cursor.questions["seen"].keys()
+            {key: found.cursor.state["seen"][key] for key in before.cursor.state["seen"]},
+            before.cursor.state["seen"],
         )
 
 
@@ -175,7 +182,7 @@ class PromptClassification(unittest.TestCase):
         }
         found = self.held_after(notice)
         self.assertEqual(found.questions, [])
-        self.assertTrue(found.cursor.questions["held"])
+        self.assertTrue(found.cursor.state["held"])
 
     def test_a_reminder_only_record_does_not_finish_a_held_question(self):
         reminder = {
@@ -192,7 +199,7 @@ class PromptClassification(unittest.TestCase):
         }
         found = self.held_after(reminder)
         self.assertEqual(found.questions, [])
-        self.assertTrue(found.cursor.questions["held"])
+        self.assertTrue(found.cursor.state["held"])
 
     def test_an_image_only_record_does_not_finish_a_held_question(self):
         picture = {
@@ -207,12 +214,12 @@ class PromptClassification(unittest.TestCase):
         }
         found = self.held_after(picture)
         self.assertEqual(found.questions, [])
-        self.assertTrue(found.cursor.questions["held"])
+        self.assertTrue(found.cursor.state["held"])
 
     def test_a_typed_prompt_still_finishes_a_held_question(self):
         found = self.held_after(reply("u-1", "Ship it."))
         self.assertEqual([q.text for q in found.questions], ["Keep it?"])
-        self.assertEqual(found.cursor.questions["held"], [])
+        self.assertEqual(found.cursor.state["held"], [])
 
 
 class OriginBeforeLeftOut(unittest.TestCase):
@@ -321,9 +328,9 @@ class QuestionKeyAndWholeRead(unittest.TestCase):
         log = read_claude_code_questions(self.path)
         found = read_claude_code(self.path)
         wanted = hashlib.sha256(
-            json.dumps([record["uuid"], record["timestamp"]]).encode("utf-8")
+            json.dumps([record["type"], record["uuid"], record["timestamp"]]).encode("utf-8")
         ).hexdigest()[:16]
-        self.assertEqual(list(found.cursor.questions["seen"]), [wanted])
+        self.assertEqual(list(found.cursor.state["seen"]), [wanted])
         self.assertEqual(len(log.questions), 1)
 
     def test_the_whole_read_judges_a_repeated_record_as_the_cursor_read_does(self):

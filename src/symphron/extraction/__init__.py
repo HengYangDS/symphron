@@ -1,5 +1,6 @@
 """Reading an agent's session record: shared primitives, three readers, the question log."""
 
+from .claude_code import read_claude_code_questions
 from .extract import extract_claude_code
 from .extract_codex import extract_codex, read_codex
 from .extract_hermes import (
@@ -25,7 +26,6 @@ from .questions import (
     QuestionLog,
     Shown,
     conventions,
-    read_claude_code_questions,
 )
 
 __all__ = [
