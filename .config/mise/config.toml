@@ -11,7 +11,7 @@ uv = "0.14.0"
 gitleaks = "8.30.1"
 # The linter `mise run check` runs, at the version the ETHOS static gate bundles.
 ruff = "0.17.8"
-"github:HengYangDS/ethos" = "0.3.0-beta.1"
+"github:HengYangDS/ethos" = "0.3.0-beta.2"
 # The specification validator `mise run check` calls; a standalone binary, so the lock needs no Node.
 "github:Fission-AI/OpenSpec" = "2.4.2"
 
