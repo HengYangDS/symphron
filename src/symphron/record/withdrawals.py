@@ -3,6 +3,8 @@ every reader, while its rows stay in their ledger."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from .record import append, entries
 from .rows import (
     WITHDRAWAL_LEDGERS,
@@ -27,6 +29,37 @@ def withdrawn(ledgers) -> set[tuple[str, str]]:
     }
 
 
+class Live:
+    """One reading of the withdrawals ledger: the rows of the words and questions ledgers with
+    every withdrawn message left out. The withdrawal set is read once and used by every ledger
+    this Live filters."""
+
+    def __init__(self, ledgers):
+        self.ledgers = ledgers
+        self._gone: set[tuple[str, str]] | None = None
+
+    def gone(self) -> set[tuple[str, str]]:
+        if self._gone is None:
+            self._gone = withdrawn(self.ledgers)
+        return self._gone
+
+    def indexed(self, ledger: str, rows: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
+        """The live rows of `ledger` (or of `rows` already read from it) with their ledger
+        index."""
+        gone = self.gone()
+        if rows is None:
+            rows = entries(self.ledgers.words if ledger == "words" else self.ledgers.questions)
+        return [
+            (index, row)
+            for index, row in enumerate(rows)
+            if not (isinstance(row, dict) and (ledger, row.get("message_id")) in gone)
+        ]
+
+    def rows(self, ledger: str, rows: Iterable[dict] | None = None) -> list[dict]:
+        """The live rows of `ledger`, or of `rows` already read from it."""
+        return [row for _, row in self.indexed(ledger, rows)]
+
+
 def withdraw_entry(ledgers, ledger: str, message: str, *, by: dict, now: str) -> dict:
     """Append one withdrawal covering every row `message` has in `ledger`; refuse another ledger,
     a message the ledger does not hold, one already withdrawn and a malformed writer."""
@@ -39,17 +72,15 @@ def withdraw_entry(ledgers, ledger: str, message: str, *, by: dict, now: str) ->
     entry = {"kind": "withdrawal", "ledger": ledger, "message_id": message, "at": now, "by": by}
     check_row(entry, f"withdrawal of {message!r}", WITHDRAWAL_ROW, EntryFault)
     held = ledgers.words if ledger == "words" else ledgers.questions
+    if not any(isinstance(row, dict) and row.get("message_id") == message for row in entries(held)):
+        raise EntryFault(f"the {ledger} ledger holds no message {message!r}")
 
-    def refused(committed: list[dict]) -> None:
-        if not any(
-            isinstance(row, dict) and row.get("message_id") == message for row in entries(held)
-        ):
-            raise EntryFault(f"the {ledger} ledger holds no message {message!r}")
+    def prepare(committed: list[dict]) -> list[dict]:
         if any(
             row.get("ledger") == ledger and row.get("message_id") == message for row in committed
         ):
             raise EntryFault(f"{ledger} message {message!r} is already withdrawn")
+        return [entry]
 
-    refused([row for row in entries(ledgers.withdrawals)])
-    append(ledgers.withdrawals, prepare=lambda committed: (refused(committed), [entry])[1])
+    append(ledgers.withdrawals, prepare=prepare)
     return entry

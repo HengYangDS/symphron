@@ -175,7 +175,7 @@ def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, li
     return grouped, {place: [row["_at"] for row in group] for place, group in grouped.items()}
 
 
-def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
+def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None) -> States:
     rules = conventions()
     agreement = rules["agreement"]
     marker, approval_marker = re.compile(rules["marker"]), re.compile(rules["approval_marker"])
@@ -184,26 +184,13 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> States:
         for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
     )
     form_pairs, form_agents = form_controls()
-    gone = ledgers.withdrawn()
-    word_rows = [
-        row
-        for row in (entries(ledgers.words) if words is None else words)
-        if not (isinstance(row, dict) and ("words", row.get("message_id")) in gone)
-    ]
+    live = live if live is not None else ledgers.live()
     words = sorted(
-        checked_rows(word_rows, WORDS_ROW, StateFault),
+        checked_rows(live.rows("words", words), WORDS_ROW, StateFault),
         key=lambda w: w["_at"],
     )
     shown = sorted(
-        checked_rows(
-            [
-                row
-                for row in entries(ledgers.questions)
-                if not (isinstance(row, dict) and ("questions", row.get("message_id")) in gone)
-            ],
-            QUESTION_ROW,
-            StateFault,
-        ),
+        checked_rows(live.rows("questions"), QUESTION_ROW, StateFault),
         key=lambda s: (s["_at"], s["position"]),
     )
     for item in shown:

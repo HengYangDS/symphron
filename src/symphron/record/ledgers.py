@@ -76,6 +76,11 @@ class Ledgers:
         """The (ledger, message id) pairs a withdrawal covers."""
         return withdrawals.withdrawn(self)
 
+    def live(self) -> withdrawals.Live:
+        """One reading of the withdrawals ledger, applied to the rows of the words and questions
+        ledgers."""
+        return withdrawals.Live(self)
+
     @property
     def status_folder(self) -> Path:
         return self.folder / "status"
@@ -113,11 +118,11 @@ class Ledgers:
         name = hashlib.sha256(str(file).encode("utf-8")).hexdigest()[:16]
         return folder / name / f"{session}.json" if session else folder / f"{name}.json"
 
-    def agreement(self, *, words=None) -> state.States:
+    def agreement(self, *, words=None, live=None) -> state.States:
         """The agreement state computed from the words, question and readings ledgers."""
-        return state.compute(self, words=words)
+        return state.compute(self, words=words, live=live)
 
-    def verify_quotes(self, items: list[view.Item], *, words=None):
+    def verify_quotes(self, items: list[view.Item], *, words=None, live=None):
         """For each (item, quote): where it was said, as the record id and, for one answer of a
         form, its question; None when found nowhere."""
-        return view.verify_quotes(items, self, words=words)
+        return view.verify_quotes(items, self, words=words, live=live)

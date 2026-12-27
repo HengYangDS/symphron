@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from .items import BodyFault, latest_texts, load, repository_root, require_ledger
 from .paths import local_minute, real
-from .record import conventions, entries
+from .record import conventions
 from .rows import moment, text_hash
 from .state import State, StateFault, collapse
 
@@ -228,18 +228,16 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
 
 
 def verify_quotes(
-    items: list[Item], ledgers: Ledgers, *, words: Iterable[dict] | None = None
+    items: list[Item], ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None
 ) -> dict[tuple[str, str], tuple[str, str | None] | None]:
     """For each (item, quote): where it was said, as the record id and, for one answer of a form
     (which shares its record with the other answers), its question; found in a stored message of
     the person's own words or a control reply that holds the quote verbatim, whitespace runs
     collapsed. None when found nowhere. `words`, when given, are the entries already read from
     the words ledger."""
-    gone = ledgers.withdrawn()
+    live = live if live is not None else ledgers.live()
     said = []
-    for w in entries(ledgers.words) if words is None else words:
-        if ("words", w.get("message_id")) in gone:
-            continue
+    for w in live.rows("words", words):
         if w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
@@ -456,14 +454,10 @@ def read_record(
     require_ledger(ledgers)
     loaded = load(ledgers)
     items = items_of(loaded, latest_texts(ledgers))
-    gone = ledgers.withdrawn()
-    rows = [
-        row
-        for row in (entries(ledgers.words) if words is None else words)
-        if not (isinstance(row, dict) and ("words", row.get("message_id")) in gone)
-    ]
+    live = ledgers.live()
+    rows = live.rows("words", words)
     latest: dict[str, State] = {}
-    for key, state in ledgers.agreement(words=rows).items():
+    for key, state in ledgers.agreement(words=rows, live=live).items():
         if key[0] not in latest or key[1] > latest[key[0]].version:
             latest[key[0]] = state
 
@@ -485,7 +479,7 @@ def read_record(
         loaded=loaded,
         in_force=in_force,
         shown=[item for item in in_force if applies_here(item.id)],
-        verified=verify_quotes(items, ledgers, words=rows),
+        verified=verify_quotes(items, ledgers, words=rows, live=live),
         latest=latest,
     )
 

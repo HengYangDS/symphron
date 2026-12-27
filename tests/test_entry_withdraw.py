@@ -223,6 +223,34 @@ class WithdrawLedger(unittest.TestCase):
             verify(self.ledgers.withdrawals)
 
 
+class LiveView(WithdrawLedger):
+    def test_one_live_reads_withdrawals_once_for_both_ledgers(self):
+        from symphron.record import withdrawals
+
+        self.ledgers.add(words=[said("Another one.", 4, "rec-w2")])
+        self.withdraw("questions", "rec-q1")
+        self.withdraw("words", "rec-a1")
+        live = self.ledgers.live()
+        with mock.patch.object(withdrawals, "withdrawn", wraps=withdrawals.withdrawn) as read:
+            words = live.rows("words")
+            questions = live.rows("questions")
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual([w["message_id"] for w in words], ["rec-w1", "rec-w2"])
+        self.assertEqual(questions, [])
+
+    def test_live_keeps_the_original_ledger_index_after_a_withdrawal(self):
+        self.ledgers.add(words=[said("Another one.", 4, "rec-w2")])
+        self.withdraw("words", "rec-w1")
+        self.assertEqual(
+            [(index, word["message_id"]) for index, word in self.ledgers.live().indexed("words")],
+            [(1, "rec-a1"), (2, "rec-w2")],
+        )
+        self.assertEqual(
+            [(index, word["message_id"]) for index, word in undestined(self.ledgers)],
+            [(2, "rec-w2")],
+        )
+
+
 class WithdrawCommand(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
