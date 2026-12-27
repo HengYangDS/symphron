@@ -15,8 +15,8 @@ delivery store or the projection; no new state file.
 ## Decisions
 
 - **Value:** `Told` is a frozen dataclass in `session_state.py` with `record: str`, `items:
-  dict`, `unread: str`, `waiting: list[str]`, `shown: list[str] | None = None`, `prompt:
-  str | None = None`. `to_dict()` writes the current keys (`session` added by `hold`), and
+dict`, `unread: str`, `waiting: list[str]`, `shown: list[str] | None = None`, `prompt:
+str | None = None`. `to_dict()` writes the current keys (`session` added by `hold`), and
   `from_dict` parses and raises `ValueError` on any wrong field, so `held` returns `None` as
   it does today.
 - **Every-turn rule:** `held(home, agent, session, name, every_turn=False)` returns a `Told`
