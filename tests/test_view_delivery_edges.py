@@ -7,20 +7,23 @@ from pathlib import Path
 from unittest import mock
 
 from local_zone import local_zone
-from test_state import at, said
+from test_state import AGENT, SESSION, at, said
 
-from symphron.delivery import handle, session_state
+from symphron.delivery import destination_section, handle, session_state
 from symphron.extraction import UnknownFormat, hermes_directory, turn_ended
 from symphron.record import (
     Ledgers,
     adopt,
     append,
     changes,
+    destinations,
     held_items,
     project,
     read,
     read_record,
     view,
+    withdraw_entry,
+    word_key,
 )
 
 BODY = """### G-1 · goal · active
@@ -61,6 +64,43 @@ class Base(unittest.TestCase):
     def write(self, text=BODY):
         self.body.write_text(text, encoding="utf-8")
         adopt(self.ledgers, self.body, at(0))
+
+
+class WithdrawalLive(Base):
+    def test_read_record_reads_withdrawals_once_for_agreement_and_quotes(self):
+        from symphron.record import withdrawals
+
+        self.write()
+        append(
+            self.ledgers.words,
+            [said("keep my words in front of the agent", 0, "r-1")],
+            key=word_key,
+        )
+        withdraw_entry(self.ledgers, "words", "r-1", by={"person": True}, now=at(2))
+        with mock.patch.object(withdrawals, "withdrawn", wraps=withdrawals.withdrawn) as read:
+            read_record(self.body, self.ledgers)
+        self.assertEqual(read.call_count, 1)
+
+    def test_section_lists_a_word_stored_after_a_withdrawal(self):
+        self.write()
+        append(
+            self.ledgers.words,
+            [said("first", 0, "r-1"), said("second", 1, "r-2")],
+            key=word_key,
+        )
+        destinations.mark(self.ledgers)
+        withdraw_entry(self.ledgers, "words", "r-1", by={"person": True}, now=at(9))
+        append(self.ledgers.words, [said("third", 2, "r-3")], key=word_key)
+        read = read_record(self.body, self.ledgers)
+        self.assertEqual([index for index, _ in read.indexed], [1, 2])
+        lines, _known = destination_section.section(
+            self.ledgers,
+            "invented",
+            agent=AGENT,
+            session=SESSION,
+            indexed=read.indexed,
+        )
+        self.assertTrue(any("r-3" in line for line in lines), lines)
 
 
 class StandingOrder(Base):

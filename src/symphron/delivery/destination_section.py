@@ -27,13 +27,14 @@ def section(
     *,
     agent: str,
     session: str,
-    words: Iterable[dict] | None = None,
+    indexed: Iterable[tuple[int, dict]] | None = None,
     told: Iterable[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """The lines on the person's own typed messages that still have no destination, and the ids the
     session has been told of. Only what was typed in the session is quoted. For a session that was
-    told of some, only its other messages are listed; otherwise the rest of the record's count."""
-    fresh, others = awaiting(ledgers, words=words)
+    told of some, only its other messages are listed; otherwise the rest of the record's count.
+    `indexed` are the live words rows with their ledger indexes, already read."""
+    fresh, others = awaiting(ledgers, indexed=indexed)
     mine = [word for word in fresh if word.get("session") == session]
     if told is None:
         others += len(fresh) - len(mine)

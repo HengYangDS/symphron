@@ -103,7 +103,9 @@ def context_of(
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize
         ended = turn_ended(agent, transcript, told.prompt) if told and told.prompt else None
         trouble, unread = session_state.trouble(record, session, told, now, ended)
-        unfiled = partial(section, ledgers, name, agent=agent, session=session, words=read.rows)
+        unfiled = partial(
+            section, ledgers, name, agent=agent, session=session, indexed=read.indexed
+        )
         waiting, listed = unfiled(told=told.waiting if told else None)
         news, names, held = [], [], held_items(read)
         if before is not None:

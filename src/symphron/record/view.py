@@ -343,6 +343,7 @@ class RecordRead:
     their quotes and readings rest on."""
 
     rows: list[dict]
+    indexed: list[tuple[int, dict]]
     loaded: dict[str, dict]
     in_force: list[Item]
     shown: list[Item]
@@ -455,7 +456,8 @@ def read_record(
     loaded = load(ledgers)
     items = items_of(loaded, latest_texts(ledgers))
     live = ledgers.live()
-    rows = live.rows("words", words)
+    indexed = live.indexed("words", words)
+    rows = [row for _, row in indexed]
     latest: dict[str, State] = {}
     for key, state in ledgers.agreement(words=rows, live=live).items():
         if key[0] not in latest or key[1] > latest[key[0]].version:
@@ -476,6 +478,7 @@ def read_record(
     in_force = [i for i in items if i.state in conventions()["body"]["projected_states"]]
     return RecordRead(
         rows=rows,
+        indexed=indexed,
         loaded=loaded,
         in_force=in_force,
         shown=[item for item in in_force if applies_here(item.id)],

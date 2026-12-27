@@ -97,7 +97,7 @@ class Ledgers(RecordLedgers):
         return self.agreement()
 
 
-class WithdrawLedger(unittest.TestCase):
+class LedgerCase(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
@@ -126,6 +126,8 @@ class WithdrawLedger(unittest.TestCase):
 
         return withdraw_entry(self.ledgers, ledger, message, by={"person": True}, now=at(9))
 
+
+class WithdrawLedger(LedgerCase):
     def test_a_withdrawn_question_and_answer_no_longer_decide_the_reading(self):
         self.assertEqual(self.ledgers.state()[("D-1", 1)].state, "confirmed")
         self.withdraw("questions", "rec-q1")
@@ -223,7 +225,7 @@ class WithdrawLedger(unittest.TestCase):
             verify(self.ledgers.withdrawals)
 
 
-class LiveView(WithdrawLedger):
+class LiveView(LedgerCase):
     def test_one_live_reads_withdrawals_once_for_both_ledgers(self):
         from symphron.record import withdrawals
 
@@ -237,6 +239,38 @@ class LiveView(WithdrawLedger):
         self.assertEqual(read.call_count, 1)
         self.assertEqual([w["message_id"] for w in words], ["rec-w1", "rec-w2"])
         self.assertEqual(questions, [])
+
+    def test_awaiting_uses_ledger_positions_of_indexed_rows_after_a_withdrawal(self):
+        from symphron.record import destinations
+
+        destinations.mark(self.ledgers)
+        self.withdraw("words", "rec-w1")
+        self.ledgers.add(words=[said("Another one.", 4, "rec-w2")])
+        indexed = self.ledgers.live().indexed("words")
+        fresh, older = destinations.awaiting(self.ledgers, indexed=indexed)
+        self.assertEqual([word["message_id"] for word in fresh], ["rec-w2"])
+        self.assertEqual(older, 0)
+
+    def test_indexed_refuses_a_ledger_that_cannot_be_withdrawn(self):
+        with self.assertRaises(ValueError):
+            self.ledgers.live().indexed("readings")
+
+    def test_agreement_reads_withdrawals_once_for_a_given_live(self):
+        from symphron.record import withdrawals
+
+        live = self.ledgers.live()
+        with mock.patch.object(withdrawals, "withdrawn", wraps=withdrawals.withdrawn) as read:
+            self.ledgers.agreement(live=live)
+        self.assertEqual(read.call_count, 1)
+
+    def test_verify_quotes_reads_withdrawals_once_for_a_given_live(self):
+        from symphron.record import withdrawals
+
+        item = Item("D-1", "decision", "active", 1, quotes=["Keep the old name."])
+        live = self.ledgers.live()
+        with mock.patch.object(withdrawals, "withdrawn", wraps=withdrawals.withdrawn) as read:
+            self.ledgers.verify_quotes([item], live=live)
+        self.assertEqual(read.call_count, 1)
 
     def test_live_keeps_the_original_ledger_index_after_a_withdrawal(self):
         self.ledgers.add(words=[said("Another one.", 4, "rec-w2")])

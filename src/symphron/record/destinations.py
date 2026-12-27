@@ -72,13 +72,18 @@ def _destination(word: dict, have: dict) -> dict | None:
 
 
 def _own_words(
-    ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None
+    ledgers: Ledgers,
+    *,
+    words: Iterable[dict] | None = None,
+    live=None,
+    indexed: Iterable[tuple[int, dict]] | None = None,
 ) -> list[tuple[int, dict]]:
     """The person's own typed words, each message once at its first index."""
     seen: set[tuple[str, str]] = set()
     out = []
     live = live if live is not None else ledgers.live()
-    for index, word in live.indexed("words", words):
+    pairs = indexed if indexed is not None else live.indexed("words", words)
+    for index, word in pairs:
         if not isinstance(word, dict) or not needs_destination(word):
             continue
         pair = _identity(word)
@@ -93,13 +98,18 @@ def _own_words(
     return out
 
 
-def undestined(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
+def undestined(
+    ledgers: Ledgers,
+    *,
+    words: Iterable[dict] | None = None,
+    indexed: Iterable[tuple[int, dict]] | None = None,
+) -> list[tuple[int, dict]]:
     """The person's own typed words with no destination, oldest first by their time, with their
-    ledger index."""
+    ledger index. `indexed` are the live words rows with their ledger indexes, already read."""
     have = latest(entries(ledgers.destinations))
     found = [
         (index, word)
-        for index, word in _own_words(ledgers, words=words)
+        for index, word in _own_words(ledgers, words=words, indexed=indexed)
         if _destination(word, have) is None
     ]
     return sorted(
@@ -203,15 +213,17 @@ def mark(ledgers: Ledgers) -> None:
     Mark(ledgers).write(len(list(entries(ledgers.words))))
 
 
-def awaiting(ledgers: Ledgers, *, words: Iterable[dict] | None = None) -> tuple[list[dict], int]:
-    """The undestined own typed messages stored after the mark, and the count of those before it."""
-    rows = list(entries(ledgers.words)) if words is None else list(words)
+def awaiting(
+    ledgers: Ledgers, *, indexed: Iterable[tuple[int, dict]] | None = None
+) -> tuple[list[dict], int]:
+    """The undestined own typed messages stored after the mark, and the count of those before it.
+    `indexed` are the live words rows with their ledger indexes, already read; without it they
+    are read here."""
+    words = undestined(ledgers) if indexed is None else undestined(ledgers, indexed=indexed)
     after = Mark(ledgers).read()
-    if after is None:
-        after = len(rows)
     fresh, older = [], 0
-    for index, word in undestined(ledgers, words=rows):
-        if index >= after:
+    for index, word in words:
+        if after is not None and index >= after:
             fresh.append(word)
         else:
             older += 1

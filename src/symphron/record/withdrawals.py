@@ -46,9 +46,11 @@ class Live:
     def indexed(self, ledger: str, rows: Iterable[dict] | None = None) -> list[tuple[int, dict]]:
         """The live rows of `ledger` (or of `rows` already read from it) with their ledger
         index."""
+        if ledger not in WITHDRAWAL_LEDGERS:
+            raise ValueError(f"ledger {ledger!r} is not one of: {', '.join(WITHDRAWAL_LEDGERS)}")
         gone = self.gone()
         if rows is None:
-            rows = entries(self.ledgers.words if ledger == "words" else self.ledgers.questions)
+            rows = entries(getattr(self.ledgers, ledger))
         return [
             (index, row)
             for index, row in enumerate(rows)
