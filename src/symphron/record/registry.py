@@ -225,7 +225,16 @@ def in_force(home: Path, name: str | None) -> dict:
                     fix=f"symphron record extend --name {name} --until <YYYY-MM-DD>",
                 )
             return record
-    raise RecordFault(f"no record named {name}")
+    raise RecordFault(
+        f"no record named {name}",
+        fix="run `symphron record status` to see the declared records",
+    )
+
+
+def in_force_records(home: Path) -> list[dict]:
+    """The declared records that are in force today."""
+    today = dt.date.today()
+    return [record for record in records(home, today) if record.in_force(today)]
 
 
 def states(home: Path) -> list[dict]:

@@ -4,7 +4,6 @@ obvious ones at the end of a turn."""
 
 from __future__ import annotations
 
-import datetime as dt
 import errno
 import json
 import os
@@ -15,9 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from symphron import reading, screen
-from symphron.screen import Field, Problem, Result, parse_flags
+from symphron.screen import Field, Result, parse_flags
 
-from .config import ConfigFault, records
+from .config import ConfigFault
 from .items import BodyFault, ItemFault, load, require_ledger
 from .paths import local_minute, local_stamp
 from .record import LedgerBusy, LedgerFault, append, conventions, entries
@@ -422,31 +421,16 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         if not (raw.isascii() and raw.isdigit()):
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
         limit = int(raw)
-    today = dt.date.today()
+    from .registry import in_force, in_force_records
+
+    record_name = fields.get("--record")
     try:
-        declared = records(home, today)
+        if record_name is not None:
+            declared = [in_force(home, record_name)]
+        else:
+            declared = in_force_records(home)
     except ConfigFault as fault:
         return screen.refuse_fault(name, fault, "nothing changed", as_json=as_json, out=out)
-    record_name = fields.get("--record")
-    if record_name is not None:
-        declared = [record for record in declared if record["name"] == record_name]
-        if not declared:
-            problem = Problem(
-                title=f"no record named {record_name}",
-                impact="nothing changed",
-                fix="run `symphron record status` to see the declared records",
-            )
-            return screen.refuse(name, problem, exit_code=1, as_json=as_json, out=out)
-        if not declared[0].in_force(today):
-            expired = declared[0]["until"].isoformat()
-            problem = Problem(
-                title=f"record {record_name} expired on {expired}",
-                impact="nothing changed",
-                fix=f"run `symphron record extend --name {record_name} --until <YYYY-MM-DD>`",
-            )
-            return screen.refuse(name, problem, exit_code=1, as_json=as_json, out=out)
-    else:
-        declared = [record for record in declared if record.in_force(today)]
     now = reading.now_stamp()
     try:
         if sub == "set":

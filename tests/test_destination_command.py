@@ -261,6 +261,23 @@ class DestinationCommand(unittest.TestCase):
         self.assertFalse(self.ledgers.destinations.exists())
         self.assertFalse(self.ledgers.destination_mark.exists())
 
+    def test_an_unknown_record_is_refused_as_the_item_command_refuses_it(self):
+        code, out = self.run_cli("destination", "list", "--record", "absent")
+        self.assertEqual(code, 1)
+        other_code, other = self.run_cli("item", "list", "--record", "absent")
+        self.assertEqual(other_code, 1)
+        self.assertEqual(out.split("\n", 1)[1], other.split("\n", 1)[1])
+        self.assertIn("no record named absent", out)
+
+    def test_an_expired_record_is_refused_as_the_item_command_refuses_it(self):
+        self.expired()
+        code, out = self.run_cli("destination", "list", "--record", "invented")
+        self.assertEqual(code, 1)
+        other_code, other = self.run_cli("item", "list", "--record", "invented")
+        self.assertEqual(other_code, 1)
+        self.assertEqual(out.split("\n", 1)[1], other.split("\n", 1)[1])
+        self.assertIn("record invented expired on 2020-01-01", out)
+
     def test_list_without_a_name_skips_an_expired_record(self):
         self.add_words(word("m-1", "还在这份记录里"))
         root = self.home.parent
