@@ -14,6 +14,7 @@ from symphron.install import (
     hermes_hooks,
     uninstall,
 )
+from symphron.install import report as report_shape
 
 EVENTS = ENTRIES["hermes"]["events"]
 COMMAND = "symphron hook hermes"
@@ -53,12 +54,14 @@ class DriftUninstall(InstallCase):
         after = json.loads((self.home / CLAUDE).read_text(encoding="utf-8"))
         self.assertIn("Stop", after.get("hooks", {}))
         self.assertEqual(after["hooks"]["Stop"], [])
-        self.assertTrue(report["files"])
+        self.assertTrue(report.files)
 
 
 class ReportWaiting(InstallCase):
     def test_an_unreleased_run_sets_waiting(self):
-        report = {"agents": [], "chats": [], "records": [], "runs": [{"name": "run-1"}]}
+        report = report_shape.CheckReport(
+            runs=(report_shape.RunReport(name="run-1", manifest=False),)
+        )
         result = check_result(report)
         self.assertEqual(result.state, "waiting")
 
@@ -75,7 +78,7 @@ class UnreadableState(InstallCase):
             report = uninstall(self.state)
         finally:
             (runs[0] / "manifest.json").chmod(0o600)
-        self.assertTrue(any("interrupted" in each["status"] for each in report["files"]))
+        self.assertTrue(any("interrupted" in each.status for each in report.files))
 
 
 if __name__ == "__main__":

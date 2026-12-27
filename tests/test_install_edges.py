@@ -22,11 +22,11 @@ class HermesFlowItem(InstallCase):
         self.write(".hermes/config.yaml", text)
         before = (self.home / ".hermes/config.yaml").read_bytes()
         report = apply(self.home, self.state)
-        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
-        self.assertTrue(hermes["status"].startswith("refused"), hermes)
+        hermes = next(a for a in report.agents if a.name == "hermes")
+        self.assertTrue(hermes.status.startswith("refused"), hermes)
         self.assertEqual((self.home / ".hermes/config.yaml").read_bytes(), before)
-        planned = next(a for a in plan(self.home)["agents"] if a["name"] == "hermes")
-        self.assertEqual(planned["status"], "refused")
+        planned = next(a for a in plan(self.home).agents if a.name == "hermes")
+        self.assertEqual(planned.status, "refused")
 
     def test_another_events_flow_item_does_not_refuse_the_file(self):
         text = (
@@ -38,9 +38,9 @@ class HermesFlowItem(InstallCase):
             "    - {command: 'other tool'}\n"
         )
         self.write(".hermes/config.yaml", text)
-        planned = next(a for a in plan(self.home)["agents"] if a["name"] == "hermes")
-        self.assertFalse(planned["status"].startswith("refused"), planned)
-        self.assertEqual(planned["entries"]["pre_llm_call"], "present")
+        planned = next(a for a in plan(self.home).agents if a.name == "hermes")
+        self.assertFalse(planned.status.startswith("refused"), planned)
+        self.assertEqual(planned.entries["pre_llm_call"], "present")
 
 
 class DriftAndPreservation(InstallCase):
@@ -49,8 +49,8 @@ class DriftAndPreservation(InstallCase):
         self.write(CLAUDE, '{"hooks":{"Stop":[]},"zeta":1}\n')
         before = (self.home / CLAUDE).read_bytes()
         report = uninstall(self.state)
-        claude = next(item for item in report["files"] if item["file"].endswith("settings.json"))
-        self.assertEqual(claude["status"], "mismatch")
+        claude = next(item for item in report.files if item.file.endswith("settings.json"))
+        self.assertEqual(claude.status, "mismatch")
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
 
     def test_apply_keeps_an_empty_matcher_group(self):
@@ -61,11 +61,11 @@ class DriftAndPreservation(InstallCase):
     def test_hooks_null_is_refused_and_the_file_left_alone(self):
         self.write(CLAUDE, {"hooks": None, "outputStyle": "kept"})
         before = (self.home / CLAUDE).read_bytes()
-        planned = next(a for a in plan(self.home)["agents"] if a["name"] == "claude-code")
-        self.assertEqual(planned["status"], "refused")
+        planned = next(a for a in plan(self.home).agents if a.name == "claude-code")
+        self.assertEqual(planned.status, "refused")
         report = apply(self.home, self.state)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertTrue(claude["status"].startswith("refused"), claude)
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertTrue(claude.status.startswith("refused"), claude)
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
 
     def test_a_declared_entry_with_an_extra_key_is_stale(self):
@@ -86,8 +86,8 @@ class DriftAndPreservation(InstallCase):
             }
         }
         self.write(CLAUDE, document)
-        planned = next(a for a in plan(self.home)["agents"] if a["name"] == "claude-code")
-        self.assertEqual(planned["entries"]["Stop"], "stale")
+        planned = next(a for a in plan(self.home).agents if a.name == "claude-code")
+        self.assertEqual(planned.entries["Stop"], "stale")
         apply(self.home, self.state)
         self.assertEqual(
             self.read(CLAUDE)["hooks"]["Stop"][-1]["hooks"],
@@ -100,7 +100,7 @@ class StateFolder(InstallCase):
         self.state.mkdir(parents=True)
         (self.state / "install").write_text("not a directory", encoding="utf-8")
         report = check(self.home, self.state)
-        self.assertIn("agents", report)
+        self.assertTrue(report.agents)
         with self.assertRaises(InstallFault):
             uninstall(self.state)
 
@@ -109,13 +109,13 @@ class ReplyFormVerdict(InstallCase):
     def test_an_absent_block_reports_both_hashes(self):
         apply(self.home, self.state)
         report = check(self.home, self.state, reply_form=self.reply())
-        codex = next(a for a in report["agents"] if a["name"] == "codex")
-        verdict = codex["reply_form_check"]
-        self.assertEqual(verdict["state"], "absent")
+        codex = next(a for a in report.agents if a.name == "codex")
+        verdict = codex.reply_form_check
+        self.assertEqual(verdict.state, "absent")
         empty = "sha256:" + hashlib.sha256(b"").hexdigest()
-        self.assertEqual(verdict["block"], empty)
-        self.assertTrue(verdict["source"].startswith("sha256:"))
-        self.assertNotEqual(verdict["source"], empty)
+        self.assertEqual(verdict.block, empty)
+        self.assertTrue(verdict.source.startswith("sha256:"))
+        self.assertNotEqual(verdict.source, empty)
 
 
 class BrokenAllowlist(InstallCase):
@@ -126,9 +126,9 @@ class BrokenAllowlist(InstallCase):
         text = "hooks:\n  pre_llm_call:\n    - command: 'symphron hook hermes'\n      timeout: 15\n"
         self.write(".hermes/config.yaml", text)
         report = check(self.home, self.state)
-        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
+        hermes = next(a for a in report.agents if a.name == "hermes")
         self.assertEqual(
-            hermes["trust"]["pre_llm_call"],
+            hermes.trust["pre_llm_call"],
             "unread: shell-hooks-allowlist.json cannot be read",
         )
 

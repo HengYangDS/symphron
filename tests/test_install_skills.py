@@ -25,7 +25,7 @@ class Skills(InstallCase):
         return self.home / FOLDERS[agent] / name / "SKILL.md"
 
     def skills_of(self, report, agent):
-        return next(a for a in report["agents"] if a["name"] == agent)["skills"]
+        return next(a for a in report.agents if a.name == agent).skills
 
     def test_a_plan_reports_the_skills_of_each_present_agent(self):
         report = plan(self.home)
@@ -107,8 +107,8 @@ class Skills(InstallCase):
         path = self.skill_path("claude-code", "symphron-record")
         path.write_text(path.read_text(encoding="utf-8") + "\nMy note.\n", encoding="utf-8")
         report = uninstall(self.state)
-        line = next(item for item in report["files"] if item["file"] == str(path))
-        self.assertEqual(line["status"], "mismatch")
+        line = next(item for item in report.files if item.file == str(path))
+        self.assertEqual(line.status, "mismatch")
         self.assertTrue(path.exists())
 
     def test_the_check_compares_each_installed_skill(self):
@@ -118,15 +118,15 @@ class Skills(InstallCase):
             for name in SKILLS:
                 with self.subTest(agent=agent, skill=name):
                     verdict = self.skills_of(report, agent)[name]
-                    self.assertEqual(verdict["state"], "matching")
-                    self.assertEqual(verdict["file"], str(self.skill_path(agent, name)))
+                    self.assertEqual(verdict.state, "matching")
+                    self.assertEqual(verdict.file, str(self.skill_path(agent, name)))
         self.skill_path("claude-code", "symphron-record").write_text("Other.\n", encoding="utf-8")
         self.skill_path("codex", "symphron-closeout").unlink()
         report = check(self.home, self.state)
         self.assertEqual(
-            self.skills_of(report, "claude-code")["symphron-record"]["state"], "different"
+            self.skills_of(report, "claude-code")["symphron-record"].state, "different"
         )
-        self.assertEqual(self.skills_of(report, "codex")["symphron-closeout"]["state"], "absent")
+        self.assertEqual(self.skills_of(report, "codex")["symphron-closeout"].state, "absent")
         self.assertEqual(check_result(report).state, "waiting")
 
     def test_a_failed_apply_removes_the_skill_files_and_folders_it_created(self):

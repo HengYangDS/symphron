@@ -35,7 +35,7 @@ class CarrierReadError(InstallCase):
         (self.home / CLAUDE).unlink()
         (self.home / CLAUDE).mkdir()
         report = apply(self.home, self.state)
-        statuses = {agent["name"]: agent["status"] for agent in report["agents"]}
+        statuses = {agent.name: agent.status for agent in report.agents}
         self.assertTrue(statuses["claude-code"].startswith("refused: "), statuses)
         self.assertEqual(statuses["codex"], "written")
         self.assertIn("symphron hook codex", self.commands(CODEX_HOOKS, "UserPromptSubmit"))
@@ -106,7 +106,7 @@ class UnknownKind(InstallCase):
         path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
         before = path.read_bytes()
         report = uninstall(self.state)
-        statuses = [item["status"] for item in report["files"]]
+        statuses = [item.status for item in report.files]
         self.assertTrue(
             any(status.startswith("refused: ") and "mystery" in status for status in statuses),
             statuses,
@@ -137,7 +137,7 @@ class BlockDrift(InstallCase):
         before = path.stat()
         report = uninstall(self.state)
         after = path.stat()
-        status = next(item["status"] for item in report["files"] if item["file"] == str(path))
+        status = next(item.status for item in report.files if item.file == str(path))
         self.assertEqual(status, "mismatch")
         self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
 
@@ -168,24 +168,24 @@ class CheckEdges(InstallCase):
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / "config.toml").write_text("[[record]\nname = 1\n", encoding="utf-8")
         report = check(self.home, self.state)
-        self.assertEqual(report["chats"], [])
-        self.assertIn("records cannot be read", report.get("chats_fault", ""))
+        self.assertEqual(report.chats, ())
+        self.assertIn("records cannot be read", report.chats_fault or "")
 
     def test_the_reply_form_fix_names_the_block_files(self):
         apply(self.home, self.state)
         report = check(self.home, self.state)
-        claude = next(agent for agent in report["agents"] if agent["name"] == "claude-code")
-        fix = claude["reply_form_check"]["fix"]
+        claude = next(agent for agent in report.agents if agent.name == "claude-code")
+        fix = claude.reply_form_check.fix
         self.assertIn(str(self.home / CODEX_AGENTS), fix)
         self.assertIn(str(self.home / HERMES_SOUL), fix)
         self.assertIn("outputStyle", fix)
 
     def test_an_absent_block_names_the_install_and_waits(self):
         report = check(self.home, self.state, reply_form=self.reply())
-        codex = next(agent for agent in report["agents"] if agent["name"] == "codex")
-        verdict = codex["reply_form_check"]
-        self.assertEqual(verdict["state"], "absent")
-        self.assertIn("not installed", verdict["fix"])
+        codex = next(agent for agent in report.agents if agent.name == "codex")
+        verdict = codex.reply_form_check
+        self.assertEqual(verdict.state, "absent")
+        self.assertIn("not installed", verdict.fix)
         result = check_result(report)
         self.assertEqual(result.state, "waiting")
         self.assertIn("fix", [field.label for field in result.fields])
@@ -234,9 +234,9 @@ class NonCanonicalBlock(InstallCase):
         )
         path = self.write(CODEX_AGENTS, block)
         report = plan(self.home, reply_form=self.reply("Speak plainly.\n"))
-        states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
+        states = {agent.name: agent.reply_form for agent in report.agents}
         self.assertEqual(states["codex"], "would replace")
         result = apply(self.home, self.state, reply_form=self.reply("Speak plainly.\n"))
-        status = next(a["status"] for a in result["agents"] if a["file"] == str(path))
+        status = next(a.status for a in result.agents if a.file == str(path))
         self.assertEqual(status, "written")
         self.assertIn(f"<!-- symphron:reply-form:begin -->\n{body}\n", path.read_text())

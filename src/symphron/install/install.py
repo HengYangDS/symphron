@@ -34,6 +34,7 @@ from .inspect import (
     states,
 )
 from .install_run import Run, prune_created
+from .report import ApplyAgent, ApplyReport, FileReport, PlanAgent, PlanReport, UninstallReport
 
 _PLAN_SKILL_STATES = {"matching": "present", "different": "would replace", "absent": "would write"}
 
@@ -219,7 +220,7 @@ def _plan_agents(home: Path, reply_form: Path | None, body: str | None = None) -
     return agents
 
 
-def plan(home: Path, *, reply_form: Path | None = None) -> dict:
+def plan(home: Path, *, reply_form: Path | None = None) -> PlanReport:
     """The report of what an apply would do; nothing is written."""
     body = None
     if reply_form is not None:
@@ -227,10 +228,12 @@ def plan(home: Path, *, reply_form: Path | None = None) -> dict:
         if BEGIN in source or END in source:
             raise InstallFault(f"{reply_form} contains a Symphron marker")
         body = block_body(source)
-    return {"agents": _plan_agents(home, reply_form, body)}
+    return PlanReport(
+        agents=tuple(PlanAgent(**agent) for agent in _plan_agents(home, reply_form, body))
+    )
 
 
-def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
+def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyReport:
     """Write the entries and the block, one backup for the whole run; restore everything on a
     failure."""
     body = None
@@ -362,10 +365,13 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> dict:
             f"the apply failed ({type(error).__name__}: {error}); "
             "every file of the run was restored"
         ) from error
-    return {"run": run.name if run.items else None, "agents": results}
+    return ApplyReport(
+        run=run.name if run.items else None,
+        agents=tuple(ApplyAgent(**item) for item in results),
+    )
 
 
-def uninstall(state: Path) -> dict:
+def uninstall(state: Path) -> UninstallReport:
     """Remove what every recorded run wrote and check each file against its recorded hash."""
     runs = Inspect(Path(), state).runs()
     if not runs:
@@ -378,7 +384,7 @@ def uninstall(state: Path) -> dict:
             if not (isinstance(manifest, dict) and isinstance(manifest.get("items"), list)):
                 raise ValueError("the manifest has no list of items")
         except (OSError, ValueError) as error:
-            files.append({"file": str(manifest_path), "status": f"interrupted: {error}"})
+            files.append(FileReport(file=str(manifest_path), status=f"interrupted: {error}"))
             continue
         drift = False
         for item in manifest["items"]:
@@ -389,13 +395,13 @@ def uninstall(state: Path) -> dict:
             except Exception as error:
                 drift = True
                 files.append(
-                    {
-                        "file": named if isinstance(named, str) else str(manifest_path),
-                        "status": f"refused: {type(error).__name__}: {error}",
-                    }
+                    FileReport(
+                        file=named if isinstance(named, str) else str(manifest_path),
+                        status=f"refused: {type(error).__name__}: {error}",
+                    )
                 )
                 continue
-            files.append(result)
+            files.append(FileReport(**result))
             if result["status"] == "mismatch":
                 drift = True
         prune_created([item for item in manifest["items"] if isinstance(item, dict)])
@@ -403,8 +409,11 @@ def uninstall(state: Path) -> dict:
             try:
                 shutil.rmtree(run)
             except OSError as error:
-                files.append({"file": str(run), "status": f"refused: {error}"})
-    return {"runs": [path.name for path in runs if path.exists()], "files": files}
+                files.append(FileReport(file=str(run), status=f"refused: {error}"))
+    return UninstallReport(
+        runs=tuple(path.name for path in runs if path.exists()),
+        files=tuple(files),
+    )
 
 
 def _before_had_hooks(run: Path, item: dict) -> bool:

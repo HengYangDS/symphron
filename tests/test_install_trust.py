@@ -154,7 +154,7 @@ class Trust(unittest.TestCase):
         }
 
     def agent(self, report, name):
-        return next(agent for agent in report["agents"] if agent["name"] == name)
+        return next(agent for agent in report.agents if agent.name == name)
 
     def codex(self, mode="answer", hooks=None, result=None):
         if result is None and hooks is not None:
@@ -182,7 +182,7 @@ class Trust(unittest.TestCase):
         report = check(self.home, self.state, codex=executable)
         codex = self.agent(report, "codex")
         self.assertEqual(
-            codex["trust"],
+            codex.trust,
             {
                 "UserPromptSubmit": "modified",
                 "SessionStart": "untrusted",
@@ -190,8 +190,8 @@ class Trust(unittest.TestCase):
                 "Interrupt": "trusted",
             },
         )
-        self.assertIn("`/hooks`", codex["trust_fix"])
-        self.assertIn("in a folder that Codex already trusts", codex["trust_fix"])
+        self.assertIn("`/hooks`", codex.trust_fix)
+        self.assertIn("in a folder that Codex already trusts", codex.trust_fix)
         self.assertEqual(self.digests(), before)
 
     def test_codex_is_asked_through_its_app_server_for_the_installed_home(self):
@@ -211,9 +211,9 @@ class Trust(unittest.TestCase):
     def test_a_trusted_installation_names_no_step(self):
         report = check(self.home, self.state, codex=self.codex(hooks=self.symphron_hooks()))
         codex = self.agent(report, "codex")
-        self.assertEqual(set(codex["trust"].values()), {"trusted"})
+        self.assertEqual(set(codex.trust.values()), {"trusted"})
         self.assertEqual(
-            set(codex),
+            set(codex.to_dict()),
             {
                 "block_file",
                 "entries",
@@ -236,7 +236,7 @@ class Trust(unittest.TestCase):
         ]
         report = check(self.home, self.state, codex=self.codex(hooks=hooks))
         self.assertEqual(
-            self.agent(report, "codex")["trust"],
+            self.agent(report, "codex").trust,
             {
                 "UserPromptSubmit": "trusted",
                 "SessionStart": "disabled/trusted",
@@ -251,7 +251,7 @@ class Trust(unittest.TestCase):
             listed_hook(self.source, "stop", "modified"),
         ]
         report = check(self.home, self.state, codex=self.codex(hooks=hooks))
-        self.assertEqual(self.agent(report, "codex")["trust"]["Stop"], "modified/trusted")
+        self.assertEqual(self.agent(report, "codex").trust["Stop"], "modified/trusted")
 
     def test_codex_that_cannot_be_asked_is_reported_unread(self):
         cases = [
@@ -266,14 +266,14 @@ class Trust(unittest.TestCase):
                 executable = mode and self.codex(mode, result=result)
                 report = check(self.home, self.state, codex=executable)
                 codex = self.agent(report, "codex")
-                self.assertEqual(set(codex["trust"].values()), {expected})
-                self.assertEqual(set(codex["entries"].values()), {"present"})
-                self.assertIsNotNone(self.agent(report, "hermes")["trust"])
+                self.assertEqual(set(codex.trust.values()), {expected})
+                self.assertEqual(set(codex.entries.values()), {"present"})
+                self.assertIsNotNone(self.agent(report, "hermes").trust)
 
     def test_a_relative_source_path_makes_the_reply_unread(self):
         hooks = [*self.symphron_hooks(), listed_hook(Path(".codex/hooks.json"), "stop")]
         report = check(self.home, self.state, codex=self.codex(hooks=hooks))
-        trust = self.agent(report, "codex")["trust"]
+        trust = self.agent(report, "codex").trust
         self.assertEqual(set(trust.values()), {"unread: unexpected reply"})
 
     def test_a_hook_of_unknown_shape_makes_the_reply_unread(self):
@@ -283,7 +283,7 @@ class Trust(unittest.TestCase):
         ]
         report = check(self.home, self.state, codex=self.codex(hooks=hooks))
         self.assertEqual(
-            set(self.agent(report, "codex")["trust"].values()),
+            set(self.agent(report, "codex").trust.values()),
             {"unread: unexpected reply"},
         )
 
@@ -293,7 +293,7 @@ class Trust(unittest.TestCase):
             self.state,
             codex=self.codex(hooks=self.symphron_hooks(stop="pending")),
         )
-        trust = self.agent(report, "codex")["trust"]
+        trust = self.agent(report, "codex").trust
         self.assertEqual(trust["Stop"], "unread: unknown trust status 'pending'")
         self.assertEqual(trust["UserPromptSubmit"], "trusted")
 
@@ -305,7 +305,7 @@ class Trust(unittest.TestCase):
         )
         codex = self.agent(report, "codex")
         self.assertEqual(
-            set(codex),
+            set(codex.to_dict()),
             {
                 "block_file",
                 "entries",
@@ -328,15 +328,15 @@ class Trust(unittest.TestCase):
         ]
         report = check(self.home, self.state, codex=self.codex(hooks=hooks))
         codex = self.agent(report, "codex")
-        self.assertIn("`/hooks`", codex["trust_fix"])
-        self.assertEqual(codex["trust"]["Stop"], "modified/unread: unknown trust status 'pending'")
+        self.assertIn("`/hooks`", codex.trust_fix)
+        self.assertEqual(codex.trust["Stop"], "modified/unread: unknown trust status 'pending'")
 
     def test_a_source_path_that_realpath_refuses_is_unread(self):
         for bad in ("/invented/\u0000/hooks.json", "/invented/\udfff/hooks.json"):
             with self.subTest(path=bad):
                 hooks = [*self.symphron_hooks(), listed_hook(Path(bad), "stop")]
                 report = check(self.home, self.state, codex=self.codex(hooks=hooks))
-                trust = self.agent(report, "codex")["trust"]
+                trust = self.agent(report, "codex").trust
                 self.assertEqual(set(trust.values()), {"unread: unexpected reply"})
 
     def test_a_silent_codex_is_stopped_at_the_deadline(self):
@@ -348,7 +348,7 @@ class Trust(unittest.TestCase):
         elapsed = time.monotonic() - started
         self.assertGreaterEqual(elapsed, deadline)
         self.assertLess(elapsed, deadline + 5)
-        trust = self.agent(report, "codex")["trust"]
+        trust = self.agent(report, "codex").trust
         self.assertEqual(set(trust.values()), {f"unread: no reply within {deadline} s"})
         seen = seen_by_fake(self.bin)
         for pid in (seen["pid"], seen["child"]):
@@ -372,7 +372,7 @@ class Trust(unittest.TestCase):
         elapsed = time.monotonic() - started
         self.assertGreaterEqual(elapsed, deadline)
         self.assertLess(elapsed, deadline + 7)
-        trust = self.agent(report, "codex")["trust"]
+        trust = self.agent(report, "codex").trust
         self.assertEqual(set(trust.values()), {f"unread: no reply within {deadline} s"})
         seen = seen_by_fake(self.bin)
         for pid in (seen["pid"], seen["child"]):
@@ -381,13 +381,13 @@ class Trust(unittest.TestCase):
     def test_only_a_reply_with_the_request_id_answers_it(self):
         executable = self.codex("true-id", hooks=self.symphron_hooks())
         report = check(self.home, self.state, codex=executable)
-        self.assertEqual(set(self.agent(report, "codex")["trust"].values()), {"trusted"})
+        self.assertEqual(set(self.agent(report, "codex").trust.values()), {"trusted"})
 
     def test_codex_is_not_started_without_symphrons_entries(self):
         self.write(".codex/hooks.json", json.dumps({"hooks": {}}))
         report = check(self.home, self.state, codex=self.codex(hooks=[]))
         self.assertEqual(
-            set(self.agent(report, "codex")),
+            set(self.agent(report, "codex").to_dict()),
             {
                 "block_file",
                 "entries",
@@ -413,25 +413,25 @@ class Trust(unittest.TestCase):
         report = check(self.home, self.state)
         hermes = self.agent(report, "hermes")
         self.assertEqual(
-            hermes["trust"],
+            hermes.trust,
             {
                 "pre_llm_call": "approved",
                 "post_llm_call": "not approved",
                 "on_session_end": "not approved",
             },
         )
-        self.assertIn("`hermes chat`", hermes["trust_fix"])
+        self.assertIn("`hermes chat`", hermes.trust_fix)
         self.assertEqual(self.digests(), before)
 
     def test_a_missing_allowlist_approves_nothing(self):
         report = check(self.home, self.state)
-        self.assertEqual(set(self.agent(report, "hermes")["trust"].values()), {"not approved"})
+        self.assertEqual(set(self.agent(report, "hermes").trust.values()), {"not approved"})
 
     def test_an_allowlist_with_a_byte_order_mark_is_read(self):
         approvals = [{"event": "pre_llm_call", "command": "symphron hook hermes"}]
         self.write(ALLOWLIST, b"\xef\xbb\xbf" + json.dumps({"approvals": approvals}).encode())
         report = check(self.home, self.state)
-        self.assertEqual(self.agent(report, "hermes")["trust"]["pre_llm_call"], "approved")
+        self.assertEqual(self.agent(report, "hermes").trust["pre_llm_call"], "approved")
 
     def test_an_allowlist_that_cannot_be_trusted_is_unread(self):
         for name, text in {
@@ -442,7 +442,7 @@ class Trust(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 self.write(ALLOWLIST, text)
-                trust = self.agent(check(self.home, self.state), "hermes")["trust"]
+                trust = self.agent(check(self.home, self.state), "hermes").trust
                 self.assertEqual(
                     set(trust.values()),
                     {"unread: shell-hooks-allowlist.json cannot be read"},
@@ -455,12 +455,12 @@ class Trust(unittest.TestCase):
 
         self.write(ALLOWLIST, document.encode())
 
-        trust = self.agent(check(self.home, self.state), "hermes")["trust"]
+        trust = self.agent(check(self.home, self.state), "hermes").trust
         self.assertEqual(set(trust.values()), {"unread: shell-hooks-allowlist.json cannot be read"})
 
     def auto_accept(self, lines):
         self.write(".hermes/config.yaml", f"{lines}\n{self.config}")
-        return self.agent(check(self.home, self.state), "hermes")["trust"]
+        return self.agent(check(self.home, self.state), "hermes").trust
 
     def test_hooks_auto_accept_is_read_as_hermes_reads_it(self):
         accepted = [
@@ -512,9 +512,9 @@ class Trust(unittest.TestCase):
     def test_a_configuration_with_a_byte_order_mark_is_refused(self):
         self.write(".hermes/config.yaml", "\ufeffhooks_auto_accept: true\n" + self.config)
         hermes = self.agent(check(self.home, self.state), "hermes")
-        self.assertEqual(set(hermes["entries"].values()), {"unreadable"})
+        self.assertEqual(set(hermes.entries.values()), {"unreadable"})
         self.assertEqual(
-            set(hermes),
+            set(hermes.to_dict()),
             {
                 "block_file",
                 "entries",
@@ -557,10 +557,11 @@ class Trust(unittest.TestCase):
 
     def test_the_json_output_carries_the_trust_states(self):
         report = json.loads(self.run_check("--json"))
-        self.assertEqual(self.agent(report, "codex")["trust"]["UserPromptSubmit"], "modified")
+        codex = next(agent for agent in report["agents"] if agent["name"] == "codex")
+        self.assertEqual(codex["trust"]["UserPromptSubmit"], "modified")
+        claude = next(agent for agent in report["agents"] if agent["name"] == "claude-code")
         self.assertEqual(
-            set(self.agent(report, "claude-code")),
-            {"entries", "name", "present", "reply_form", "reply_form_check"},
+            set(claude), {"entries", "name", "present", "reply_form", "reply_form_check"}
         )
 
 

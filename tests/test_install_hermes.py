@@ -70,7 +70,7 @@ class HermesHooks(unittest.TestCase):
         return hashlib.sha256((self.home / relative).read_bytes()).hexdigest()
 
     def hermes(self, report):
-        return next(agent for agent in report["agents"] if agent["name"] == "hermes")
+        return next(agent for agent in report.agents if agent.name == "hermes")
 
     def test_the_apply_adds_beside_the_foreign_entry_and_creates_the_other_event(self):
         apply(self.home, self.state)
@@ -87,7 +87,7 @@ class HermesHooks(unittest.TestCase):
         )
         self.assertNotEqual(twice, APPLIED)
         self.write(twice)
-        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "stale")
+        self.assertEqual(self.hermes(plan(self.home)).entries["pre_llm_call"], "stale")
         apply(self.home, self.state)
         self.assertEqual(self.text(), APPLIED)
 
@@ -117,37 +117,37 @@ class HermesHooks(unittest.TestCase):
         before = self.digest()
         report = plan(self.home)
         hermes = self.hermes(report)
-        self.assertEqual(set(hermes["entries"].values()), {"missing"})
+        self.assertEqual(set(hermes.entries.values()), {"missing"})
         self.assertEqual(self.digest(), before)
 
     def test_the_apply_refuses_a_hooks_value_that_is_not_a_mapping(self):
         self.write("hooks: []\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), "hooks: []\n")
 
     def test_the_apply_refuses_an_event_that_is_not_a_list(self):
         self.write("hooks:\n  pre_llm_call: {}\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), "hooks:\n  pre_llm_call: {}\n")
 
     def test_the_apply_refuses_two_hooks_keys(self):
         self.write("hooks:\n  pre_llm_call: []\nhooks:\n  post_llm_call: []\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
-        self.assertIn("more than one", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
+        self.assertIn("more than one", hermes.status)
         self.assertEqual(self.text(), "hooks:\n  pre_llm_call: []\nhooks:\n  post_llm_call: []\n")
 
     def test_the_apply_refuses_a_tab_indented_block(self):
         self.write("hooks:\n\tpre_llm_call:\n\t\t- command: 'other'\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
-        self.assertIn("tabs", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
+        self.assertIn("tabs", hermes.status)
         self.assertEqual(self.text(), "hooks:\n\tpre_llm_call:\n\t\t- command: 'other'\n")
 
     def test_the_uninstall_restores_the_recorded_bytes(self):
@@ -161,7 +161,7 @@ class HermesHooks(unittest.TestCase):
         path.write_text(self.text().replace("timeout: 180", "timeout: 240"), encoding="utf-8")
         report = uninstall(self.state)
         self.assertEqual(self.text(), FOREIGN.replace("timeout: 180", "timeout: 240"))
-        self.assertTrue(any(item["status"] == "mismatch" for item in report["files"]))
+        self.assertTrue(any(item.status == "mismatch" for item in report.files))
 
     def test_the_apply_writes_the_expected_lines(self):
         apply(self.home, self.state)
@@ -170,37 +170,37 @@ class HermesHooks(unittest.TestCase):
     def test_the_apply_refuses_an_event_that_is_a_block_mapping(self):
         self.write("hooks:\n  pre_llm_call:\n    something: x\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), "hooks:\n  pre_llm_call:\n    something: x\n")
 
     def test_the_apply_refuses_a_hooks_block_sequence(self):
         self.write("model: x\nhooks:\n  - command: 'other'\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), "model: x\nhooks:\n  - command: 'other'\n")
 
     def test_the_apply_refuses_a_hooks_plain_scalar(self):
         self.write("hooks:\n  just some text\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), "hooks:\n  just some text\n")
 
     def test_the_apply_refuses_an_event_key_at_another_indent(self):
         self.write("hooks:\n    pre_llm_call:\n        - command: 'other'\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), "hooks:\n    pre_llm_call:\n        - command: 'other'\n")
 
     def test_the_apply_refuses_a_duplicate_event(self):
         self.write("hooks:\n  pre_llm_call:\n  pre_llm_call:\n")
         report = apply(self.home, self.state)
-        hermes = next(item for item in report["agents"] if item["name"] == "hermes")
-        self.assertIn("refused", hermes["status"])
-        self.assertIn("more than once", hermes["status"])
+        hermes = next(item for item in report.agents if item.name == "hermes")
+        self.assertIn("refused", hermes.status)
+        self.assertIn("more than once", hermes.status)
         self.assertEqual(self.text(), "hooks:\n  pre_llm_call:\n  pre_llm_call:\n")
 
     def test_the_apply_fills_an_event_with_an_empty_list(self):
@@ -301,11 +301,10 @@ class HermesHooks(unittest.TestCase):
     def test_the_check_reports_hermes_like_the_other_agents(self):
         report = check(self.home, self.state)
         hermes = self.hermes(report)
-        self.assertEqual(set(hermes["entries"].values()), {"missing"})
-        self.assertTrue(hermes.get("supported", True))
+        self.assertEqual(set(hermes.entries.values()), {"missing"})
         apply(self.home, self.state)
         report = check(self.home, self.state)
-        self.assertEqual(set(self.hermes(report)["entries"].values()), {"present"})
+        self.assertEqual(set(self.hermes(report).entries.values()), {"present"})
 
     def test_a_comment_at_column_zero_does_not_end_the_hooks_block(self):
         original = (
@@ -313,7 +312,7 @@ class HermesHooks(unittest.TestCase):
             "    - command: 'symphron hook hermes'\n      timeout: 15\n"
         )
         self.write(original)
-        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
+        self.assertEqual(self.hermes(plan(self.home)).entries["pre_llm_call"], "present")
         apply(self.home, self.state)
         text = self.text()
         self.assertEqual(text.count(OURS), 3)
@@ -328,7 +327,7 @@ class HermesHooks(unittest.TestCase):
             "    - command: 'symphron hook hermes'\n      timeout: 15\n"
         )
         self.write(original)
-        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
+        self.assertEqual(self.hermes(plan(self.home)).entries["pre_llm_call"], "present")
         apply(self.home, self.state)
         self.assertEqual(self.text().count(OURS), 3)
         self.assertIn('"pre_llm_call":', self.text())
@@ -338,13 +337,13 @@ class HermesHooks(unittest.TestCase):
     def test_the_check_names_another_tool_under_a_quoted_event_key(self):
         self.write("hooks:\n  \"pre_llm_call\":\n    - command: 'other-tool think'\n")
         hermes = self.hermes(check(self.home, self.state))
-        self.assertEqual(hermes["other_entries"]["pre_llm_call"], "other-tool")
+        self.assertEqual(hermes.other_entries["pre_llm_call"], "other-tool")
 
     def test_an_entry_whose_command_is_not_first_is_present(self):
         self.write(
             "hooks:\n  pre_llm_call:\n    - timeout: 15\n      command: 'symphron hook hermes'\n"
         )
-        self.assertEqual(self.hermes(plan(self.home))["entries"]["pre_llm_call"], "present")
+        self.assertEqual(self.hermes(plan(self.home)).entries["pre_llm_call"], "present")
         apply(self.home, self.state)
         self.assertEqual(self.text().count(OURS), 3)
 
@@ -362,20 +361,20 @@ class HermesHooks(unittest.TestCase):
             "hooks:\n  pre_llm_call:\n    - command: 'other-tool pre'\n      timeout: 3\n"
             "terminal:\n  timeout: 9\n",
         )
-        self.assertTrue(any(item["status"] == "mismatch" for item in report["files"]))
+        self.assertTrue(any(item.status == "mismatch" for item in report.files))
 
     def test_the_apply_refuses_a_list_at_another_indent(self):
         original = "hooks:\n  pre_llm_call:\n   - command: 'other'\n"
         self.write(original)
         hermes = self.hermes(apply(self.home, self.state))
-        self.assertIn("refused", hermes["status"])
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), original)
 
     def test_the_apply_refuses_a_text_line_at_item_indent_with_trailing_space(self):
         original = "hooks:\n  pre_llm_call:\n    - command: 'other'\n    text: x   \n"
         self.write(original)
         hermes = self.hermes(apply(self.home, self.state))
-        self.assertIn("refused", hermes["status"])
+        self.assertIn("refused", hermes.status)
         self.assertEqual(self.text(), original)
 
     def test_an_entry_with_another_timeout_is_stale_and_refreshed(self):
@@ -387,7 +386,7 @@ class HermesHooks(unittest.TestCase):
         self.write(original)
         hermes = self.hermes(plan(self.home))
         missing = {"post_llm_call": "missing", "on_session_end": "missing"}
-        self.assertEqual(hermes["entries"], {"pre_llm_call": "stale"} | missing)
+        self.assertEqual(hermes.entries, {"pre_llm_call": "stale"} | missing)
         apply(self.home, self.state)
         self.assertEqual(
             self.text(),
@@ -405,4 +404,4 @@ class HermesHooks(unittest.TestCase):
     def test_an_entry_without_a_timeout_is_stale(self):
         self.write("hooks:\n  pre_llm_call:\n    - command: 'symphron hook hermes'\n")
         hermes = self.hermes(plan(self.home))
-        self.assertEqual(hermes["entries"]["pre_llm_call"], "stale")
+        self.assertEqual(hermes.entries["pre_llm_call"], "stale")

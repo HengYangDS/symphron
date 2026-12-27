@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 from ..extraction import hermes_chats
@@ -16,6 +17,14 @@ from . import trust
 from .faults import InstallFault
 from .fileio import read_text
 from .inspect import BLOCKS, ENTRIES, Inspect, agent_entry, block_body, command, skill_path
+from .report import (
+    ChatReport,
+    CheckReport,
+    RecordReport,
+    ReplyFormVerdict,
+    RunReport,
+    SkillVerdict,
+)
 
 
 def _source(path: Path | None) -> str | None:
@@ -52,38 +61,37 @@ def _compared(
     file: Path,
     source_file: Path | None = None,
     state: str = "absent",
-) -> dict:
+) -> ReplyFormVerdict:
     """One carrier's block against the source it was copied from: matching, different with both
     hashes, absent, or not verified with the file to compare by hand. A block the check cannot
     read or that does not pair is not verified, and names the file."""
     if source is None:
-        return {
-            "state": "not verified",
-            "file": str(source_file or file),
-            "fix": _source_fix(source_file),
-        }
+        return ReplyFormVerdict(
+            state="not verified",
+            file=str(source_file or file),
+            fix=_source_fix(source_file),
+        )
     if state in ("broken", "unreadable"):
         if state == "broken":
             fix = f"the reply-form markers in {file} do not pair; compare the block by hand"
         else:
             fix = f"the file {file} cannot be read; compare the block by hand"
-        return {"state": "not verified", "file": str(file), "fix": fix}
+        return ReplyFormVerdict(state="not verified", file=str(file), fix=fix)
     if block is None:
-        return {
-            "state": "absent",
-            "file": str(file),
-            "source": _digest(source.strip()),
-            "block": _digest(""),
-            "fix": f"the block is not installed in {file}; run `symphron install --apply`",
-        }
+        return ReplyFormVerdict(
+            state="absent",
+            file=str(file),
+            source=_digest(source.strip()),
+            block=_digest(""),
+            fix=f"the block is not installed in {file}; run `symphron install --apply`",
+        )
     same = block.strip() == source.strip()
-    verdict = {
-        "state": "matching" if same else "different",
-        "file": str(file),
-        "source": _digest(source.strip()),
-        "block": _digest(block.strip()),
-    }
-    return verdict
+    return ReplyFormVerdict(
+        state="matching" if same else "different",
+        file=str(file),
+        source=_digest(source.strip()),
+        block=_digest(block.strip()),
+    )
 
 
 def check(
@@ -93,7 +101,7 @@ def check(
     *,
     reply_form: Path | None = None,
     output_style: Path | None = None,
-) -> dict:
+) -> CheckReport:
     """Report the state of each agent's delivery and block, whether Codex and Hermes will run the
     entries (asking the `codex` executable given, if any), each agent's other entries at the same
     events, every record in force, whether the reply-form blocks match their source, the command,
@@ -108,7 +116,7 @@ def check(
             agents.append(agent_entry(agent, present=False, entries={}, reply_form="absent"))
             continue
         skills = {
-            name: {"state": found, "file": str(skill_path(home, agent, name))}
+            name: SkillVerdict(state=found, file=str(skill_path(home, agent, name)))
             for name, found in each.skills.items()
         }
         agents.append(
@@ -127,51 +135,63 @@ def check(
         block = inspect.agent(carrier).block
         state_text, body = (block.state, block.body) if block.exists else ("absent", None)
         verdict = _compared(body, expected, block.path, reply_form, state_text)
-        named = next(a for a in agents if a["name"] == carrier)
-        named["reply_form"] = state_text
-        named["block_file"] = str(block.path)
-        named["reply_form_check"] = verdict
-    claude = next(a for a in agents if a["name"] == "claude-code")
+        index = next(i for i, a in enumerate(agents) if a.name == carrier)
+        agents[index] = replace(
+            agents[index],
+            reply_form=state_text,
+            block_file=str(block.path),
+            reply_form_check=verdict,
+        )
+    claude = next(i for i, a in enumerate(agents) if a.name == "claude-code")
     if output_style is None:
         settings = home / ENTRIES["claude-code"]["file"]
         carriers = ", ".join(str(home / relative) for relative in BLOCKS.values())
-        claude["reply_form_check"] = {
-            "state": "not verified",
-            "file": str(settings),
-            "fix": (
+        claude_verdict = ReplyFormVerdict(
+            state="not verified",
+            file=str(settings),
+            fix=(
                 f"Claude Code's output style is the `outputStyle` setting in {settings}, and its "
                 "reply form is the block inside that style; compare it by hand with the blocks in "
                 f"{carriers}, or name the style file with `--output-style PATH --reply-form PATH`"
             ),
-        }
+        )
     elif (style := _source(output_style)) is not None:
-        claude["reply_form_check"] = _compared(style, expected, output_style, reply_form)
+        claude_verdict = _compared(style, expected, output_style, reply_form)
     elif not output_style.exists():
-        claude["reply_form_check"] = {
-            "state": "not verified",
-            "file": str(output_style),
-            "fix": (
+        claude_verdict = ReplyFormVerdict(
+            state="not verified",
+            file=str(output_style),
+            fix=(
                 f"the file {output_style} does not exist; "
                 "name an existing file with `--output-style`"
             ),
-        }
+        )
     else:
-        claude["reply_form_check"] = {
-            "state": "not verified",
-            "file": str(output_style),
-            "fix": (
-                f"the file {output_style} cannot be read; compare it by hand with the reply form"
-            ),
-        }
+        claude_verdict = ReplyFormVerdict(
+            state="not verified",
+            file=str(output_style),
+            fix=(f"the file {output_style} cannot be read; compare it by hand with the reply form"),
+        )
+    agents[claude] = replace(agents[claude], reply_form_check=claude_verdict)
     record_fault = None
     try:
-        records = record_states(state)
+        record_dicts = record_states(state)
     except RecordFault as fault:
-        records = [{"name": "—", "fault": str(fault)}]
+        record_dicts = [{"name": "—", "fault": str(fault)}]
         record_fault = str(fault)
-    served = {
-        chat for record in records if record.get("expiry") == "in force" for chat in record["chats"]
-    }
+    records = tuple(
+        RecordReport(
+            raw=record,
+            name=record["name"],
+            fault=record.get("fault"),
+            total=record.get("total"),
+            expiry=record.get("expiry"),
+            current=record.get("current"),
+            chats=tuple(record.get("chats", ())),
+        )
+        for record in record_dicts
+    )
+    served = {chat for record in records if record.expiry == "in force" for chat in record.chats}
     store, chats, chats_fault = home / ".hermes" / "state.db", [], None
     if record_fault is not None:
         chats_fault = f"the records cannot be read ({record_fault}), so no chat can be checked"
@@ -181,27 +201,28 @@ def check(
         except sqlite3.Error as fault:
             chats_fault = str(fault)
     runs = inspect.runs()
-    report = {
-        "agents": agents,
-        "chats": chats,
-        **({"chats_fault": chats_fault} if chats_fault else {}),
-        "records": records,
-        "records_home": str(state),
-        "symphron": shutil.which("symphron"),
-        "fix": "put `symphron` on PATH before the hooks can run",
-        "runs": [{"name": run.name, "manifest": (run / "manifest.json").exists()} for run in runs],
-    }
+    record_fix = None
     if not records and any(
-        state_of in ("present", "stale")
-        for agent in agents
-        for state_of in agent.get("entries", {}).values()
+        state_of in ("present", "stale") for agent in agents for state_of in agent.entries.values()
     ):
-        report["record_fix"] = (
+        record_fix = (
             f"agents hold Symphron's entries and no record is in force; declare one with "
             f"`symphron record init --body PATH --scope DIR --until YYYY-MM-DD` "
             f"(records: {state})"
         )
-    return report
+    return CheckReport(
+        agents=tuple(agents),
+        chats=tuple(ChatReport(chat=chat, typed=typed, own=own) for chat, typed, own in chats),
+        chats_fault=chats_fault,
+        records=records,
+        records_home=str(state),
+        symphron=shutil.which("symphron"),
+        fix="put `symphron` on PATH before the hooks can run",
+        runs=tuple(
+            RunReport(name=run.name, manifest=(run / "manifest.json").exists()) for run in runs
+        ),
+        record_fix=record_fix,
+    )
 
 
 def _trust(agent: str, home: Path, codex: str | None, entries: dict, text: str, path: Path) -> dict:

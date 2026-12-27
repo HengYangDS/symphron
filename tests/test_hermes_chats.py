@@ -214,7 +214,7 @@ class HermesChats(unittest.TestCase):
         ]
         store(hermes, rows, said)
         self.assertEqual(
-            check(self.root, self.home)["chats"],
+            [(chat.chat, chat.typed, chat.own) for chat in check(self.root, self.home).chats],
             [("weixin:peer-2", 3, True), ("weixin:peer-6", 2, False)],
         )
         out = io.StringIO()
@@ -230,13 +230,13 @@ class HermesChats(unittest.TestCase):
         self.assertIn(f"chats: {CHAT}", out.getvalue())
         self.assertIn("weixin:peer-6: 2 messages; no record can serve it", out.getvalue())
         self.declare(chats=(CHAT, "weixin:peer-2", "weixin:peer-6"))
-        self.assertEqual(len(check(self.root, self.home)["chats"]), 1)
+        self.assertEqual(len(check(self.root, self.home).chats), 1)
         self.declare(until="2020-12-31")
-        self.assertEqual(len(check(self.root, self.home)["chats"]), 3)
+        self.assertEqual(len(check(self.root, self.home).chats), 3)
         with mock.patch("symphron.install.check.hermes_chats", side_effect=sqlite3.Error("odd")):
-            self.assertEqual(check(self.root, self.home)["chats_fault"], "odd")
+            self.assertEqual(check(self.root, self.home).chats_fault, "odd")
         (hermes / "state.db").unlink()
-        self.assertEqual(check(self.root, self.home)["chats"], [])
+        self.assertEqual(check(self.root, self.home).chats, ())
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ class Uninstall(InstallCase):
         apply(self.home, self.state)
         report = uninstall(self.state)
         self.assertEqual((self.digest(CLAUDE), self.digest(CODEX_HOOKS)), before)
-        self.assertTrue(all(item["status"] == "restored" for item in report["files"]))
+        self.assertTrue(all(item.status == "restored" for item in report.files))
         self.assertEqual(self.runs(), [])
 
     def test_the_uninstall_removes_the_blocks_and_the_files_it_created(self):
@@ -38,20 +38,20 @@ class Uninstall(InstallCase):
         changed["outputStyle"] = "someone-else"
         self.write(CLAUDE, changed)
         report = uninstall(self.state)
-        claude = next(item for item in report["files"] if item["file"].endswith("settings.json"))
-        self.assertEqual(claude["status"], "mismatch")
+        claude = next(item for item in report.files if item.file.endswith("settings.json"))
+        self.assertEqual(claude.status, "mismatch")
         self.assertEqual(self.read(CLAUDE)["outputStyle"], "someone-else")
         self.assertEqual(len(self.runs()), 1)
-        self.assertEqual(report["runs"], self.runs())
+        self.assertEqual(report.runs, tuple(self.runs()))
 
     def test_the_uninstall_reports_an_interrupted_run_and_keeps_it(self):
         dead = self.state / "install" / "20260101T000000Z-1"
         dead.mkdir(parents=True)
         apply(self.home, self.state)
         report = uninstall(self.state)
-        self.assertTrue(any("interrupted" in item["status"] for item in report["files"]))
+        self.assertTrue(any("interrupted" in item.status for item in report.files))
         self.assertEqual(self.runs(), ["20260101T000000Z-1"])
-        self.assertEqual(report["runs"], ["20260101T000000Z-1"])
+        self.assertEqual(report.runs, ("20260101T000000Z-1",))
 
     def test_the_uninstall_drops_a_group_that_holds_only_our_entry(self):
         apply(self.home, self.state)
@@ -68,8 +68,8 @@ class Uninstall(InstallCase):
         apply(self.home, self.state, reply_form=self.reply())
         (self.home / CODEX_AGENTS).unlink()
         report = uninstall(self.state)
-        codex = next(item for item in report["files"] if item["file"].endswith("AGENTS.md"))
-        self.assertEqual(codex["status"], "restored")
+        codex = next(item for item in report.files if item.file.endswith("AGENTS.md"))
+        self.assertEqual(codex.status, "restored")
         self.assertFalse((self.home / HERMES_SOUL).exists())
         self.assertEqual(self.runs(), [])
 
@@ -80,15 +80,15 @@ class Uninstall(InstallCase):
         apply(self.home, self.state)
         (self.home / CODEX_HOOKS).write_bytes(before)
         report = uninstall(self.state)
-        codex = next(item for item in report["files"] if item["file"].endswith("hooks.json"))
-        self.assertEqual(codex["status"], "restored")
+        codex = next(item for item in report.files if item.file.endswith("hooks.json"))
+        self.assertEqual(codex.status, "restored")
         self.assertEqual((self.home / CODEX_HOOKS).read_bytes(), before)
         self.assertEqual(self.runs(), [])
 
     def test_the_uninstall_report_names_only_the_runs_that_remain(self):
         apply(self.home, self.state)
         report = uninstall(self.state)
-        self.assertEqual(report["runs"], [])
+        self.assertEqual(report.runs, ())
         self.assertEqual(self.runs(), [])
 
 

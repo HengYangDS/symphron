@@ -17,17 +17,17 @@ class Install(InstallCase):
         before = self.digest(CLAUDE), self.digest(CODEX_HOOKS)
         report = plan(self.home)
         self.assertEqual((self.digest(CLAUDE), self.digest(CODEX_HOOKS)), before)
-        names = [agent["name"] for agent in report["agents"]]
+        names = [agent.name for agent in report.agents]
         self.assertEqual(names, ["claude-code", "codex", "hermes"])
 
     def test_the_plan_reports_an_absent_agent(self):
         report = plan(self.home)
-        hermes = next(a for a in report["agents"] if a["name"] == "hermes")
-        self.assertFalse(hermes["present"])
+        hermes = next(a for a in report.agents if a.name == "hermes")
+        self.assertFalse(hermes.present)
 
     def test_the_plan_names_the_carriers_a_reply_form_would_touch(self):
         report = plan(self.home, reply_form=self.reply())
-        states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
+        states = {agent.name: agent.reply_form for agent in report.agents}
         self.assertEqual(states["codex"], "would create")
         self.assertEqual(states["hermes"], "would create")
 
@@ -40,8 +40,8 @@ class Install(InstallCase):
     def test_the_plan_reports_a_refused_hooks_file_as_unknown(self):
         self.write(CODEX_HOOKS, "{not json")
         report = plan(self.home)
-        codex = next(a for a in report["agents"] if a["name"] == "codex")
-        self.assertEqual(set(codex["entries"].values()), {"unknown"})
+        codex = next(a for a in report.agents if a.name == "codex")
+        self.assertEqual(set(codex.entries.values()), {"unknown"})
 
     # The apply.
 
@@ -80,8 +80,8 @@ class Install(InstallCase):
         ]
         self.write(CLAUDE, document)
         report = plan(self.home)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["entries"]["SessionStart"], "stale")
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertEqual(claude.entries["SessionStart"], "stale")
         apply(self.home, self.state)
         groups = [
             group
@@ -113,15 +113,15 @@ class Install(InstallCase):
     def test_a_configuration_that_cannot_be_read_is_named_and_the_rest_still_written(self):
         self.write(CODEX_HOOKS, "{not json\n")
         report = apply(self.home, self.state)
-        codex = next(a for a in report["agents"] if a["name"] == "codex")
-        self.assertIn("refused", codex["status"])
+        codex = next(a for a in report.agents if a.name == "codex")
+        self.assertIn("refused", codex.status)
         self.assertIn("symphron hook claude-code", self.commands(CLAUDE, "UserPromptSubmit"))
 
     def test_a_configuration_that_is_not_utf8_is_refused(self):
         (self.home / CLAUDE).write_bytes(b"\xff\xfe{}")
         report = apply(self.home, self.state)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertIn("refused", claude["status"])
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertIn("refused", claude.status)
         self.assertEqual((self.home / CLAUDE).read_bytes(), b"\xff\xfe{}")
 
     def test_a_configuration_past_the_depth_limit_is_refused(self):
@@ -130,8 +130,8 @@ class Install(InstallCase):
 
         report = apply(self.home, self.state)
 
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertIn("refused", claude["status"])
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertIn("refused", claude.status)
 
     def test_a_failed_run_restores_every_file(self):
         directory = self.home / ".codex"
@@ -203,8 +203,8 @@ class Install(InstallCase):
         broken = self.write(CODEX_AGENTS, "<!-- symphron:reply-form:begin -->\nno end\n")
         before = broken.read_bytes()
         report = apply(self.home, self.state, reply_form=self.reply())
-        codex = [a for a in report["agents"] if a["file"] == str(broken)]
-        self.assertIn("refused", codex[0]["status"])
+        codex = [a for a in report.agents if a.file == str(broken)]
+        self.assertIn("refused", codex[0].status)
         self.assertEqual(broken.read_bytes(), before)
 
     def test_no_block_is_written_without_a_reply_form_file(self):
@@ -219,8 +219,8 @@ class Install(InstallCase):
         ]
         self.write(CLAUDE, document)
         report = plan(self.home)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["entries"]["UserPromptSubmit"], "stale")
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertEqual(claude.entries["UserPromptSubmit"], "stale")
         apply(self.home, self.state)
         entries = [
             entry
@@ -249,8 +249,8 @@ class Install(InstallCase):
             {"hooks": [dict(current, timeout=1)]},
         ]
         self.write(CLAUDE, document)
-        claude = next(a for a in plan(self.home)["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["entries"]["Stop"], "stale")
+        claude = next(a for a in plan(self.home).agents if a.name == "claude-code")
+        self.assertEqual(claude.entries["Stop"], "stale")
         apply(self.home, self.state)
         after = self.read(CLAUDE)
         self.assertEqual(self.own("Stop", after), [current])
@@ -265,8 +265,8 @@ class Install(InstallCase):
         current = self.own("SessionStart", document)[0]
         document["hooks"]["SessionStart"].append({"matcher": "startup", "hooks": [dict(current)]})
         self.write(CLAUDE, document)
-        claude = next(a for a in plan(self.home)["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["entries"]["SessionStart"], "stale")
+        claude = next(a for a in plan(self.home).agents if a.name == "claude-code")
+        self.assertEqual(claude.entries["SessionStart"], "stale")
         apply(self.home, self.state)
         after = self.read(CLAUDE)
         self.assertEqual(self.own("SessionStart", after), [current])
@@ -282,8 +282,8 @@ class Install(InstallCase):
         ]
         self.write(CLAUDE, document)
         report = plan(self.home)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["entries"]["Stop"], "stale")
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertEqual(claude.entries["Stop"], "stale")
         apply(self.home, self.state)
         entries = [
             entry
@@ -298,7 +298,7 @@ class Install(InstallCase):
     def test_the_plan_reports_an_existing_carrier_without_a_block_as_would_write(self):
         self.write(CODEX_AGENTS, "Existing instructions.\n")
         report = plan(self.home, reply_form=self.reply())
-        states = {agent["name"]: agent["reply_form"] for agent in report["agents"]}
+        states = {agent.name: agent.reply_form for agent in report.agents}
         self.assertEqual(states["codex"], "would write")
         self.assertEqual(states["hermes"], "would create")
 

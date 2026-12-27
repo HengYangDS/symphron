@@ -16,6 +16,7 @@ from ..extraction import conventions
 from . import entry_name, hermes_hooks
 from .faults import InstallFault
 from .fileio import read_text
+from .report import CheckAgent
 
 BEGIN = "<!-- symphron:reply-form:begin -->"
 END = "<!-- symphron:reply-form:end -->"
@@ -98,14 +99,10 @@ def skill_states(home: Path, agent: str) -> dict[str, str]:
     return states
 
 
-def agent_entry(agent: str, **fields) -> dict:
+def agent_entry(agent: str, **fields) -> CheckAgent:
     """One agent's entry in the report, naming the process that runs its hooks where it is not the
     shell that runs the check."""
-    host = HOOK_HOSTS.get(agent)
-    entry = {"name": agent, **fields}
-    if host:
-        entry["hook_host"] = host
-    return entry
+    return CheckAgent(name=agent, hook_host=HOOK_HOSTS.get(agent), **fields)
 
 
 def command(agent: str) -> str:

@@ -76,18 +76,18 @@ class ApplyFaults(unittest.TestCase):
     def test_a_hook_event_that_is_not_a_list_is_refused_by_plan_check_and_apply(self):
         before = (self.home / CLAUDE).read_bytes()
         report = plan(self.home)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["status"], "refused")
-        self.assertEqual(set(claude["entries"].values()), {"unknown"})
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertEqual(claude.status, "refused")
+        self.assertEqual(set(claude.entries.values()), {"unknown"})
         report = check(self.home, self.state)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(set(claude["entries"].values()), {"unreadable"})
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertEqual(set(claude.entries.values()), {"unreadable"})
         report = apply(self.home, self.state)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertTrue(claude.status.startswith("refused:"), claude.status)
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
-        codex = next(a for a in report["agents"] if a["name"] == "codex")
-        self.assertEqual(codex["status"], "written")
+        codex = next(a for a in report.agents if a.name == "codex")
+        self.assertEqual(codex.status, "written")
 
     def test_a_non_symphron_event_that_is_not_a_list_is_refused_too(self):
         (self.home / CLAUDE).write_text(
@@ -95,11 +95,11 @@ class ApplyFaults(unittest.TestCase):
         )
         before = (self.home / CLAUDE).read_bytes()
         report = plan(self.home)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertEqual(claude["status"], "refused")
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertEqual(claude.status, "refused")
         report = apply(self.home, self.state)
-        claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-        self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
+        claude = next(a for a in report.agents if a.name == "claude-code")
+        self.assertTrue(claude.status.startswith("refused:"), claude.status)
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
 
     def test_a_hook_entry_without_a_command_is_refused_by_plan_check_and_apply(self):
@@ -111,15 +111,15 @@ class ApplyFaults(unittest.TestCase):
                 )
                 before = (self.home / CLAUDE).read_bytes()
                 report = plan(self.home)
-                claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-                self.assertEqual(claude["status"], "refused")
-                self.assertEqual(set(claude["entries"].values()), {"unknown"})
+                claude = next(a for a in report.agents if a.name == "claude-code")
+                self.assertEqual(claude.status, "refused")
+                self.assertEqual(set(claude.entries.values()), {"unknown"})
                 report = check(self.home, self.state)
-                claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-                self.assertEqual(set(claude["entries"].values()), {"unreadable"})
+                claude = next(a for a in report.agents if a.name == "claude-code")
+                self.assertEqual(set(claude.entries.values()), {"unreadable"})
                 report = apply(self.home, self.state)
-                claude = next(a for a in report["agents"] if a["name"] == "claude-code")
-                self.assertTrue(claude["status"].startswith("refused:"), claude["status"])
+                claude = next(a for a in report.agents if a.name == "claude-code")
+                self.assertTrue(claude.status.startswith("refused:"), claude.status)
                 self.assertEqual((self.home / CLAUDE).read_bytes(), before)
 
     def test_an_unexpected_error_part_way_restores_every_file(self):
@@ -170,7 +170,7 @@ class UninstallFaults(unittest.TestCase):
         Path(broken["file"]).write_text("{}\n", encoding="utf-8")
         (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         report = uninstall(self.state)
-        statuses = {item["file"]: item["status"] for item in report["files"]}
+        statuses = {item.file: item.status for item in report.files}
         self.assertTrue(statuses[broken["file"]].startswith("refused:"), statuses)
         self.assertEqual(statuses[other["file"]], "restored")
         self.assertEqual([path.name for path in (self.state / "install").iterdir()], [run.name])
@@ -182,10 +182,10 @@ class UninstallFaults(unittest.TestCase):
         report = uninstall(self.state)
         self.assertTrue(
             any(
-                item["file"].endswith("manifest.json") and "interrupted" in item["status"]
-                for item in report["files"]
+                item.file.endswith("manifest.json") and "interrupted" in item.status
+                for item in report.files
             ),
-            report["files"],
+            report.files,
         )
 
 
