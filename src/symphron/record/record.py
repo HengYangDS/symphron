@@ -261,7 +261,7 @@ def append(
         raise ValueError("append cannot take same without key")
     if kind is None and key is not None:
         kind = EntryKind(key, same=same or (lambda stored, incoming: stored == incoming))
-    if aliases is not None and (kind is None or not kind.alias):
+    if aliases is not None and (kind is None or not kind.alias or kind.prefix is None):
         raise ValueError("append cannot take aliases without a kind that uses them")
     aliases = list(aliases) if aliases is not None else None
     if aliases is not None and prepare is None and len(aliases) != len(batch := list(batch)):
@@ -564,7 +564,7 @@ def _store(
             path,
             batch,
             kind=kind,
-            aliases=batch_aliases if kind.alias else None,
+            aliases=batch_aliases if kind.alias and kind.prefix is not None else None,
             seen=committed,
             with_entries=with_entries,
         )

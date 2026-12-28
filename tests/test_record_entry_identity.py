@@ -7,6 +7,7 @@ from pathlib import Path
 
 from symphron.extraction import Message
 from symphron.record import (
+    EntryKind,
     RewrittenWords,
     append,
     questions_kind,
@@ -140,6 +141,12 @@ class BatchDuplicates(unittest.TestCase):
             lambda: append(self.path, [word()], key=word_key, aliases=["done-1"]),
             lambda: append(self.path, [word()], same=lambda a, b: a == b),
             lambda: append(self.path, [word(), word()], aliases=["a", "b"]),
+            lambda: append(
+                self.path,
+                [word()],
+                kind=EntryKind(key=word_key, alias=True),
+                aliases=["done-1"],
+            ),
         ):
             with self.subTest(call=call), self.assertRaises(ValueError):
                 call()
