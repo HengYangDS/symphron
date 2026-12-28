@@ -22,6 +22,7 @@ from .inspect import (
     BLOCKS,
     END,
     ENTRIES,
+    SKILL_FOLDERS,
     SKILLS,
     TIMEOUT,
     Inspect,
@@ -37,6 +38,11 @@ from .install_run import Run, prune_created
 from .report import ApplyAgent, ApplyReport, FileReport, PlanAgent, PlanReport, UninstallReport
 
 _PLAN_SKILL_STATES = {"matching": "present", "different": "would replace", "absent": "would write"}
+_TARGETS = (
+    *(Path(spec["file"]) for spec in ENTRIES.values()),
+    *(Path(relative) for relative in BLOCKS.values()),
+    *(Path(SKILL_FOLDERS[agent]) / name / "SKILL.md" for agent in SKILL_FOLDERS for name in SKILLS),
+)
 
 
 def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
@@ -160,9 +166,10 @@ def _without_block(text: str) -> str:
         raise InstallFault("the reply-form markers do not pair")
     before = text[: text.index(BEGIN)].rstrip("\r\n")
     after = text[text.index(END) + len(END) :].lstrip("\r\n")
-    remainder = f"{before}\n{after}" if before else after
+    newline = "\r\n" if "\r\n" in text else "\n"
+    remainder = f"{before}{newline}{after}" if before else after
     if remainder and not remainder.endswith("\n"):
-        remainder += "\n"
+        remainder += newline
     return remainder
 
 
@@ -312,16 +319,16 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                     if path.exists() and read_text(path) == wanted:
                         results.append({"name": "skill", "file": str(path), "status": "present"})
                         continue
-                except InstallFault as fault:
+                    base = path.resolve()
+                    folders = [p for p in (base.parent.parent, base.parent) if not p.exists()]
+                    run.record(path, kind="skill", agent=agent, added=[name], folders=folders)
+                    atomic_text(path, wanted)
+                    run.wrote(path, wanted.encode("utf-8"))
+                except (InstallFault, OSError) as fault:
                     results.append(
                         {"name": "skill", "file": str(path), "status": f"refused: {fault}"}
                     )
                     continue
-                base = path.resolve()
-                folders = [p for p in (base.parent.parent, base.parent) if not p.exists()]
-                run.record(path, kind="skill", agent=agent, added=[name], folders=folders)
-                atomic_text(path, wanted)
-                run.wrote(path, wanted.encode("utf-8"))
                 results.append({"name": "skill", "file": str(path), "status": "written"})
         if body is not None:
             for carrier, relative in BLOCKS.items():
@@ -387,10 +394,29 @@ def uninstall(state: Path) -> UninstallReport:
             files.append(FileReport(file=str(manifest_path), status=f"interrupted: {error}"))
             continue
         drift = False
+
+        def target_home(value: object) -> Path | None:
+            if not isinstance(value, str):
+                return None
+            path = Path(value)
+            if not path.is_absolute():
+                return None
+            for target in _TARGETS:
+                if path.parts[-len(target.parts) :] == target.parts:
+                    return Path(*path.parts[: -len(target.parts)])
+            return None
+
+        homes = {
+            target_home(item.get("file")) for item in manifest["items"] if isinstance(item, dict)
+        }
+        homes.discard(None)
+        expected_home = next(iter(homes)) if len(homes) == 1 else None
         for item in manifest["items"]:
             named = item.get("file") if isinstance(item, dict) else None
             try:
                 path = Path(item["file"])
+                if expected_home is None or target_home(item["file"]) != expected_home:
+                    raise InstallFault(f"{item['file']} is not under the install's home")
                 result = _remove_item(run, item, path)
             except Exception as error:
                 drift = True

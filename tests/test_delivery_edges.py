@@ -2,12 +2,15 @@
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from test_hook import SESSION, HookCase
 from test_hook_later_prompt import LaterPromptCase
 
+import symphron.delivery.sources as delivery_sources
 from symphron.delivery import session_state
 from symphron.record import parse_body
 
@@ -57,6 +60,31 @@ class UnreadableRunningStatus(unittest.TestCase):
             record = {"ledgers": SimpleNamespace(status=lambda session: path)}
             said, _ = session_state.trouble(record, "sess-1", None, "2031-01-02T03:05:00Z")
         self.assertIn("cannot be read", said)
+
+
+class ExpiredDeadline(HookCase):
+    def test_an_expired_deadline_counts_every_byte_behind(self):
+        source = delivery_sources.ClaudeCodeSource(self.transcript, frozenset())
+        found = source.update(
+            {"ledgers": self.ledgers, "sessions": []}, SESSION, time.monotonic() - 1
+        )
+        self.assertEqual(found["behind"], self.transcript.stat().st_size)
+        self.assertEqual(found["waiting"], 0)
+        self.assertFalse((self.ledgers / "cursors").exists())
+
+
+class AppliedFailure(HookCase):
+    def test_a_failed_acknowledgement_rule_is_reported_with_what_was_read(self):
+        from unittest import mock
+
+        with mock.patch(
+            "symphron.delivery.sources.destinations.applied", side_effect=OSError("odd")
+        ):
+            self.assertIsNone(self.run_hook("Stop"))
+        status = self.status()
+        self.assertEqual(status["state"], "failed")
+        self.assertIn("OSError: odd", status["error"])
+        self.assertIn("behind", status)
 
 
 if __name__ == "__main__":

@@ -3,14 +3,29 @@ must preserve, and files it must leave as they are."""
 
 import hashlib
 import json
+import os
 import shutil
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from install_case import CLAUDE, CODEX_AGENTS, InstallCase
 
-from symphron.install import InstallFault, apply, check, entry_name, plan, uninstall
+from symphron.install import (
+    ENTRIES,
+    InstallFault,
+    apply,
+    apply_result,
+    check,
+    check_result,
+    entry_name,
+    hermes_hooks,
+    plan,
+    skill_text,
+    uninstall,
+)
 from symphron.install import install as install_module
+from symphron.install import report as report_shape
 
 OURS = "symphron hook claude-code"
 TIMEOUT = 15
@@ -190,6 +205,224 @@ class ShellWords(unittest.TestCase):
 
     def test_a_wrapper_prefix_names_the_wrapped_command(self):
         self.assertEqual(entry_name.program("nohup tool --flag"), "tool")
+
+
+class CheckEntryWaiting(InstallCase):
+    def report(self, present, entries):
+        return report_shape.CheckReport(
+            agents=(
+                report_shape.CheckAgent(
+                    name="codex", present=present, entries=entries, reply_form="absent"
+                ),
+            ),
+            symphron="/bin/symphron",
+            fix="put `symphron` on PATH",
+        )
+
+    def test_a_missing_or_stale_entry_makes_check_wait(self):
+        for state in ("missing", "stale", "unreadable"):
+            with self.subTest(state=state):
+                report = self.report(True, {"SessionStart": state})
+                self.assertEqual(check_result(report).state, "waiting")
+
+    def test_an_absent_agent_does_not_wait_for_entries(self):
+        report = self.report(False, {})
+        self.assertEqual(check_result(report).state, "ok")
+
+    def test_a_removed_entry_after_apply_makes_check_wait(self):
+        apply(self.home, self.state)
+        document = self.read(".codex/hooks.json")
+        document["hooks"]["SessionStart"] = [
+            group
+            for group in document["hooks"]["SessionStart"]
+            if group["hooks"][0]["command"] != "symphron hook codex"
+        ]
+        self.write(".codex/hooks.json", document)
+        report = check(self.home, self.state)
+        self.assertEqual(check_result(report).state, "waiting")
+
+
+class UnreadableSkillFolder(InstallCase):
+    def test_an_unsearchable_skill_folder_is_refused_alone(self):
+        if os.geteuid() == 0:
+            self.skipTest("permission bits do not bind root")
+        folder = self.home / ".claude/skills/symphron-record"
+        folder.mkdir(parents=True)
+        folder.chmod(0)
+        try:
+            report = apply(self.home, self.state)
+        finally:
+            folder.chmod(0o700)
+        refused = next(item for item in report.agents if item.file == str(folder / "SKILL.md"))
+        self.assertTrue(refused.status.startswith("refused:"), refused.status)
+        self.assertEqual(apply_result(report).state, "waiting")
+        other = self.home / ".claude/skills/symphron-closeout/SKILL.md"
+        self.assertEqual(other.read_text(encoding="utf-8"), skill_text("symphron-closeout"))
+        codex = self.home / ".codex/skills/symphron-record/SKILL.md"
+        self.assertEqual(codex.read_text(encoding="utf-8"), skill_text("symphron-record"))
+        self.assertIn(OURS, json.dumps(self.read(CLAUDE)))
+
+
+class ReplyFormMarkerSource(InstallCase):
+    def test_check_refuses_a_reply_form_source_with_a_marker(self):
+        path = self.reply(f"Speak plainly.\n{install_module.BEGIN}\n")
+        with self.assertRaises(InstallFault):
+            check(self.home, self.state, reply_form=path)
+        path = self.reply(f"Speak plainly.\n{install_module.END}\n")
+        with self.assertRaises(InstallFault):
+            check(self.home, self.state, reply_form=path)
+
+
+class HermesTabComment(InstallCase):
+    def test_a_tab_before_a_comment_ends_a_bare_scalar(self):
+        self.assertEqual(
+            hermes_hooks._scalar("symphron hook hermes\t# keep", "x"),
+            "symphron hook hermes",
+        )
+        text = (
+            "hooks:\n  pre_llm_call:\n"
+            "    - command: symphron hook hermes\t# keep\n      timeout: 15\n"
+        )
+        found = hermes_hooks.states(
+            text,
+            self.home / "config.yaml",
+            ENTRIES["hermes"]["events"],
+            OURS.replace("claude-code", "hermes"),
+            TIMEOUT,
+        )
+        self.assertEqual(found["pre_llm_call"], "present")
+
+
+class HermesMultilineScalar(InstallCase):
+    def test_a_folded_command_reads_as_its_full_value(self):
+        text = (
+            "hooks:\n  pre_llm_call:\n"
+            "    - command: symphron hook\n        hermes\n      timeout: 15\n"
+        )
+        found = hermes_hooks.states(
+            text,
+            self.home / "config.yaml",
+            ENTRIES["hermes"]["events"],
+            OURS.replace("claude-code", "hermes"),
+            TIMEOUT,
+        )
+        self.assertEqual(found["pre_llm_call"], "present")
+
+
+class ChatsFaultWaiting(InstallCase):
+    def test_a_chats_fault_makes_check_wait(self):
+        report = report_shape.CheckReport(
+            chats_fault="locked",
+            symphron="/bin/symphron",
+            fix="put `symphron` on PATH",
+        )
+        result = check_result(report)
+        self.assertEqual(result.state, "waiting")
+        self.assertIn("Hermes chats", [field.label for field in result.fields])
+
+
+class ManifestPathConfined(InstallCase):
+    def test_a_manifest_file_outside_the_install_targets_is_refused(self):
+        apply(self.home, self.state)
+        outside = self.home.parent / "outside.txt"
+        outside.write_text("keep\n", encoding="utf-8")
+        inside = self.home / ".ssh" / "config"
+        inside.parent.mkdir(parents=True)
+        inside.write_text("keep\n", encoding="utf-8")
+        foreign = self.home.parent / "other-home" / ".codex" / "hooks.json"
+        foreign.parent.mkdir(parents=True)
+        foreign.write_text("keep\n", encoding="utf-8")
+        run = next((self.state / "install").iterdir())
+        manifest_path = run / "manifest.json"
+        original = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for victim in (outside, inside, foreign, Path("relative/target")):
+            with self.subTest(victim=str(victim)):
+                manifest = json.loads(json.dumps(original))
+                manifest["items"][0]["file"] = str(victim)
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                report = uninstall(self.state)
+                self.assertTrue(
+                    any(
+                        item.file == str(victim) and item.status.startswith("refused:")
+                        for item in report.files
+                    ),
+                    report.files,
+                )
+                if victim.is_absolute():
+                    self.assertEqual(victim.read_text(encoding="utf-8"), "keep\n")
+                self.assertTrue(run.exists())
+
+    def test_the_uninstall_of_an_untampered_manifest_restores_everything(self):
+        apply(self.home, self.state)
+        report = uninstall(self.state)
+        self.assertTrue(all(item.status == "restored" for item in report.files))
+        self.assertEqual(self.runs(), [])
+
+
+class CrlfDriftedBlock(InstallCase):
+    def test_removing_a_drifted_block_keeps_crlf_endings(self):
+        begin, end = install_module.BEGIN, install_module.END
+        text = f"head\r\n{begin}\nbody\n{end}\r\ntail\r\n"
+        self.assertEqual(install_module._without_block(text), "head\r\ntail\r\n")
+
+    def test_a_crlf_file_stays_crlf_after_a_drifted_uninstall(self):
+        apply(self.home, self.state, reply_form=self.reply("Speak plainly.\n"))
+        path = self.home / CODEX_AGENTS
+        path.write_bytes(path.read_bytes() + b"\r\nMore\r\n")
+        uninstall(self.state)
+        self.assertNotIn(b"\n", path.read_bytes().replace(b"\r\n", b""))
+
+
+class MalformedManifestFolders(InstallCase):
+    def test_malformed_folders_do_not_stop_the_rest_of_the_uninstall(self):
+        apply(self.home, self.state)
+        run = next((self.state / "install").iterdir())
+        manifest_path = run / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["items"][0]["folders"] = [123]
+        manifest["items"][1]["folders"] = "not-a-list"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = uninstall(self.state)
+        self.assertTrue(all(item.status == "restored" for item in report.files), report.files)
+        self.assertEqual(self.runs(), [])
+
+    def test_a_folder_that_is_not_a_parent_of_an_item_is_kept(self):
+        apply(self.home, self.state)
+        empty = self.home.parent / "empty-folder"
+        empty.mkdir()
+        run = next((self.state / "install").iterdir())
+        manifest_path = run / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["items"][0]["folders"] = [str(empty)]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        uninstall(self.state)
+        self.assertTrue(empty.exists())
+
+
+class BrokenBlockWithoutSource(InstallCase):
+    def test_a_broken_block_is_reported_without_a_source(self):
+        self.write(CODEX_AGENTS, f"{install_module.BEGIN}\nno end\n")
+        report = check(self.home, self.state)
+        codex = next(agent for agent in report.agents if agent.name == "codex")
+        verdict = codex.reply_form_check
+        self.assertEqual(verdict.state, "not verified")
+        self.assertIn("do not pair", verdict.fix or "")
+        self.assertNotIn("--reply-form", verdict.fix or "")
+
+    def test_an_unreadable_block_is_reported_without_a_source(self):
+        if os.geteuid() == 0:
+            self.skipTest("permission bits do not bind root")
+        path = self.write(CODEX_AGENTS, "text\n")
+        path.chmod(0)
+        try:
+            report = check(self.home, self.state)
+        finally:
+            path.chmod(0o600)
+        codex = next(agent for agent in report.agents if agent.name == "codex")
+        verdict = codex.reply_form_check
+        self.assertEqual(verdict.state, "not verified")
+        self.assertIn("cannot be read", verdict.fix or "")
+        self.assertNotIn("--reply-form", verdict.fix or "")
 
 
 if __name__ == "__main__":

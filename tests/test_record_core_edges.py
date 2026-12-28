@@ -25,6 +25,7 @@ from symphron.record import (
     item_write,
     latest_texts,
     question_key,
+    reading_key,
     rows,
     set_destination,
     store_questions,
@@ -223,6 +224,23 @@ class Patterns(Base):
         with self.assertRaises(ItemFault):
             record_items.normalize_pattern("src\x00bad", self.root)
 
+    def test_a_pattern_refuses_every_line_break_splitlines_breaks_at(self):
+        separators = [
+            "\n",
+            "\r",
+            "\x0b",
+            "\x0c",
+            "\x1c",
+            "\x1d",
+            "\x1e",
+            "\x85",
+            "\u2028",
+            "\u2029",
+        ]
+        for ch in separators:
+            with self.subTest(ch=hex(ord(ch))):
+                self.assertIn("line break", record_items.pattern_problem(f"src{ch}bad"))
+
 
 class CommittedRows(Base):
     def test_a_words_row_without_its_identity_is_a_ledger_fault(self):
@@ -260,6 +278,22 @@ class Readings(Base):
         with self.assertRaises(ItemFault):
             latest_texts(self.ledgers)
 
+    def test_a_reading_row_without_a_kind_is_refused_by_both_readers(self):
+        row = {
+            "entry": "G-1",
+            "version": 1,
+            "text": "a reading",
+            "sha256": sha("a reading"),
+            "written_at": at(1),
+            "quotes": [],
+        }
+        append(self.ledgers.readings, [row])
+        with self.assertRaises(ItemFault):
+            latest_texts(self.ledgers)
+        with self.assertRaises(StateFault):
+            self.ledgers.agreement()
+        self.assertIsNone(reading_key(row))
+
     def test_add_with_a_reading_names_the_item_it_kept(self):
         real = append
 
@@ -289,13 +323,53 @@ class Readings(Base):
         self.assertIn("the item was changed; its reading was not recorded", out)
         self.assertIn("G-2", self.body.read_text(encoding="utf-8"))
 
+    def test_a_failed_roll_forward_points_at_record_render(self):
+        from symphron import reading as reading_module
+
+        real = append
+        real_replace = reading_module.replace_file
+
+        def flaky(path, *args, **kwargs):
+            if Path(path).name == "readings.jsonl":
+                raise ItemFault("the readings ledger cannot be written")
+            return real(path, *args, **kwargs)
+
+        def failing(path, data, *args, **kwargs):
+            if Path(path).resolve() == self.body.resolve():
+                raise OSError("no room")
+            return real_replace(path, data, *args, **kwargs)
+
+        with (
+            mock.patch("symphron.record.item_write.transaction.append", side_effect=flaky),
+            mock.patch.object(reading_module, "replace_file", side_effect=failing),
+        ):
+            code, out = self.run_cli(
+                "item",
+                "add",
+                "--record",
+                "invented",
+                "--id",
+                "G-2",
+                "--level",
+                "goal",
+                "--field",
+                "Carrier=notes.md",
+                "--field",
+                "Plan=none",
+                "--reading",
+                "a reading",
+            )
+        self.assertEqual(code, 1, out)
+        self.assertIn("the item was changed; its reading was not recorded", out)
+        self.assertIn("record render --record", out)
+
 
 class Separators(Base):
     def test_line_and_paragraph_separators_are_refused_as_line_breaks(self):
         with self.assertRaises(ItemFault):
             item_write.parse_fields(["Carrier=a\u2028b"])
         with self.assertRaises(ItemFault):
-            item_write._reading_text("a\u2029b")
+            item_write.validate._reading_text("a\u2029b")
 
 
 class RowChecks(Base):

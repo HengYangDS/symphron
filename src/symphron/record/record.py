@@ -234,7 +234,6 @@ def append(
     prepare=None,
     wait: float | None = None,
     seen: tuple[list[tuple[str, dict]], int] | None = None,
-    with_entries: bool = False,
     lock_held: bool = False,
     aliases: Iterable[str | None] | None = None,
 ):
@@ -251,8 +250,7 @@ def append(
     under the lock from the committed entries. Bytes left after the committed lines by an
     interrupted append are moved to `<ledger>.uncommitted` first. Every line is encoded before
     anything is written, and written with one call, so a failure writes nothing. Returns (added,
-    already present), and with `with_entries` also every entry the ledger holds after this call,
-    as a tuple."""
+    already present)."""
     if seen is not None and prepare is not None:
         raise ValueError("append cannot take seen with prepare")
     if kind is not None and (key is not None or same is not None):
@@ -325,10 +323,9 @@ def append(
         os.fsync(descriptor)
         if lines or not _head_path(path).exists():
             _write_head(path, count + len(lines), prev)
-        held = (*(entry for _, entry in committed), *new) if with_entries else ()
     finally:
         os.close(descriptor)  # closing releases the lock, after everything is on disk
-    return (len(new), present, held) if with_entries else (len(new), present)
+    return len(new), present
 
 
 @functools.cache
@@ -521,17 +518,17 @@ def _store(
     aliases: list[str | None] | None = None,
     committed: tuple[list[tuple[str, dict]], int],
     deadline: float | None,
-    with_entries: bool,
 ):
     """Store entries once each with secrets redacted, for the ledger its kind describes: refuse a
     malformed entry before scanning, report one already stored present without scanning it again,
     scan only what is new within the deadline, and append what was scanned with its text, hash and
     redaction count. With a deadline (a `time.monotonic()` value), the entries scanned by then are
-    stored and Unfinished is raised. Returns (added, present) and, with `with_entries`, every
-    entry the ledger holds after the store."""
+    stored and Unfinished is raised. Returns (added, present)."""
     if aliases is not None and not (kind.alias and kind.prefix is not None):
         raise ValueError("aliases need a kind that uses them")
     aliases = aliases if aliases is not None else [None] * len(entries)
+    if len(aliases) != len(entries):
+        raise ValueError("aliases must name one alias per entry")
     fresh: list[tuple[dict, str | None]] = []
     already_present = 0
     if entries:
@@ -561,21 +558,17 @@ def _store(
         batch.append(stored)
         batch_aliases.append(alias)
     if batch:
-        added, already, *held = append(
+        added, already = append(
             path,
             batch,
             kind=kind,
             aliases=batch_aliases if kind.alias and kind.prefix is not None else None,
             seen=committed,
-            with_entries=with_entries,
         )
     else:
         added, already = 0, 0
-        held = [tuple(entry for _, entry in committed[0])] if with_entries else ()
     if len(batch) < len(fresh):
         raise Unfinished(added, len(fresh) - len(batch))
-    if with_entries:
-        return added, already_present + already, *held[:1]
     return added, already_present + already
 
 
@@ -600,15 +593,13 @@ def store_words(
     messages: Iterable[Message],
     *,
     deadline: float | None = None,
-    with_entries: bool = False,
 ):
     """Store extracted messages once each, with secrets redacted; a stored message never changes.
     A message already stored is reported present and not scanned again: one stored without a
     redaction is compared whole, one stored with a redaction is matched through its marks. A
     control reply's question is scanned with its text. With a deadline (a `time.monotonic()`
     value), the messages scanned by then are stored and Unfinished is raised. Returns (added,
-    already present), and with `with_entries` also every entry the words ledger holds after the
-    store."""
+    already present)."""
     committed, size = committed_entries(path)
     entries, aliases = [], []
     for message in messages:
@@ -626,12 +617,11 @@ def store_words(
         aliases=aliases,
         committed=(committed, size),
         deadline=deadline,
-        with_entries=with_entries,
     )
 
 
 def question_key(entry: dict) -> tuple | None:
-    if not isinstance(entry, dict) or entry.get("kind") not in ("question", "restatement"):
+    if entry.get("kind") not in ("question", "restatement"):
         return None
     return (
         "shown",
@@ -657,12 +647,10 @@ def store_questions(
     log: QuestionLog,
     *,
     deadline: float | None = None,
-    with_entries: bool = False,
 ):
     """Store the logged questions once each, with secrets redacted. With a deadline (a
     `time.monotonic()` value), the questions scanned by then are stored and Unfinished is raised;
-    a question is never stored unscanned. Returns (added, already present), and with
-    `with_entries` also every entry the question ledger holds after the store."""
+    a question is never stored unscanned. Returns (added, already present)."""
     wanted = [shown.entry_for_ledger() for shown in log.questions]
     committed, size = committed_entries(path)
     return _store(
@@ -671,5 +659,4 @@ def store_questions(
         kind=questions_kind,
         committed=(committed, size),
         deadline=deadline,
-        with_entries=with_entries,
     )

@@ -245,6 +245,16 @@ class StateAndWithdraw(Base):
                 with self.assertRaises(ItemFault):
                     set_state(self.ledgers, self.body, id="T-1", by=self.by, now=NOW, **bad)
 
+    def test_state_refuses_a_withdrawn_or_replaced_item(self):
+        self.add(id="T-1")
+        withdraw(self.ledgers, self.body, id="T-1", by=self.by, now=NOW)
+        with self.assertRaises(ItemFault):
+            set_state(self.ledgers, self.body, id="T-1", state="active", by=self.by, now=NOW)
+        self.add(id="T-2")
+        split(self.ledgers, self.body, id="T-2", into=["T-3", "T-4"], by=self.by, now=NOW)
+        with self.assertRaises(ItemFault):
+            set_state(self.ledgers, self.body, id="T-2", state="active", by=self.by, now=NOW)
+
     def test_reactivating_an_item_needs_required_fields(self):
         self.add(id="T-1")
         set_state(self.ledgers, self.body, id="T-1", state="done", by=self.by, now=NOW)

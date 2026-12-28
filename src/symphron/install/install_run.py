@@ -19,7 +19,15 @@ _NOT_GIVEN = object()
 def prune_created(items: list[dict]) -> None:
     """Remove the folders the run created for a file, deepest first, only while they are empty.
     Done once after every file is gone, so a shared folder like `.claude/skills` empties last."""
-    folders = {folder for item in items for folder in item.get("folders", [])}
+    files = [Path(item["file"]) for item in items if isinstance(item.get("file"), str)]
+    folders = {
+        folder
+        for item in items
+        if isinstance(item.get("folders"), list)
+        for folder in item["folders"]
+        if isinstance(folder, str)
+        and any(Path(folder).resolve() in Path(file).resolve().parents for file in files)
+    }
     for folder in sorted(folders, key=lambda path: len(Path(path).parts), reverse=True):
         prune_empty(Path(folder))
 

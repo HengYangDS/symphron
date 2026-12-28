@@ -14,7 +14,7 @@ from pathlib import Path
 from .. import reading
 from .config import NAME, ConfigFault, _day, path_of, records
 from .config import extend as config_extend
-from .destinations import counts
+from .destinations import DestinationFault, counts
 from .item_write import adopt, start
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .ledgers import Ledgers
@@ -143,7 +143,7 @@ def _destination_counts(ledgers: Ledgers) -> dict:
     state of the record, not a failure to report it."""
     try:
         return counts(ledgers)
-    except (LedgerFault, OSError) as fault:
+    except (DestinationFault, LedgerFault, StateFault, OSError) as fault:
         return {"fault": str(fault)}
 
 
@@ -295,6 +295,10 @@ def declare(
         raise RecordFault(f"the body {body} is not a valid path ({error})") from None
     if not path.is_absolute():
         raise RecordFault(f"the body must be an absolute path (found {body!r})")
+    try:
+        stored_body = real(str(path))
+    except (ValueError, RuntimeError) as error:
+        raise RecordFault(f"the body {body} is not a valid path ({error})") from None
     data = None
     if path.is_file():
         if new:
@@ -357,7 +361,7 @@ def declare(
     declaration = [
         "[[record]]",
         f"name = {_quoted(chosen)}",
-        f"body = {_quoted(str(path))}",
+        f"body = {_quoted(str(stored_body))}",
         *(["scope = [" + ", ".join(_quoted(str(root)) for root in roots) + "]"] if roots else []),
         *([f"sessions = [{', '.join(_quoted(s) for s in sessions)}]"] if sessions else []),
         *(
@@ -417,7 +421,14 @@ def declare(
             start(ledgers, path)
         else:
             adopt(ledgers, path, reading.now_stamp())
-    except (ItemFault, LedgerBusy, LedgerFault, RewrittenWords) as error:
+    except (
+        ItemFault,
+        LedgerBusy,
+        LedgerFault,
+        RewrittenWords,
+        OSError,
+        UnicodeEncodeError,
+    ) as error:
         raise RecordFault(
             f"the record is declared, but {error}", impact="the record is declared"
         ) from None

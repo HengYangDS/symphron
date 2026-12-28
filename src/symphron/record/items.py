@@ -4,7 +4,6 @@ versions and the latest readings, and the comparison that catches a body edited 
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,6 +11,7 @@ from typing import TYPE_CHECKING
 from .paths import real
 from .record import conventions, entries
 from .rows import Row, check_row, positive
+from .state import is_reading_row
 
 if TYPE_CHECKING:
     from .ledgers import Ledgers
@@ -50,12 +50,15 @@ def require_ledger(ledgers: Ledgers, name: str | None = None) -> None:
 
 _is_number = positive
 
+# Every character `str.splitlines()` breaks a line at, plus NUL.
+LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00"
+
 
 def pattern_problem(pattern: object) -> str | None:
     """Why a pattern cannot be stored, or None when it can."""
     if not isinstance(pattern, str) or not pattern.strip():
         return "a pattern cannot be empty"
-    if any(ch in pattern for ch in ",\n\r\x00"):
+    if any(ch in pattern for ch in LINE_BREAKS) or "," in pattern:
         return "a pattern cannot hold a comma, a line break or a NUL character"
     if pattern.strip().startswith("~"):
         return "a pattern cannot start with ~"
@@ -102,28 +105,28 @@ def _item_rules(entry: dict, label: str, fault: type[Exception]) -> None:
     if entry.get("level") not in rules["levels"]:
         raise fault(f"{label} has a level the conventions do not know: {entry.get('level')!r}")
     if entry.get("state") not in rules["states"]:
-        raise ItemFault(f"{label} has a state the conventions do not know: {entry.get('state')!r}")
+        raise fault(f"{label} has a state the conventions do not know: {entry.get('state')!r}")
     fields = entry.get("fields")
     if not isinstance(fields, dict) or not all(
         isinstance(k, str) and k and isinstance(v, str) for k, v in fields.items()
     ):
-        raise ItemFault(f"{label} has fields that are not label and text pairs")
+        raise fault(f"{label} has fields that are not label and text pairs")
     if rules["reading_label"] in fields:
-        raise ItemFault(f"{label} holds its reading in the item entry")
+        raise fault(f"{label} holds its reading in the item entry")
     if rules.get("applies_label") in fields:
-        raise ItemFault(f"{label} holds its applicability in the item entry")
+        raise fault(f"{label} holds its applicability in the item entry")
     if "applies" in entry:
         applies = entry["applies"]
         if not isinstance(applies, list) or not applies:
-            raise ItemFault(f"{label} has an applies that is not a non-empty list of patterns")
+            raise fault(f"{label} has an applies that is not a non-empty list of patterns")
         for pattern in applies:
             problem = pattern_problem(pattern)
             if problem:
-                raise ItemFault(f"{label} has {problem}: {pattern!r}")
+                raise fault(f"{label} has {problem}: {pattern!r}")
     if entry.get("action") not in ACTIONS:
-        raise ItemFault(f"{label} has an action the ledger does not know: {entry.get('action')!r}")
+        raise fault(f"{label} has an action the ledger does not know: {entry.get('action')!r}")
     if not _writer(entry.get("by")):
-        raise ItemFault(f"{label} has a writer the ledger does not know")
+        raise fault(f"{label} has a writer the ledger does not know")
 
 
 ITEM_ROW = Row("item", identifier="id", version="version", time="at", check=_item_rules)
@@ -134,10 +137,7 @@ def checked(entry: object, where: str) -> dict:
     its identifier and version when it has them."""
     if not isinstance(entry, dict):
         raise ItemFault(f"{where} is not an item entry")
-    ident = entry.get("id")
-    if not (isinstance(ident, str) and re.fullmatch(r"\S+", ident)):
-        raise ItemFault(f"{where} has an identifier that is not a text: {ident!r}")
-    label = f"item {ident} v{entry.get('version')}"
+    label = f"item {entry.get('id')} v{entry.get('version')}"
     check_row(entry, label, ITEM_ROW, ItemFault)
     return entry
 
@@ -149,7 +149,7 @@ def load(ledgers: Ledgers) -> dict[str, dict]:
     latest: dict[str, dict] = {}
     seen: dict[str, int] = {}
     for number, entry in enumerate(entries(ledgers.items), start=1):
-        if not isinstance(entry, dict) or entry.get("kind") != "item":
+        if entry.get("kind") != "item":
             continue
         checked(entry, f"line {number}")
         ident, version = entry["id"], entry["version"]
@@ -225,7 +225,13 @@ def latest_readings(rows: Iterable[dict]) -> dict[str, tuple[int, str]]:
     version or text is refused rather than silently skipped."""
     found: dict[str, tuple[int, str]] = {}
     for entry in rows:
-        if not isinstance(entry, dict) or entry.get("kind") != "reading":
+        if not is_reading_row(entry):
+            # a row naming reading fields without its kind is a malformed reading; a row with
+            # neither kind nor reading fields is left to the agreement computation to refuse
+            if entry.get("kind") is None and any(
+                name in entry for name in ("entry", "version", "text")
+            ):
+                raise ItemFault(f"a readings entry has no kind: {sorted(entry)}")
             continue
         ident, version, text = entry.get("entry"), entry.get("version"), entry.get("text")
         if not (isinstance(ident, str) and _is_number(version) and isinstance(text, str)):

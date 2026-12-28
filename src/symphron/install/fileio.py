@@ -4,14 +4,22 @@ text read as UTF-8."""
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
-from ..reading import replace_file as atomic_bytes
+from ..reading import replace_file
 from .faults import InstallFault
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def atomic_bytes(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Replace a file's bytes and, when restoring, set its saved permission bits."""
+    replace_file(path, data)
+    if mode is not None:
+        os.chmod(path, mode)
 
 
 def atomic_text(path: Path, text: str) -> None:

@@ -80,6 +80,13 @@ class ItemShow(unittest.TestCase):
         self.assertIn(ITEM, out)
         self.assertIn("How it stands cannot be told: ", out)
 
+    def test_an_item_is_printed_though_the_readings_ledger_cannot_be_read(self):
+        (self.ledgers / "readings.jsonl").write_text("not a ledger line\n", encoding="utf-8")
+        code, out = self.run_cli("--id", "T-1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("- Words: 「Go on.」", out)
+        self.assertIn("How it stands cannot be told: ", out)
+
     def test_a_reading_that_no_longer_stands_says_so(self):
         reading = "The test of the last page is written next. Then the export."
         ask = [shown(f"I read this as: {reading}", 1, "a-1", kind="restatement")]

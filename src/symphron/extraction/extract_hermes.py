@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import sqlite3
 import time
@@ -43,73 +42,12 @@ def _config(session: sqlite3.Row) -> dict:
     return config
 
 
-def _ask(store: Path, query: str, given: tuple = ()) -> list[tuple]:
-    """The rows a store answers, none when there is no store or it lacks a column. A store that is
-    there and cannot be read raises."""
-    try:
-        with contextlib.closing(
-            sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
-        ) as db:
-            return db.execute(query, given).fetchall()
-    except sqlite3.OperationalError as error:
-        name = getattr(error, "sqlite_errorname", None)
-        if name == "SQLITE_ERROR" or name == "SQLITE_CANTOPEN" and not store.exists():
-            return []
-        raise
-
-
-def hermes_directory(store: Path, session: str, stated: object) -> object:
-    """The working directory of a session as its store states it, None when it has none. Without a
-    store, a column or a row it is `stated`, what the hook's payload says: where the store states
-    one, the payload's may be another conversation's."""
-    rows = _ask(store, "SELECT cwd FROM sessions WHERE id = ?", (session,))
-    if not rows:
-        return stated
-    cwd = rows[0][0]
-    if cwd is not None and not isinstance(cwd, str):
-        msg = f"the session {session!r} states a directory that is not text"
-        raise UnknownFormat(msg)
-    return cwd or None
-
-
-def chat_sources() -> list[str]:
-    """The messaging channels whose private chats a record may name."""
-    return primitives.criteria("hermes")["chat_sources"]
-
-
-def _direct() -> str:
-    """The condition on a session row of a chat that is no group, on one of these channels."""
-    sources = ", ".join(f"'{name}'" for name in chat_sources())
-    return (
-        "s.chat_type = 'dm' AND s.chat_id != '' AND COALESCE(s.cwd, '') = '' "
-        f"AND s.source IN ({sources})"
+def _delegated(session: sqlite3.Row, criteria: dict) -> bool:
+    """Whether a session is one delegated from another and not a chat's own since."""
+    config = _config(session)
+    return criteria["delegate_marker"] in config and not any(
+        config.get(marker) for marker in criteria["chat_owned_markers"]
     )
-
-
-def hermes_chat(store: Path, session: str) -> str | None:
-    """The private chat a session belongs to, as `<source>:<chat id>`; None when it is in none. A
-    chat with one person has that person's id, which tells it from a group stated as `dm`."""
-    query = "SELECT s.source || ':' || s.chat_id FROM sessions s WHERE s.id = ? "
-    rows = _ask(store, f"{query} AND s.chat_id = s.user_id AND {_direct()}", (session,))
-    return rows[0][0] if rows else None
-
-
-def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
-    """Every such chat in which a message was typed, how many were, and whether its session in use
-    has the id of the person in it, without which it is not served."""
-    criteria = primitives.criteria("hermes")
-    rows = _ask(
-        store,
-        "SELECT s.source || ':' || s.chat_id, COUNT(DISTINCT m.message_uid), "
-        # beside MAX, SQLite takes a bare column from the row of the maximum: the newest message's
-        "COALESCE(s.chat_id = s.user_id, 0), MAX(m.id) FROM sessions s "
-        f"JOIN messages m ON m.session_id = s.id WHERE {_direct()} AND m.role = 'user' "
-        "AND (m.display_kind IS NULL OR m.display_kind IN (?, ?)) "
-        "AND m.observed = 0 AND m._compressed_summary = 0 "
-        "GROUP BY 1 ORDER BY 1",
-        (criteria["steer_display_kind"], criteria["refused_display_kind"]),
-    )
-    return [(chat, typed, bool(own)) for chat, typed, own, _ in rows]
 
 
 def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
@@ -126,8 +64,7 @@ def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
             )
         found[session["id"]] = {
             "source": session["source"],
-            "delegated": criteria["delegate_marker"] in config
-            and not any(config.get(marker) for marker in criteria["chat_owned_markers"]),
+            "delegated": _delegated(session, criteria),
             "parent": parent,
         }
     for sid, session in found.items():
@@ -184,15 +121,67 @@ def _when(row: sqlite3.Row, message_id: str) -> str:
         raise UnknownFormat(msg) from error
 
 
-def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[dict]:
+def _user_event(row: sqlite3.Row, session: dict, criteria: dict) -> tuple[str | None, dict | None]:
+    """Whether a user-role row is a message the read returns: the reason it is left out, or the
+    fields of its event. A display kind or a message uid the criteria do not know stops the run."""
+    agent, kind = criteria["agent"], row["display_kind"]
+    generated = set(criteria["generated_display_kinds"])
+    typed = {None, criteria["steer_display_kind"], criteria["refused_display_kind"]}
+    if kind not in typed and kind not in generated:
+        msg = f"display kind {kind!r} is not in the criteria for {agent}"
+        raise UnknownFormat(msg)
+    message_id = _uid(row)
+    reasons = {
+        "delegate session": session["delegated"],
+        f"display kind {kind}": kind in generated,
+        "compaction summary": row["_compressed_summary"],
+        "observed only": row["observed"],
+    }
+    if any(reasons.values()):
+        return next(reason for reason, holds in reasons.items() if holds), None
+    stored = row["content"] or ""
+    steered = kind == criteria["steer_display_kind"]
+    if steered:
+        text = _steered(stored, message_id, criteria["steer_open"], criteria["steer_close"])
+    else:
+        text, _ = _text(stored, criteria["content_json_prefix"], message_id)
+    if not text.strip():
+        return "no text", None
+    return None, {
+        "row": row["id"],
+        "session": row["session_id"],
+        "uid": message_id,
+        "question": None,
+        "content": stored,
+        "steer": steered,
+        "timestamp": _when(row, message_id),
+        "source": "pending",
+        "standing": bool(row["active"] or row["compacted"]),
+        "extra": {},
+    }
+
+
+def _left_out(result: Extraction, row: sqlite3.Row, reason: str, fresh: set[int] | None) -> None:
+    """Count a row extraction leaves out, when this read is the one that counts it."""
+    if fresh is None or row["id"] in fresh:
+        primitives.leave_out(result, reason)
+
+
+def _events(
+    result: Extraction,
+    rows,
+    sessions: dict,
+    criteria: dict,
+    fresh: set[int] | None = None,
+) -> list[dict]:
     """The messages the rows state, one event each, before copies are grouped. A user row is
     returned as origin pending, with the source of its session as a clue; an answer given through
-    the question control is returned with its question."""
-    agent, prefix = criteria["agent"], criteria["content_json_prefix"]
+    the question control is returned with its question. Only rows in `fresh` are counted as left
+    out; None counts every row."""
+    agent = criteria["agent"]
     generated = set(criteria["generated_display_kinds"])
     sources = set(criteria["session_sources"])
-    steer_kind = criteria["steer_display_kind"]
-    typed = {None, steer_kind, criteria["refused_display_kind"]}
+    typed = {None, criteria["steer_display_kind"], criteria["refused_display_kind"]}
     controls = {control["tool"]: control for control in criteria.get("control", [])}
     events: list[dict] = []
     for row in rows:
@@ -210,49 +199,19 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
         role, kind = row["role"], row["display_kind"]
 
         if role == criteria["user_role"]:
-            if kind not in typed and kind not in generated:
-                msg = f"display kind {kind!r} is not in the criteria for {agent}"
-                raise UnknownFormat(msg)
-            message_id = _uid(row)
-            reasons = {
-                "delegate session": session["delegated"],
-                f"display kind {kind}": kind in generated,
-                "compaction summary": row["_compressed_summary"],
-                "observed only": row["observed"],
-            }
-            if any(reasons.values()):
-                primitives.leave_out(
-                    result, next(reason for reason, holds in reasons.items() if holds)
-                )
+            reason, event = _user_event(row, session, criteria)
+            if reason is not None:
+                _left_out(result, row, reason, fresh)
                 continue
-            stored = row["content"] or ""
-            steered = kind == steer_kind
-            if steered:
-                text = _steered(stored, message_id, criteria["steer_open"], criteria["steer_close"])
-            else:
-                text, _ = _text(stored, prefix, message_id)
-            if not text.strip():
-                primitives.leave_out(result, "no text")
-                continue
-            events.append(
-                {
-                    "row": row["id"],
-                    "session": row["session_id"],
-                    "uid": message_id,
-                    "question": None,
-                    "content": stored,
-                    "steer": steered,
-                    "timestamp": _when(row, message_id),
-                    "source": "pending",
-                    "standing": bool(row["active"] or row["compacted"]),
-                    "extra": {},
-                }
-            )
+            events.append(event)
             continue
 
         control = controls.get(row["tool_name"])
         if control is None or role != control["role"]:
             continue  # another tool's result, not a message the person gave
+        if kind not in typed and kind not in generated:
+            msg = f"display kind {kind!r} is not in the criteria for {agent}"
+            raise UnknownFormat(msg)
         message_id = _uid(row)
         client_marks = {
             "delegate session": session["delegated"],
@@ -261,8 +220,8 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
             "observed only": row["observed"],
         }
         if any(client_marks.values()):
-            primitives.leave_out(
-                result, next(reason for reason, holds in client_marks.items() if holds)
+            _left_out(
+                result, row, next(reason for reason, holds in client_marks.items() if holds), fresh
             )
             continue
         try:
@@ -309,10 +268,10 @@ def _events(result: Extraction, rows, sessions: dict, criteria: dict) -> list[di
                     )
                     raise UnknownFormat(msg)
                 if not answer.strip():
-                    primitives.leave_out(result, "no answer")
+                    _left_out(result, row, "no answer", fresh)
                     continue
             elif status in control["unanswered_statuses"]:
-                primitives.leave_out(result, "no answer")
+                _left_out(result, row, "no answer", fresh)
                 continue
             else:
                 msg = f"answer status {status!r} is not in the criteria for {agent}"
@@ -357,13 +316,14 @@ def _said(
     wanted: set | None,
     *,
     session: str | None = None,
-    through: int = 0,
     prior: set[str] | None = None,
+    fresh: set[int] | None = None,
 ) -> set[str]:
     """Return the one message each group of copies states, where it was first said, and the uids
     returned. `wanted` limits this to the groups whose returned copy is one of these rows; None
     returns every group. A group whose copy was already returned by `session` (its uid in
-    `prior`) counts its new rows as another stored copy, not as the message again."""
+    `prior`) counts its new rows as another stored copy, not as the message again. Only copies in
+    `fresh` are counted as left out; None counts every copy."""
     agent = criteria["agent"]
     returned: set[str] = set()
     lineage: dict[str, tuple[str, int]] = {}
@@ -372,6 +332,9 @@ def _said(
         if sid not in lineage:
             lineage[sid] = _lineage(sessions, sid)
         return lineage[sid][1]
+
+    def counted(copy: dict) -> bool:
+        return fresh is None or copy["row"] in fresh
 
     for copies in _groups(events, sessions).values():
         shown = {_copy_text(copy, criteria).strip() for copy in copies}
@@ -384,16 +347,17 @@ def _said(
         chosen = (standing or kept)[-1]
         if session is not None and holder == session and chosen["uid"] in (prior or ()):
             for copy in kept:
-                if copy["row"] > through:
+                if counted(copy):
                     primitives.leave_out(result, "another stored copy of the same message")
             continue
+        for copy in copies:
+            if copy["session"] != holder and counted(copy):
+                primitives.leave_out(result, "a copy in a branch session")
         if wanted is not None and chosen["row"] not in wanted:
             continue
-        for copy in copies:
-            if copy["session"] != holder:
-                primitives.leave_out(result, "a copy in a branch session")
-        for _ in kept[1:]:
-            primitives.leave_out(result, "another stored copy of the same message")
+        for copy in kept:
+            if copy is not chosen and counted(copy):
+                primitives.leave_out(result, "another stored copy of the same message")
         if chosen["source"] == "control":
             text, evidence = chosen["text"], chosen["evidence"]
         else:
@@ -539,6 +503,15 @@ def read_hermes(
             }
         )
         copies = _copies(db, chain, uids)
+        rebuild = place is None or not isinstance(place.get("said"), list)
+        known = (
+            db.execute(
+                "SELECT DISTINCT message_uid FROM messages WHERE session_id = ? AND id <= ?",
+                (session, through),
+            ).fetchall()
+            if rebuild
+            else []
+        )
     finally:
         db.close()
     bound = max((row["id"] for row in rows), default=through)
@@ -547,26 +520,23 @@ def read_hermes(
     if place is not None and isinstance(place.get("said"), list):
         prior = {uid for uid in place["said"] if isinstance(uid, str)}
     else:
-        prior = {
-            row["message_uid"]
-            for row in copies
-            if row["session_id"] == session and row["id"] <= through
-        }
+        prior = {row[0] for row in known if isinstance(row[0], str) and row[0]}
     # a new row with no uid is not one of the copies asked for, and the whole read stops on it or
     # leaves it out; it is handed over at the end, so that this read does the same
     stray = [
         row for row in rows if not (isinstance(row["message_uid"], str) and row["message_uid"])
     ]
     new = [row["id"] for row in rows]
+    read_rows = set(new)
     returned = _said(
         result,
-        _events(result, [*copies, *stray], sessions, criteria),
+        _events(result, [*copies, *stray], sessions, criteria, read_rows),
         sessions,
         criteria,
-        set(new),
+        read_rows,
         session=session,
-        through=through,
         prior=prior,
+        fresh=read_rows,
     )
     place = {"through": max(new, default=through), "said": sorted(prior | returned)}
     return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)

@@ -11,6 +11,7 @@ from symphron.screen import Field, Result, parse_flags
 
 from .. import reading
 from .config import ConfigFault
+from .item_cli import _asks_json
 from .item_write import writer
 from .items import ItemFault
 from .record import LedgerBusy, LedgerFault, RewrittenWords
@@ -30,7 +31,7 @@ def command(argv: list[str], home: Path, out=None) -> int:
         "usage: symphron entry withdraw --record NAME --ledger words|questions --message ID "
         "[--agent AGENT --session ID] [--json]"
     )
-    as_json = "--json" in argv
+    as_json = _asks_json(argv, {"--record", "--ledger", "--message", "--agent", "--session"})
     if not argv or argv[0] != "withdraw":
         return screen.refuse_usage("symphron entry", argv, usage, as_json=as_json, out=out)
     name = "symphron entry withdraw"

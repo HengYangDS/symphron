@@ -148,6 +148,42 @@ class ReportingTheRecord(Case):
         self.assertEqual(code, 0, out)
         self.assertTrue(field(out, "destinations").startswith("cannot be read"))
 
+    def test_status_reports_a_destination_fault_not_crashes(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        own = {
+            "kind": "words",
+            "agent": "codex",
+            "session": "s-1",
+            "timestamp": "2031-01-01T00:00:00.000Z",
+            "source": "own",
+            "message_id": "m-1",
+            "text": "继续",
+        }
+        append(ledgers / "words.jsonl", [own], key=word_key)
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(field(out, "destinations").startswith("cannot be read"))
+
+    def test_status_reports_a_malformed_withdrawals_ledger_not_crashes(self):
+        self.write_config(scope=[self.inside])
+        ledgers = self.home / "records" / "invented"
+        append(
+            ledgers / "withdrawals.jsonl",
+            [
+                {
+                    "kind": "withdrawal",
+                    "ledger": "words",
+                    "message_id": "m-1",
+                    "at": "2031-01-01T00:00:00Z",
+                    "by": {"agent": "a"},
+                }
+            ],
+        )
+        code, out = self.run_cli("record", "status")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(field(out, "destinations").startswith("cannot be read"))
+
     def test_status_names_an_expired_record(self):
         self.write_config(scope=[self.inside], until="2020-01-01")
         code, out = self.run_cli("record", "status")

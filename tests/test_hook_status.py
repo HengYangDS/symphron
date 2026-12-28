@@ -4,6 +4,8 @@ them; on invented records only."""
 import json
 import unittest
 
+import test_extract_claude_code as claude_code
+import test_questions as questions
 from local_zone import OFFSET, SEASONAL, ZONE, local_zone
 from test_hook import SESSION, HookCase
 
@@ -125,6 +127,29 @@ class LocalTime(HookCase):
             encoding="utf-8",
         )
         context = self.context("UserPromptSubmit", "2031-01-01T18:15:00Z")
+        self.assertIn("2 control questions wait", context)
+
+    def test_waiting_counts_each_control_question_of_a_reply(self):
+        form = {
+            "questions": [
+                {"question": "Keep it?", "header": "Scope", "options": [{"label": "Yes"}]},
+                {"question": "Ship it?", "header": "When", "options": [{"label": "Yes"}]},
+            ]
+        }
+        self.write_transcript(
+            [
+                claude_code.user(
+                    "Keep the public API unchanged.",
+                    "u-1",
+                    origin={"kind": "human"},
+                    promptSource="typed",
+                ),
+                questions.assistant("a-1", questions.tool("AskUserQuestion", form)),
+            ]
+        )
+        self.assertIsNone(self.run_hook("Stop"))
+        self.assertEqual(self.status()["waiting"], 2)
+        context = self.run_hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("2 control questions wait", context)
 
 

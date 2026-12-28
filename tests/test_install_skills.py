@@ -6,7 +6,6 @@ import unittest
 from install_case import InstallCase
 
 from symphron.install import (
-    InstallFault,
     apply,
     apply_result,
     check,
@@ -129,13 +128,20 @@ class Skills(InstallCase):
         self.assertEqual(self.skills_of(report, "codex")["symphron-closeout"].state, "absent")
         self.assertEqual(check_result(report).state, "waiting")
 
-    def test_a_failed_apply_removes_the_skill_files_and_folders_it_created(self):
+    def test_a_skill_folder_blocked_by_a_file_is_refused_without_rolling_back_the_rest(self):
         (self.home / ".codex/skills").write_text("not a folder\n", encoding="utf-8")
-        with self.assertRaises(InstallFault):
-            apply(self.home, self.state)
-        self.assertFalse((self.home / ".claude/skills/symphron-record").exists())
-        self.assertFalse((self.home / ".claude/skills/symphron-closeout").exists())
-        self.assertEqual(self.runs(), [])
+        report = apply(self.home, self.state)
+        refused = [
+            item
+            for item in report.agents
+            if item.name == "skill" and item.file.startswith(str(self.home / ".codex/skills"))
+        ]
+        self.assertTrue(refused)
+        self.assertTrue(all(item.status.startswith("refused:") for item in refused), refused)
+        for name in SKILLS:
+            with self.subTest(skill=name):
+                path = self.skill_path("claude-code", name)
+                self.assertEqual(path.read_text(encoding="utf-8"), skill_text(name))
 
 
 if __name__ == "__main__":

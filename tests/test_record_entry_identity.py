@@ -163,7 +163,18 @@ class BatchDuplicates(unittest.TestCase):
                 aliases=["done-1"],
                 committed=([], 0),
                 deadline=None,
-                with_entries=False,
+            )
+        self.assertFalse(self.path.parent.exists())
+
+    def test_store_refuses_aliases_for_an_empty_batch(self):
+        with self.assertRaises(ValueError):
+            record_module._store(
+                self.path,
+                [],
+                kind=words_kind,
+                aliases=["done-1"],
+                committed=([], 0),
+                deadline=None,
             )
         self.assertFalse(self.path.parent.exists())
 

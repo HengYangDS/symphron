@@ -70,11 +70,18 @@ def turn_ended(agent: str, record: Path | None, since: str) -> bool | None:
     if mark is None or record is None:
         return None
     try:
+        start = max(0, record.stat().st_size - TAIL_BYTES)
         with open(record, "rb") as source:
-            source.seek(max(0, record.stat().st_size - TAIL_BYTES))
+            partial = False
+            if start:
+                source.seek(start - 1)
+                partial = source.read(1) != b"\n"
+                source.seek(start)
             lines = source.read().splitlines()
     except OSError, ValueError:
         return None
+    if partial:
+        lines = lines[1:]  # a tail starting mid-line holds no whole first line
     for line in reversed(lines):
         if mark.encode() not in line:
             continue
@@ -89,7 +96,7 @@ def turn_ended(agent: str, record: Path | None, since: str) -> bool | None:
             if (told.tzinfo is None) != (asked.tzinfo is None):
                 return None
             return told > asked
-    return False
+    return None if start else False
 
 
 def _instant(stamp: object) -> datetime | None:

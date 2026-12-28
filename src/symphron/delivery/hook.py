@@ -9,12 +9,12 @@ naming the failure and the body."""
 from __future__ import annotations
 
 import os
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 
+from .. import reading
 from ..extraction import claude_code_conversation
 from ..record.config import NAME
-from ..record.registry import STAMP
 from . import session_state
 from .context import context_of, deliver
 from .events import EVENTS, PROJECTED_STARTS
@@ -26,10 +26,6 @@ from .sources import (
     served,
     update_session,
 )
-
-
-def _now() -> str:
-    return datetime.now(UTC).strftime(STAMP)
 
 
 def _text(value: object) -> str | None:
@@ -87,7 +83,7 @@ def _handle_standard(
     if found.record is None:
         line = found.outside_note if event == each.start else None
         return {"systemMessage": line} if line else None
-    now = now or _now()
+    now = now or reading.now_stamp()
     record = found.record
     if event in each.updates:
         transcript = payload.get("transcript_path")
@@ -192,7 +188,7 @@ def handle_hermes(
                 "serves by directory serves it, and nothing said in it is stored."
             )
         return {"context": line} if line else None
-    now = now or _now()
+    now = now or reading.now_stamp()
     record = found.record
     if event in each.updates:
         update_session(record, session, now, HermesSource(store))

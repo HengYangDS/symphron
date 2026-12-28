@@ -34,7 +34,9 @@ def _text(content: str, prefix: str, message_id: str) -> tuple[str, int]:
 def _steered(content: str, message_id: str, opening: str, closing: str) -> str:
     """The person's text inside the client's out-of-band wrapper; any other form stops the run."""
     head, tail = opening + "\n", "\n" + closing
-    if not (content.startswith(head) and content.endswith(tail)):
+    if not (content.startswith(head) and content.endswith(tail)) or len(content) < len(head) + len(
+        tail
+    ):
         msg = (
             f"message {message_id!r} is marked as a mid-turn steer but does not hold the "
             "client's wrapper exactly"
@@ -45,12 +47,17 @@ def _steered(content: str, message_id: str, opening: str, closing: str) -> str:
 
 def _is_steer(copy: dict, criteria: dict) -> bool:
     """Whether a copy holds a mid-turn steer: its display kind says so, or it is an archived copy
-    that kept the wrapper though its kind is gone."""
+    that kept the wrapper though its kind is gone. A copy holding only part of the wrapper stops
+    the run."""
     if copy["steer"]:
         return True
-    opening, closing = criteria["steer_open"] + "\n", "\n" + criteria["steer_close"]
     content = copy["content"]
-    return content.startswith(opening) and content.endswith(closing)
+    opened = content.startswith(criteria["steer_open"])
+    closed = content.endswith(criteria["steer_close"])
+    if opened != closed:
+        msg = f"message {copy['uid']!r} holds part of the client's mid-turn steer wrapper"
+        raise UnknownFormat(msg)
+    return opened and closed
 
 
 def _copy_text(copy: dict, criteria: dict) -> str:

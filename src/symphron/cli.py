@@ -62,7 +62,6 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    screen.configure_logging(sys.stderr)
     if argv[:2] in HOOKS:
         return _hook(argv[1])
     as_json = "--json" in argv
@@ -257,10 +256,7 @@ def _record(argv: list[str]) -> int:
         repeated=("--scope", "--session", "--conversation"),
         switches=("--new", "--json"),
     )
-    if parsed is None or "" in (
-        *parsed[0].values(),
-        *(value for values in parsed[1].values() for value in values),
-    ):
+    if parsed is None:
         return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
     fields, lists, chosen = parsed
     if sub == "extend":
@@ -394,7 +390,7 @@ def _install(argv: list[str]) -> int:
         flags=("--reply-form", "--output-style"),
         switches=("--apply", "--uninstall", "--check", "--json"),
     )
-    if parsed is None or "" in parsed[0].values():
+    if parsed is None:
         return screen.refuse_usage(
             "symphron install", given, usage, as_json=as_json, out=sys.stdout
         )
@@ -444,10 +440,6 @@ def _install(argv: list[str]) -> int:
         "check": installer.check_result,
     }
     return screen.emit(builders[operation](report), as_json=as_json, out=sys.stdout)
-
-
-def _now() -> str:
-    return reading.now_stamp()
 
 
 if __name__ == "__main__":

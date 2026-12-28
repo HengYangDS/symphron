@@ -332,7 +332,7 @@ class Install(InstallCase):
         path = self.home / CODEX_AGENTS
         path.write_bytes(path.read_bytes() + b"\r\nMore\r\n")
         uninstall(self.state)
-        self.assertEqual(path.read_bytes(), b"Line1\r\nLine2\nMore\r\n")
+        self.assertEqual(path.read_bytes(), b"Line1\r\nLine2\r\nMore\r\n")
 
     def test_block_helpers_handle_empty_and_reversed_markers(self):
         begin, end = install_module.BEGIN, install_module.END

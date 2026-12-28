@@ -4,7 +4,6 @@ commands live behind it."""
 
 from __future__ import annotations
 
-from ... import reading
 from .commands import (
     add,
     change,
@@ -18,13 +17,9 @@ from .commands import (
     withdraw,
 )
 from .transaction import adopt
-from .validate import _reading_text, parse_fields, writer
-
-STAMP = reading.STAMP
+from .validate import parse_fields, writer
 
 __all__ = [
-    "STAMP",
-    "_reading_text",
     "add",
     "adopt",
     "change",

@@ -322,6 +322,42 @@ class DestinationCommand(unittest.TestCase):
         self.assertIn("items ledger cannot be read", out)
         self.assertEqual(self.stored(), [])
 
+    def test_set_and_list_refuse_a_malformed_withdrawals_ledger(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        append(
+            self.ledgers / "withdrawals.jsonl",
+            [
+                {
+                    "kind": "withdrawal",
+                    "ledger": "words",
+                    "message_id": "m-1",
+                    "at": "2031-01-01T00:00:00Z",
+                    "by": {"agent": "a"},
+                }
+            ],
+        )
+        code, out = self.run_cli("destination", "list", "--record", "invented")
+        self.assertEqual(code, 1, out)
+        self.assertIn("refused", out)
+        self.assertNotIn("Traceback", out)
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--none",
+            "acknowledgement",
+            "--agent",
+            "claude-code",
+            "--session",
+            "s-1",
+        )
+        self.assertEqual(code, 1, out)
+        self.assertIn("refused", out)
+        self.assertNotIn("Traceback", out)
+
     def test_list_says_so_when_nothing_is_without_a_destination(self):
         self.add_words(word("m-1", "继续"))
         code, out = self.run_cli("destination", "list", "--record", "invented")

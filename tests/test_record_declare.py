@@ -268,3 +268,21 @@ class Note(unittest.TestCase):
         self.assertIn("cannot be written", out)
         self.assertFalse((self.home / "config.toml").exists())
         self.assertFalse((self.home / "records").exists())
+
+    def test_an_init_that_fails_while_adopting_says_the_record_is_declared(self):
+        with mock.patch("symphron.record.registry.adopt", side_effect=OSError("disk full")):
+            code, out = self.init()
+        self.assertEqual(code, 1, out)
+        self.assertIn("impact  the record is declared", out)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("record", (self.home / "config.toml").read_text(encoding="utf-8"))
+
+    def test_init_stores_the_resolved_body_path_of_a_symlink(self):
+        from symphron.record import paths
+
+        link = self.body.parent / "link.md"
+        link.symlink_to(self.body)
+        code, out = self.init(extra=["--name", "record"], body=link)
+        self.assertEqual(code, 0, out)
+        text = (self.home / "config.toml").read_text(encoding="utf-8")
+        self.assertIn(f'body = "{paths.real(str(link))}"', text)

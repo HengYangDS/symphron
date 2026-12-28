@@ -49,6 +49,16 @@ def _entry_value(entry: dict) -> str:
     return f"{entry['id']} v{entry['version']} {entry['action']} ({entry['state']})"
 
 
+def _asks_json(argv: list[str], value_flags: set[str]) -> bool:
+    """Whether `--json` is given as a switch, not as the value of a flag before it."""
+    index = 0
+    while index < len(argv):
+        if argv[index] == "--json":
+            return True
+        index += 2 if argv[index] in value_flags else 1
+    return False
+
+
 def command(argv: list[str], home: Path, out=None) -> int:
     """`symphron item add|change|read|state|withdraw|split`: change one record's items ledger and
     rewrite its generated body; `list` reports the items and `show` prints one whole."""
@@ -88,7 +98,10 @@ def command(argv: list[str], home: Path, out=None) -> int:
         "list": ("--record",),
         "show": ("--record", "--id"),
     }
-    as_json = "--json" in argv
+    value_flags = {flag for action in takes for flag in takes[action]} | {
+        flag for flags in repeated.values() for flag in flags
+    }
+    as_json = _asks_json(argv, value_flags)
     if not argv or argv[0] not in takes:
         return screen.refuse_usage("symphron item", argv, usage, as_json=as_json, out=out)
     action, args = argv[0], argv[1:]

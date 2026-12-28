@@ -133,7 +133,20 @@ class ClaudeCodeSource:
         ledgers = record["ledgers"]
 
         def held(cursor: Cursor | None) -> int:
-            return len(cursor.state.get("held") or []) if cursor else 0
+            """The control questions of the agent records whose calls have no result yet."""
+            if not cursor:
+                return 0
+            return sum(
+                sum(
+                    1
+                    for item in record.get("items") or []
+                    if isinstance(item, dict)
+                    and item.get("kind") == "question"
+                    and item.get("call_id") in (record.get("awaits") or ())
+                )
+                for record in cursor.state.get("held") or []
+                if isinstance(record, dict)
+            )
 
         def one(file: Path, cursor: Cursor | None, deadline: float) -> tuple[int, int]:
             """Continue one session record; the bytes it leaves and the records it holds."""
@@ -172,9 +185,9 @@ class ClaudeCodeSource:
         cursors = ledgers.cursors()
         names, read_before = record["sessions"], {file.stem: file for file in cursors}
         named = {}
-        for session in names:
-            beside = claude_code_record_beside(self.transcript, session)
-            named[beside if beside.exists() else read_before.get(session, beside)] = session
+        for name in names:
+            beside = claude_code_record_beside(self.transcript, name)
+            named[beside if beside.exists() else read_before.get(name, beside)] = name
         continued = [
             file
             for file in cursors
@@ -245,7 +258,7 @@ class HermesSource:
             if found.messages:
                 store_words(ledgers.words, found.messages, deadline=deadline)
         except Unfinished as stop:
-            raise Unfinished(stop.stored, stop.left, found.remaining + stop.left) from None
+            raise Unfinished(stop.stored, stop.left, found.remaining) from None
         session_state.write_json(where, {"path": str(self.store)} | found.place)
         return {"behind_rows": found.remaining}
 

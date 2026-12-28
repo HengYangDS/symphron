@@ -2,7 +2,6 @@
 
 import io
 import json
-import logging
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +21,7 @@ from symphron.record import (
     view,
     word_key,
 )
-from symphron.screen import Result, display_width, logs, wrap
+from symphron.screen import Result, display_width, wrap
 
 
 class LayoutAndLogs(unittest.TestCase):
@@ -34,13 +33,6 @@ class LayoutAndLogs(unittest.TestCase):
     def test_zero_width_joiner_counts_the_joined_character_as_no_width(self):
         self.assertEqual(display_width("👩\u200d💻"), 2)
         self.assertEqual(display_width("\ufe0f"), 0)
-
-    def test_a_human_log_record_stays_on_one_line(self):
-        record = logging.LogRecord("symphron", logging.INFO, __file__, 1, "a\nb", (), None)
-        record.note = "x\ny"
-        line = logs._Formatter(True).format(record)
-        self.assertNotIn("\n", line)
-        self.assertIn("a\\nb", line)
 
     def test_a_refused_result_with_a_reserved_key_is_refused_by_the_document(self):
         from symphron.screen import Problem, document
@@ -84,6 +76,17 @@ class StampsAndView(unittest.TestCase):
     def test_a_continuation_line_of_an_ordinary_field_is_kept(self):
         text = "### T-1 · task · active\n\n- Words: 「w」.\n- Carrier: a long note\n  that wraps\n"
         self.assertEqual(view.parse_body(text)[0].fields["Carrier"], "a long note that wraps")
+
+    def test_a_field_does_not_continue_into_a_markdown_block_start(self):
+        for block in ("# Section", "> quote", "| a | b |", "---", "***"):
+            with self.subTest(block=block):
+                text = f"### T-1 · task · active\n\n- Words: 「w」.\n{block}\n"
+                self.assertEqual(view.parse_body(text)[0].fields["Words"], "「w」.")
+
+    def test_a_full_width_colon_in_a_label_does_not_read_back(self):
+        self.assertFalse(view.label_reads_back("a：b"))
+        with self.assertRaises(ItemFault):
+            item_write.parse_fields(["a：b=v"])
 
     def test_a_body_with_a_nul_is_refused(self):
         text = "### T-1 · task · active\n\n- Words: 「w」.\n- Plan: foo\x00.md\n"

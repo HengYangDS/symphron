@@ -189,7 +189,7 @@ class LaterPrompt(LaterPromptCase):
         self.assertIn(" left out.", news)
         self.assertEqual(self.log()[-1]["kind"], "projection")
 
-    def test_messages_left_out_of_a_projection_are_listed_at_the_next_prompt(self):
+    def test_waiting_messages_fit_the_client_room_though_the_items_are_over_budget(self):
         config = self.home / "config.toml"
         config.write_text(config.read_text(encoding="utf-8") + "budget = 1500\n", encoding="utf-8")
         self.ask()
@@ -202,8 +202,7 @@ class LaterPrompt(LaterPromptCase):
             self.edit(add, f"T-{n}", level="task", fields=fields)
         projection = self.ask()
         self.assertIn("This replaces any earlier projection.", projection)
-        self.assertNotIn("A request typed here.", projection)
-        self.assertIn("A request typed here.", self.ask())
+        self.assertIn("A request typed here.", projection)
         self.assertIsNone(self.ask())
 
     def test_a_projection_in_place_of_news_lists_the_waiting_messages_again(self):

@@ -251,6 +251,8 @@ def read_claude_code(
             if stored_end and position < stored_end:
                 if isinstance(found, dict):
                     replay.feed(found)
+                elif line.strip():
+                    unreadable += 1
             elif isinstance(found, dict) and line.strip():
                 walk.feed(found)
             elif line.strip():
@@ -271,5 +273,5 @@ def read_claude_code(
         plan.begins,
         after,
         reached_end,
-        max(0, size - after.offset),
+        max(0, size - (after.progress if after.replay else after.offset)),
     )

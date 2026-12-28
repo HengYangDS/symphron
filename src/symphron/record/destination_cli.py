@@ -14,6 +14,7 @@ from .items import BodyFault
 from .paths import local_stamp
 from .record import LedgerBusy, LedgerFault
 from .rows import moment
+from .state import StateFault
 
 DESTINATION_USAGE = (
     "       symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
@@ -125,6 +126,7 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         LedgerBusy,
         LedgerFault,
         OSError,
+        StateFault,
         UnicodeEncodeError,
     ) as fault:
         impact = "no destination was recorded" if sub == "set" else "no listing was produced"

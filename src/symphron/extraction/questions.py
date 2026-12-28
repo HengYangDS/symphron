@@ -50,7 +50,8 @@ def conventions() -> dict:
     """The packaged conventions, read once per process: they change only with an install, which
     starts new processes. Every module of the package reads them here. The identifier form is
     kept once in `body.item_id`; `marker`, `approval_marker`, `body.heading`, `body.serves` and
-    `body.limited_by` are templates whose `{id}` and `{prefix}` placeholders are filled here."""
+    `body.limited_by` are templates whose `{id}` and `{prefix}` placeholders are filled here, and
+    `markers` is one pattern matching either marker without group names."""
     rules = tomllib.loads(
         (resources.files("symphron") / "conventions.toml").read_text(encoding="utf-8")
     )
@@ -58,9 +59,17 @@ def conventions() -> dict:
     fill = {"id": body["item_id"], "prefix": re.escape(body["item_prefix"])}
     rules["marker"] = rules["marker"].format(**fill)
     rules["approval_marker"] = rules["approval_marker"].format(**fill)
+    rules["markers"] = "|".join(
+        f"(?:{_unnamed(rules[name])})" for name in ("marker", "approval_marker")
+    )
     for name in ("heading", "serves", "limited_by"):
         body[name] = body[name].format(**fill)
     return rules
+
+
+def _unnamed(source: str) -> str:
+    """A marker pattern without group names, to combine several in one regex."""
+    return re.sub(r"\(\?P<[^>]+>", "(?:", source)
 
 
 def log_shown(

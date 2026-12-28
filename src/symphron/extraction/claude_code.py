@@ -64,7 +64,9 @@ class ClaudeCodeRecord:
         self.unshown_models = set(assistant["unshown_models"])
         self.shown = set(assistant["shown_blocks"])
         self.unshown = set(assistant["unshown_blocks"])
-        self.marker, self.marker_source = re.compile(rules["marker"]), rules["marker"]
+        self.marker = re.compile(rules["marker"])
+        self.markers = re.compile(rules["markers"])
+        self.marker_source = rules["markers"]
         self.phrases = tuple(rules["restatement_phrases"])
         self.asked: dict[str, str] = {}
         self.asked_questions: dict[str, list[str]] = {}
@@ -215,7 +217,7 @@ class ClaudeCodeRecord:
                         f"assistant record {record.get('uuid')!r} holds a text block without text"
                     )
                 for piece in segments(text, self.phrases, self.marker_source):
-                    bare = self.marker.sub("", piece).strip()
+                    bare = self.markers.sub("", piece).strip()
                     if any(phrase.casefold() in piece.casefold() for phrase in self.phrases) or (
                         self.marker.search(piece) and not bare.endswith(("?", "？"))
                     ):
@@ -516,9 +518,10 @@ class ClaudeCodeRecord:
                 )
             questions = [q.get(control["question"]) for q in listed]
         else:
-            questions = (
-                [] if asks.get(control["question"]) is None else [asks.get(control["question"])]
-            )
+            question = asks.get(control["question"])
+            if asks.get(control["options"]) and question is None:
+                raise UnknownFormat(f"{control['tool']} was called with actions but no question")
+            questions = [] if question is None else [question]
         if not all(isinstance(q, str) and q.strip() for q in questions):
             raise UnknownFormat(f"{control['tool']} was called with a question that is not text")
         return questions

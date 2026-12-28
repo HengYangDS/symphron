@@ -112,8 +112,14 @@ def answer_text(text: str) -> str:
     return _SENTENCE_END.sub("", collapse(text)).casefold()
 
 
+def is_reading_row(row: object) -> bool:
+    """Whether a stored ledger row is a reading row: one of kind `reading`. A row of another kind
+    is kept beside the readings; a row with no kind is malformed and refused."""
+    return isinstance(row, dict) and row.get("kind") == "reading"
+
+
 def reading_key(entry: dict) -> tuple | None:
-    if entry.get("kind") != "reading":
+    if not is_reading_row(entry):
         return None
     return ("reading", entry["entry"], entry["version"])
 
@@ -126,6 +132,7 @@ def _reading_quotes(row: dict, where: str, fault: type[Exception]) -> None:
 
 READING_ROW = Row(
     "reading",
+    required={"kind": str},
     identifier="entry",
     version="version",
     text="text",
@@ -193,17 +200,10 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
         checked_rows(live.rows("questions"), QUESTION_ROW, StateFault),
         key=lambda s: (s["_at"], s["position"]),
     )
-    for item in shown:
-        where = f"question-log entry {item['message_id']!r}"
-        if item["kind"] not in ("question", "restatement"):
-            raise StateFault(f"{where} has a kind that is neither question nor restatement")
-        for name in ("control", "call_id"):
-            if name in item and not (isinstance(item[name], str) and item[name]):
-                raise StateFault(f"{where} has a {name} that is not a non-empty text")
     readings = []
     stored: set[tuple[str, int]] = set()
     for number, row in enumerate(entries(ledgers.readings), start=1):
-        if isinstance(row, dict) and row.get("kind") not in (None, "reading"):
+        if not is_reading_row(row) and row.get("kind") is not None:
             continue
         where = f"readings entry {number} ({row.get('entry')!r} v{row.get('version')!r})"
         at = _checked_reading(row, where)
@@ -277,8 +277,12 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
                 unresolved.append(
                     Unresolved(item["message_id"], item["text"], tuple(e for e, _ in fits))
                 )
-    words_in, word_times = _by_place(words)
+    words_in, _ = _by_place(words)
     shown_in, shown_times = _by_place(shown)
+    person_times = {
+        place: [w["_at"] for w in group if w["source"] in ("own", "control")]
+        for place, group in words_in.items()
+    }
     own_times = {
         place: [w["_at"] for w in group if w["source"] == "own" and "control" not in w]
         for place, group in words_in.items()
@@ -310,15 +314,16 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
 
     def turn_of(answer: dict) -> list[dict]:
         """What the agent showed in the answer's session after the person's previous message and
-        before this answer."""
+        before this answer; only the person's own and control messages bound a turn."""
         place = (answer["agent"], answer["session"])
-        times, at = word_times[place], answer["_at"]
+        times, at = person_times.get(place, []), answer["_at"]
         before = bisect_left(times, at)
         since = shown_times.get(place, [])
         start = bisect_right(since, times[before - 1]) if before else 0
         return shown_in[place][start : bisect_left(since, at)] if since else []
 
     latest: dict[tuple[str, int], dict] = {}
+    latest_restatement: dict[tuple[str, int], dict] = {}
     for item in shown:
         key = bound(item)
         place = (item["_at"], item.get("position", 0))
@@ -326,6 +331,8 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
             key not in latest or place > (latest[key]["_at"], latest[key].get("position", 0))
         ):
             latest[key] = item
+            if item["kind"] == "restatement":
+                latest_restatement[key] = item
     for key, item in latest.items():
         states[key].state = "awaiting answer"
         states[key].evidence = {"shown": item["message_id"], "shown_at": item["timestamp"]}
@@ -418,8 +425,8 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
             )
         )
 
-    # A typed rejection by the same turn conditions as a typed confirmation blocks the promotion of
-    # its version from awaiting an answer to not contradicted.
+    # A typed rejection as the person's first message after a version's latest restatement blocks
+    # the promotion of its version from awaiting an answer to not contradicted.
     typed_rejections: set[tuple[str, int]] = set()
 
     # Typed confirmation: the person's own words; what the agent showed since the person's previous
@@ -432,32 +439,27 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
         if text not in confirm and text not in reject:
             continue
         place, at = (answer["agent"], answer["session"]), answer["_at"]
-        times = word_times[place]
-        if any(
-            w is not answer and w["source"] in ("own", "control")
-            for w in words_in[place][bisect_left(times, at) : bisect_right(times, at)]
-        ):
+        times = person_times.get(place, [])
+        if bisect_right(times, at) - bisect_left(times, at) > 1:
             continue  # another message at the same moment: which came first cannot be shown
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
         keys = {bound(s) for s in restated}
-        if (
-            not restated
-            or len(keys) != 1
-            or None in keys
-            or any(s["kind"] == "question" for s in turn)
-        ):
+        if not restated or len(keys) != 1 or None in keys:
             continue
         key = bound(restated[0])
         if key is None:
             continue
         if text in reject:
             # only block when this is the first own message after the *latest* restatement
-            if (latest[key]["message_id"], latest[key].get("position")) == (
-                restated[-1]["message_id"],
-                restated[-1].get("position"),
-            ):
+            latest_one = latest_restatement.get(key)
+            if latest_one is not None and (
+                latest_one["message_id"],
+                latest_one.get("position"),
+            ) == (restated[-1]["message_id"], restated[-1].get("position")):
                 typed_rejections.add(key)
+            continue
+        if any(s["kind"] == "question" for s in turn):
             continue
         candidates[key].append(
             (

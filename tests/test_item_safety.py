@@ -351,6 +351,14 @@ class AdoptRefusals(Base):
         self.assertFalse(self.ledgers.items.exists())
         self.assertFalse(self.ledgers.original.exists())
 
+    def test_adopt_refuses_a_field_label_that_does_not_read_back(self):
+        self.body.write_text("### G-1 · goal · active\n\n- **Foo: bar** — x\n", encoding="utf-8")
+        with self.assertRaises(ItemFault) as raised:
+            adopt(self.ledgers, self.body, NOW)
+        self.assertIn("read back", str(raised.exception))
+        self.assertFalse(self.ledgers.items.exists())
+        self.assertFalse(self.ledgers.original.exists())
+
 
 class PostWriteFault(Base):
     def test_an_item_add_that_fails_after_the_ledger_append_states_what_holds(self):

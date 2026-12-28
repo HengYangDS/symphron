@@ -375,11 +375,15 @@ class HermesHook(unittest.TestCase):
         self.assertIn("2 rows", context)
         self.assertIn("still to be read", context)
 
-    def test_a_turn_end_stopped_while_storing_counts_the_rows_to_read_again(self):
+    def test_a_turn_end_stopped_while_storing_keeps_rows_and_messages_apart(self):
+        from symphron.extraction import Read
         from symphron.record import Unfinished
 
-        append(self.store, [{"content": "And the CLI."}, {"content": "One more."}])
-        with mock.patch("symphron.delivery.sources.store_words", side_effect=Unfinished(0, 2)):
+        rows = Read([{"text": "And the CLI."}], 0, {"through": 0}, False, 3)
+        with (
+            mock.patch("symphron.delivery.sources.read_hermes", return_value=rows),
+            mock.patch("symphron.delivery.sources.store_words", side_effect=Unfinished(0, 2)),
+        ):
             self.assertIsNone(
                 handle_hermes(self.payload("post_llm_call"), self.home, store=self.store)
             )
@@ -387,10 +391,11 @@ class HermesHook(unittest.TestCase):
             (self.ledgers / "status" / f"{SESSION}.json").read_text(encoding="utf-8")
         )
         self.assertEqual(status["state"], "failed")
-        self.assertEqual(status["behind_rows"], 2)
+        self.assertEqual(status["behind_rows"], 3)
+        self.assertIn("2 messages not yet stored", status["error"])
         context = handle_hermes(self.payload(), self.home, store=self.store)["context"]
-        self.assertIn("2 rows", context)
-        self.assertIn("still to be read", context)
+        self.assertIn("3 rows", context)
+        self.assertIn("2 messages", context)
 
     def test_rows_the_store_leaves_unreadable_fail_the_update(self):
         with mock.patch(

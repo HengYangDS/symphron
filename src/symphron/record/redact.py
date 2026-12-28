@@ -200,32 +200,25 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
         if out and left() <= 0:
             break
         taken: list[tuple[int, int, str, str]] = []
-
-        def free(start: int, stop: int, taken: list[tuple[int, int, str, str]] = taken) -> bool:
-            return all(stop <= lo or start >= hi for lo, hi, _, _ in taken)
-
-        for start, stop, rule, secret in sorted(crossing.get(index, ())):
-            if free(start, stop):
-                taken.append((start, stop, rule, secret))
+        candidates = list(crossing.get(index, ()))
         for secret, rule in ordered:
             at = text.find(secret)
             while at != -1:
-                if free(at, at + len(secret)):
-                    taken.append((at, at + len(secret), rule, secret))
+                candidates.append((at, at + len(secret), rule, secret))
                 at = text.find(secret, at + 1)
-        taken.sort()
+        for start, stop, rule, secret in sorted(candidates, key=lambda s: (s[0], s[0] - s[1])):
+            if taken and start < taken[-1][1]:
+                lo, hi, first_rule, first_secret = taken[-1]
+                taken[-1] = (lo, max(hi, stop), first_rule, first_secret)
+            else:
+                taken.append((start, stop, rule, secret))
         pieces, cursor = [], 0
-        for start, stop, rule, secret in taken:
+        for start, stop, rule, _ in taken:
             pieces.append(text[cursor:start])
             pieces.append(rules["mark"].format(rule=rule))
             cursor = stop
-            used.add(secret)
-            # a reported secret nested inside a replaced span counts as used too
-            for s2 in list(secrets):
-                if s2 != secret:
-                    at2 = text.find(s2, start, stop)
-                    if at2 != -1:
-                        used.add(s2)
+            # every candidate lies inside or overlaps a taken span, so its secret is replaced
+            used.update(candidate[3] for candidate in candidates if start <= candidate[0] < stop)
         pieces.append(text[cursor:])
         out.append(("".join(pieces), len(taken)))
     if len(out) == len(scanned) and any(secret not in used for secret in secrets):

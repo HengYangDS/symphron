@@ -440,6 +440,12 @@ class Projection(unittest.TestCase):
             ),
         )
 
+    def test_a_projection_that_cut_every_item_does_not_advertise_one_in_full(self):
+        result = self.run_projection(budget=1)
+        self.assertEqual(result.cut, 2)
+        self.assertNotIn("One in full", result.text)
+        self.assertIn("0 items, 2 left out", result.text.splitlines()[0])
+
     def test_never_cut_levels_over_budget(self):
         result = self.run_projection(
             body=BODY.replace("### D-1 · decision", "### Q-1 · question").replace(

@@ -200,7 +200,10 @@ def _item_fields(
             raise InstallFault(
                 f"{path}'s `{event}` holds a flow-style item this editor cannot read"
             )
-        fields.append(field)
+        if field[:1] in (" ", "\t") and fields:
+            fields[-1] += " " + stripped
+        else:
+            fields.append(stripped if field[:1] in (" ", "\t") else field)
     return fields
 
 
@@ -256,7 +259,7 @@ def _scalar(text: str, where: str) -> str | None:
             out.append(char)
             position += 1
         return "".join(out)
-    return value.split(" #", 1)[0].strip()
+    return re.split(r"[ \t]#", value, maxsplit=1)[0].strip()
 
 
 def _fields_of(fields: list[str], path: Path, event: str) -> dict[str, str | None]:

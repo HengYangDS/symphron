@@ -117,6 +117,27 @@ class Secrets(unittest.TestCase):
             scanned = redact.redact_texts([f"key {outer} end"])
         self.assertEqual(scanned, [("key [已遮:generic-api-key] end", 1)])
 
+    def test_overlapping_reported_secrets_are_replaced_as_one_span(self):
+        import json
+        import subprocess
+
+        from symphron.record import redact
+
+        report = json.dumps(
+            [
+                {"Secret": "abc", "RuleID": "rule-a"},
+                {"Secret": "bcd", "RuleID": "rule-b"},
+            ]
+        )
+
+        def run(argv, **named):
+            stdout = "8.30.1\n" if argv[1] == "version" else report
+            return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+        with mock.patch.object(redact.subprocess, "run", side_effect=run):
+            scanned = redact.redact_texts(["abcd"])
+        self.assertEqual(scanned, [("[已遮:rule-a]", 1)])
+
     def test_a_reported_secret_found_in_no_text_fails_closed(self):
         import json
         import subprocess

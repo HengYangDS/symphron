@@ -216,6 +216,29 @@ class Held(LaterPromptCase):
         (self.home / "held" / "claude-code" / f"{SESSION}.json").write_text("", encoding="utf-8")
         self.assertIn("This replaces any earlier projection.", self.ask())
 
+    def test_an_item_that_arrived_as_news_is_named_on_a_later_items_line(self):
+        self.edit(add, "T-5", level="task", fields=FIELDS)
+        self.assertIn("- T-5 ", self.ask())
+        self.edit(add, "T-6", level="task", fields=[*FIELDS, "Relations=serves T-5"])
+        self.assertIn("(serves T-5)", self.ask())
+
+    def test_a_start_keeps_the_last_prompt_time_for_the_next_lapse(self):
+        status = self.ledgers / "status" / f"{SESSION}.json"
+        status.write_text(
+            json.dumps({"state": "done", "updated_at": "2031-01-01T00:00:00Z"}),
+            encoding="utf-8",
+        )
+        self.assertIn("No ledger update ran", self.ask())
+        self.ask("SessionStart", source="compact")
+        self.assertIn("No ledger update ran", self.ask())
+
+    def test_a_waiting_list_is_sized_by_the_client_room_in_both_deliveries(self):
+        config = self.home / "config.toml"
+        config.write_text(config.read_text(encoding="utf-8") + "budget = 300\n", encoding="utf-8")
+        self.type_message("A request typed here.", "u-3")
+        self.assertIn("A request typed here.", self.ask())
+        self.assertIn("A request typed here.", self.ask("SessionStart", source="compact"))
+
     def test_a_restatement_alone_is_not_news(self):
         with mock.patch("symphron.record.state.compute", side_effect=self.agreed("awaiting")):
             self.assertIsNone(self.ask())

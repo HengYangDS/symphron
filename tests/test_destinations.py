@@ -331,6 +331,24 @@ class DestinationLedger(unittest.TestCase):
             [f"- m-1 {local[0]} {'word ' * 12} […]", f"- m-2 {local[1]} "],
         )
 
+    def test_a_failed_append_leaves_no_mark(self):
+        self.add_words(word("m-1", "继续"))
+        with mock.patch.object(destinations, "append", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.set("m-1", item="G-1")
+        self.assertFalse(self.ledgers.destination_mark.exists())
+        self.assertEqual(self.stored(), [])
+
+    def test_a_malformed_withdrawal_faults_destination_reads_as_destination_faults(self):
+        self.add_words(word("m-1", "做个事"))
+        append(self.ledgers.withdrawals, [{"kind": "withdrawal", "ledger": "words"}])
+        with self.assertRaises(destinations.DestinationFault):
+            self.set("m-1", item="G-1")
+        with self.assertRaises(destinations.DestinationFault):
+            destinations.listing(self.ledgers, NOW)
+        with self.assertRaises(destinations.DestinationFault):
+            destinations.counts(self.ledgers)
+
 
 class Destinations(unittest.TestCase):
     def setUp(self):

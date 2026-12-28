@@ -30,7 +30,7 @@ from ..items import (
 )
 from ..record import append, committed_entries, conventions, entries, ledger_lock
 from ..state import Reading, reading_entry, reading_key
-from ..view import parse_body
+from ..view import label_reads_back, parse_body
 
 
 def item_key(entry: dict) -> tuple | None:
@@ -106,14 +106,16 @@ def _stage_body(
     return data, target, scratch
 
 
-def _roll_forward(ledgers: Ledgers, body_path: Path) -> None:
-    """After a failure past the first append, make the body agree with whatever the ledger holds."""
+def _roll_forward(ledgers: Ledgers, body_path: Path) -> str | None:
+    """After a failure past the first append, make the body agree with whatever the ledger holds;
+    return why it could not, or None."""
     try:
         data = render(load(ledgers), latest_texts(ledgers)).encode("utf-8")
         reading.replace_file(body_path, data)
         update_declared(ledgers, data)
-    except Exception:
-        pass
+    except Exception as error:
+        return str(error)
+    return None
 
 
 def _finish_body(
@@ -168,8 +170,14 @@ def _apply(
     except BaseException as error:
         scratch.unlink(missing_ok=True)
         if item_batch:
-            _roll_forward(ledgers, body_path)
-            if not getattr(error, "impact", None):
+            stale = _roll_forward(ledgers, body_path)
+            if stale is not None:
+                error.impact = (
+                    "the item was changed; its reading was not recorded; the body or its "
+                    f"declared note is not in step with the ledger ({stale}); run "
+                    "`symphron record render --record NAME`"
+                )
+            elif not getattr(error, "impact", None):
                 error.impact = "the item was changed; its reading was not recorded"
         raise
     _finish_body(ledgers, target, scratch, data, body_path)
@@ -271,6 +279,12 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
             if not patterns:
                 raise ItemFault(f"item {item.id} has an empty {applies_label}")
             applies = [normalize_pattern(pattern, anchor) for pattern in patterns]
+        for label in fields:
+            if not label_reads_back(label):
+                raise ItemFault(
+                    f"item {item.id} has a field label that does not read back in the body: "
+                    f"{label!r}"
+                )
         batch.append(
             checked(
                 {

@@ -181,6 +181,30 @@ class DestinationMark(unittest.TestCase):
             )
             self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith(".")], [])
 
+    def test_an_empty_mark_from_an_interrupted_write_is_replaced_whole(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            append(ledgers.words, [word("m-1", "one")])
+            ledgers.destination_mark.write_text("", encoding="utf-8")
+            self.assertIsNone(destinations.Mark(ledgers).read())
+            destinations.mark(ledgers)
+            self.assertEqual(destinations.Mark(ledgers).read(), 1)
+
+    def test_a_filesystem_without_links_replaces_an_empty_mark_whole(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            append(ledgers.words, [word("m-1", "one")])
+            ledgers.destination_mark.write_text("", encoding="utf-8")
+            with mock.patch(
+                "symphron.record.destinations.os.link",
+                side_effect=OSError(errno.EPERM, "no hard links"),
+            ):
+                destinations.mark(ledgers)
+            self.assertEqual(
+                json.loads(ledgers.destination_mark.read_text(encoding="utf-8"))["after"], 1
+            )
+            self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith(".")], [])
+
     def test_the_list_is_ordered_by_time_not_by_append_order(self):
         with tempfile.TemporaryDirectory() as folder:
             ledgers = Ledgers(Path(folder))

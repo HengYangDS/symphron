@@ -16,7 +16,17 @@ from ..record import states as record_states
 from . import trust
 from .faults import InstallFault
 from .fileio import read_text
-from .inspect import BLOCKS, ENTRIES, Inspect, agent_entry, block_body, command, skill_path
+from .inspect import (
+    BEGIN,
+    BLOCKS,
+    END,
+    ENTRIES,
+    Inspect,
+    agent_entry,
+    block_body,
+    command,
+    skill_path,
+)
 from .report import (
     ChatReport,
     CheckReport,
@@ -65,18 +75,18 @@ def _compared(
     """One carrier's block against the source it was copied from: matching, different with both
     hashes, absent, or not verified with the file to compare by hand. A block the check cannot
     read or that does not pair is not verified, and names the file."""
-    if source is None:
-        return ReplyFormVerdict(
-            state="not verified",
-            file=str(source_file or file),
-            fix=_source_fix(source_file),
-        )
     if state in ("broken", "unreadable"):
         if state == "broken":
             fix = f"the reply-form markers in {file} do not pair; compare the block by hand"
         else:
             fix = f"the file {file} cannot be read; compare the block by hand"
         return ReplyFormVerdict(state="not verified", file=str(file), fix=fix)
+    if source is None:
+        return ReplyFormVerdict(
+            state="not verified",
+            file=str(source_file or file),
+            fix=_source_fix(source_file),
+        )
     if block is None:
         return ReplyFormVerdict(
             state="absent",
@@ -107,6 +117,8 @@ def check(
     events, every record in force, whether the reply-form blocks match their source, the command,
     and any unreleased run."""
     source = _source(reply_form)
+    if source is not None and (BEGIN in source or END in source):
+        raise InstallFault(f"{reply_form} contains a Symphron marker")
     expected = block_body(source) if source is not None else None
     inspect = Inspect(home, state)
     agents = []

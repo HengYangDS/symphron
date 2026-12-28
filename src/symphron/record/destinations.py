@@ -17,7 +17,7 @@ from symphron import reading
 
 from .items import ItemFault, load, require_ledger
 from .record import LedgerFault, append, conventions, entries
-from .rows import moment
+from .rows import StateFault, moment
 
 if TYPE_CHECKING:
     from .ledgers import Ledgers
@@ -33,9 +33,7 @@ def needs_destination(word: dict) -> bool:
     return word.get("source") == "own" and "control" not in word
 
 
-def _identity(entry: object) -> tuple[str, str] | None:
-    if not isinstance(entry, dict):
-        return None
+def _identity(entry: dict) -> tuple[str, str] | None:
     mid, digest = entry.get("message_id"), entry.get("sha256")
     return (mid, digest) if isinstance(mid, str) and isinstance(digest, str) else None
 
@@ -55,13 +53,10 @@ def latest(entries_: Iterable[object]) -> dict[tuple[str, str], dict]:
     refused."""
     found: dict[tuple[str, str], dict] = {}
     for entry in entries_:
+        if not isinstance(entry, dict):
+            continue
         pair = _identity(entry)
-        if (
-            pair is not None
-            and isinstance(entry, dict)
-            and entry.get("kind") == "destination"
-            and _to_valid(entry.get("to"))
-        ):
+        if pair is not None and entry.get("kind") == "destination" and _to_valid(entry.get("to")):
             found[pair] = entry
     return found
 
@@ -83,9 +78,12 @@ def _own_words(
     out = []
     if indexed is None:
         live = live if live is not None else ledgers.live()
-        indexed = live.indexed("words", words)
+        try:
+            indexed = live.indexed("words", words)
+        except StateFault as error:
+            raise DestinationFault(f"the words ledger cannot be read ({error})") from None
     for index, word in indexed:
-        if not isinstance(word, dict) or not needs_destination(word):
+        if not needs_destination(word):
             continue
         pair = _identity(word)
         if pair is None:
@@ -142,14 +140,15 @@ def decided(text: object) -> str | None:
 
 class Mark:
     """The destinations mark beside a ledger: the count of words older than it. It is written once
-    and moved into place whole, so a reader sees it complete or not at all. An absent mark counts
-    every word as older; one that exists and cannot be read is a fault naming it."""
+    and moved into place whole, so a reader sees it complete or not at all. An absent or empty mark
+    counts every word as older; one that exists with text it cannot read is a fault naming it."""
 
     def __init__(self, ledgers: Ledgers):
         self.path = ledgers.destination_mark
 
     def read(self) -> int | None:
-        """The count the mark holds, or None when there is no mark."""
+        """The count the mark holds, or None when there is no mark or it is empty, which an
+        interrupted write leaves."""
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -158,6 +157,8 @@ class Mark:
             raise DestinationFault(
                 f"the destination mark {self.path} cannot be read ({error})"
             ) from None
+        if not text:
+            return None
         try:
             kept = reading.loads(text)
         except ValueError as error:
@@ -171,8 +172,15 @@ class Mark:
             f"the destination mark {self.path} cannot be read (no `after` count)"
         )
 
+    def _empty(self, path: Path) -> bool:
+        try:
+            return path.stat().st_size == 0
+        except FileNotFoundError:
+            return False
+
     def write(self, count: int) -> None:
-        """Write the mark with `count` once; an existing mark is left as it is."""
+        """Write the mark with `count` once; an existing mark is left as it is, and an empty mark
+        an interrupted write left is replaced whole."""
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True)
         content = (json.dumps({"after": count}) + "\n").encode("utf-8")
@@ -189,19 +197,21 @@ class Mark:
             try:
                 os.link(scratch_path, path)
             except FileExistsError:
-                return
+                if not self._empty(path):
+                    return
+                path.unlink(missing_ok=True)
+                try:
+                    os.link(scratch_path, path)
+                except FileExistsError:
+                    return
             except OSError as error:
                 if error.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, errno.EOPNOTSUPP):
                     raise
-                # no hard links here: create the mark empty and write it in one exclusive open
-                try:
-                    exclusive = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                except FileExistsError:
+                # no hard links here: install the complete scratch file under the mark's name,
+                # leaving a complete mark as it is and replacing only an empty one
+                if path.exists() and not self._empty(path):
                     return
-                with os.fdopen(exclusive, "wb") as out:
-                    out.write(content)
-                    out.flush()
-                    os.fsync(out.fileno())
+                os.replace(scratch_path, path)
         finally:
             scratch_path.unlink(missing_ok=True)
 
@@ -302,11 +312,11 @@ def set_destination(
             raise DestinationFault(
                 f"reason {none!r} is not one of the conventions' reasons: {', '.join(reasons)}"
             )
-    named = [
-        word
-        for word in ledgers.live().rows("words")
-        if isinstance(word, dict) and word.get("message_id") == message
-    ]
+    try:
+        live_rows = ledgers.live().rows("words")
+    except StateFault as error:
+        raise DestinationFault(f"the words ledger cannot be read ({error})") from None
+    named = [word for word in live_rows if word.get("message_id") == message]
     own = [word for word in named if needs_destination(word)]
     if not named:
         raise DestinationFault(f"no message {message!r} is in the words ledger")
@@ -334,8 +344,8 @@ def set_destination(
         "by": {"agent": agent, "session": session},
         "at": now,
     }
-    mark(ledgers)
     append(ledgers.destinations, [entry], wait=conventions()["ledger"]["lock_wait_seconds"])
+    mark(ledgers)
     return entry
 
 

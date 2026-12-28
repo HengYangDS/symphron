@@ -91,6 +91,9 @@ def context_of(
             f" The session was {PROJECTED_STARTS[source]}: this replaces every earlier projection."
         )
     told = session_state.held(home, agent, session, name, every_turn=every_turn) if asked else None
+    previous = (
+        session_state.held(home, agent, session, name, every_turn=True) if not asked else None
+    )
     before, shown = (told.items, told.shown) if told else (None, None)
     projection = None
     try:
@@ -113,6 +116,9 @@ def context_of(
             news, names = [*gone, *lines], [*known, *gone]
             if news:
                 news.insert(0, f"## Changed in record {name}: this is how these items stand now")
+            if shown is not None:
+                named = {ident for ident, mark in held.items() if before.get(ident) != mark}
+                shown = sorted(set(shown) | named)
         said = _said(trouble, waiting, news)
         # the budget is the items'; the rest is short and has nothing to fall back on
         fits = _units(_said(news)) <= budget and _units(said) <= most - _units(frame) - 1
@@ -123,7 +129,7 @@ def context_of(
             projection = _fitted(record, read, budget, most - _units(top) - 1)
             shown = sorted(projection.shown)
             held = held_items(read)
-            left = min(budget, most - _units(top) - 1) - _units(projection.text) - 1
+            left = most - _units(top) - 1 - _units(projection.text) - 1
             if before is not None:
                 waiting, listed = unfiled(told=None)  # the list it replaces is listed again
             if _units(_said(waiting)) > left:
@@ -156,7 +162,7 @@ def context_of(
         unread=unread,
         waiting=listed,
         shown=shown,
-        prompt=now if asked else None,
+        prompt=now if asked else (previous.prompt if previous else None),
     )
     session_state.hold(home, agent, session, kept)
     return context, projection

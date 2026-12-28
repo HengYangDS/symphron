@@ -133,10 +133,9 @@ class Ledger(unittest.TestCase):
             append(self.path, prepare=lambda rows: [{"key": "b"}], seen=(committed, size))
         self.assertEqual([e["key"] for e in entries(self.path)], ["a"])
 
-    def test_an_append_can_return_every_entry_the_ledger_holds_after_it(self):
+    def test_an_append_returns_added_and_present(self):
         self.assertEqual(append(self.path, [{"key": "a"}]), (1, 0))
-        added, present, held = append(self.path, [{"key": "b"}], with_entries=True)
-        self.assertEqual((added, present, [e["key"] for e in held]), (1, 0, ["a", "b"]))
+        self.assertEqual(append(self.path, [{"key": "b"}]), (1, 0))
 
     def test_an_append_interrupted_before_its_head(self):
         append(self.path, [{"key": "a"}])
@@ -269,10 +268,9 @@ class Words(unittest.TestCase):
         self.assertEqual(store_words(self.path, batch), (0, 2))
         self.assertEqual(verify(self.path), 2)
 
-    def test_storing_no_new_message_returns_the_ledger_as_it_is(self):
+    def test_storing_no_new_message_adds_nothing(self):
         store_words(self.path, [message(record="rec-1")])
-        added, present, held = store_words(self.path, [], with_entries=True)
-        self.assertEqual((added, present, [e["message_id"] for e in held]), (0, 0, ["rec-1"]))
+        self.assertEqual(store_words(self.path, []), (0, 0))
 
     def test_a_message_of_only_spaces_is_stored(self):
         self.assertEqual(store_words(self.path, [message(text="   ", record="rec-1")]), (1, 0))

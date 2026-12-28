@@ -102,8 +102,9 @@ class Told:
         ValueError, so a damaged file counts as nothing told."""
         items, waiting = found.get("items"), found.get("waiting")
         shown, unread = found.get("shown"), found.get("unread", "")
-        whole = isinstance(items, dict) and all(
-            isinstance(mark, list) and len(mark) == 2 for mark in items.values()
+        whole = items is None or (
+            isinstance(items, dict)
+            and all(isinstance(mark, list) and len(mark) == 2 for mark in items.values())
         )
         whole = whole and (
             waiting is None
@@ -134,8 +135,21 @@ def held_path(home: Path, agent: str, session: str) -> Path:
 
 
 def forget(home: Path, agent: str, session: str) -> None:
-    """A session that starts, or starts again, holds nothing of what it was told before."""
+    """A session that starts, or starts again, holds nothing of what it was told before; the time
+    of its last prompt stays, so the next prompt still tells a lapse since then."""
     path = held_path(home, agent, session)
+    try:
+        found = reading.loads(path.read_text(encoding="utf-8"))
+        told = Told.from_dict(found) if isinstance(found, dict) else None
+    except OSError, ValueError, KeyError:
+        told = None
+    if told is not None and told.prompt is not None and isinstance(found.get("session"), str):
+        kept = Told(record=told.record, prompt=told.prompt)
+        try:
+            write_json(path, kept.to_dict() | {"session": found["session"]})
+            return
+        except OSError:
+            pass
     try:
         path.unlink(missing_ok=True)
     except OSError:

@@ -70,6 +70,10 @@ def _cut_label(label: str) -> str:
     return re.split(r"\s*[（(]", label)[0].split(" of ")[0].strip()
 
 
+# Markdown lines that start a block of their own; a field's value does not continue into them
+BLOCK_START = re.compile(r"^(?:#{1,6}(?:\s|$)|>|\||(?:[-*_][ \t]*){3,}$|```|~~~)")
+
+
 def label_reads_back(label: str) -> bool:
     """Whether the body grammar reads a plain field written with this label back as the same
     label."""
@@ -83,8 +87,8 @@ def label_reads_back(label: str) -> bool:
         read = found.group(1) or found.group(2)
     elif bold_grammar.match(line):
         return False
-    elif ": " in line:
-        read = _cut_label(line[2:].split(": ", 1)[0])
+    elif (colon := re.match(r"^- ([^:：]+)[:：](.*)$", line)) is not None:
+        read = _cut_label(colon.group(1))
     else:
         return False
     return read == label
@@ -164,6 +168,9 @@ def parse_body(text: str) -> list[Item]:
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
             # (kept as written, so a stored reading keeps its hash; comparisons collapse both sides)
+            if BLOCK_START.match(stripped):
+                opened = None
+                continue
             current.fields[opened] = f"{current.fields[opened].rstrip()} {stripped.strip()}".strip()
         else:
             opened = None
@@ -520,7 +527,7 @@ def project(
         if cut:
             first += f", {len(cut)} left out"
         first += ", over budget." if exceeded else "."
-        if keep:
+        if len(cut) < len(keep):
             first += (
                 " One in full, with the times of its words: "
                 f"`symphron item show --record {name or 'NAME'} --id ID`."

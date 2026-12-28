@@ -296,6 +296,8 @@ def check_result(report: CheckReport) -> Result:
                 f"{'; ' + entries if entries else ''}; reply form {agent.reply_form}",
             )
         )
+        if agent.present:
+            waiting = waiting or any(state != "present" for state in agent.entries.values())
         if agent.trust_fix:
             waiting = True
             fields.append(Field("fix", agent.trust_fix))
@@ -344,6 +346,7 @@ def check_result(report: CheckReport) -> Result:
             )
         )
     if report.chats_fault:
+        waiting = True
         fields.append(Field("Hermes chats", f"cannot be read ({report.chats_fault})"))
     for chat in report.chats:
         noun = "message" if chat.typed == 1 else "messages"

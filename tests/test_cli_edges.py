@@ -11,9 +11,9 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from symphron import cli, reading, screen
+from symphron import reading, screen
 from symphron.cli import INSTALL_USAGE, main
-from symphron.record import Ledgers, adopt, item_write, registry
+from symphron.record import Ledgers, adopt, registry
 from symphron.screen import display_width, parse_flags, wrap
 
 BODY = """### G-1 · goal · active
@@ -219,7 +219,6 @@ class Stamps(unittest.TestCase):
         stamp = reading.now_stamp()
         self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
         self.assertEqual(registry.STAMP, reading.STAMP)
-        self.assertEqual(item_write.STAMP, reading.STAMP)
         expected = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
         self.assertEqual(registry.local_time(stamp), expected.isoformat(sep=" "))
 
@@ -283,6 +282,28 @@ class JsonAsValue(RunCase, unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out)["command"], "symphron record status")
 
+    def test_an_invalid_invocation_with_json_as_a_value_is_refused_as_text(self):
+        code, out = self.run_cli(
+            "item", "read", "--record", "invented", "--id", "G-1", "--text", "--json", "--bogus"
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(out.startswith("{"), out)
+        self.assertIn("usage:", out)
+        code, out = self.run_cli(
+            "entry",
+            "withdraw",
+            "--record",
+            "invented",
+            "--ledger",
+            "words",
+            "--message",
+            "--json",
+            "--bogus",
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(out.startswith("{"), out)
+        self.assertIn("usage:", out)
+
 
 class DisplayWidth(unittest.TestCase):
     def test_a_tab_counts_to_the_next_tab_stop_and_escapes_take_no_room(self):
@@ -290,11 +311,6 @@ class DisplayWidth(unittest.TestCase):
         self.assertEqual(display_width("\t"), 8)
         self.assertEqual(display_width("\x1b[31mok\x1b[0m"), 2)
         self.assertEqual(display_width("ab\tc"), 9)
-
-
-class NowUsesSharedStamp(unittest.TestCase):
-    def test_the_command_line_stamps_in_the_shared_form(self):
-        self.assertRegex(cli._now(), r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
 if __name__ == "__main__":

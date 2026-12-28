@@ -204,7 +204,7 @@ def set_state(
     ledgers: Ledgers, body_path: Path, *, id: str, state: str, by: dict, now: str
 ) -> dict:
     with _editing(ledgers, body_path, by) as (items, texts):
-        current = _current(items, id)
+        current = _current(items, id, changeable=True)
         rules = conventions()["body"]
         _check_choice(state, "state", rules["states"])
         if state == "withdrawn":
@@ -320,13 +320,20 @@ def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     items = load(ledgers)
     if ident not in items:
         raise ItemFault(f"no item {ident} in the record")
-    texts = latest_texts(ledgers)
+    trouble = None
+    try:
+        texts = latest_texts(ledgers)
+    except (ItemFault, LedgerFault, StateFault) as fault:
+        texts, trouble = {}, fault
     text = render({ident: items[ident]}, texts).split("\n\n", 1)[1].rstrip("\n")
     item = next(found for found in items_of(items, texts) if found.id == ident)
-    try:
-        standing = read_record(body_path, ledgers).standing(item)
-    except (StateFault, LedgerFault) as fault:
-        standing = f"How it stands cannot be told: {fault}"
+    if trouble is not None:
+        standing = f"How it stands cannot be told: {trouble}"
+    else:
+        try:
+            standing = read_record(body_path, ledgers).standing(item)
+        except (StateFault, LedgerFault) as fault:
+            standing = f"How it stands cannot be told: {fault}"
     return f"{text}\n\n{standing}" if standing else text
 
 
