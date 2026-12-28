@@ -9,5 +9,5 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Run the repository check; done when `mise run check` reports no failure.
-- [ ] 3.2 Run the readiness proof on the committed head; done when it reports pass.
+- [x] 3.1 Run the repository check; done when `mise run check` reports no failure.
+- [x] 3.2 Run the readiness proof on the committed head; done when it reports pass.
