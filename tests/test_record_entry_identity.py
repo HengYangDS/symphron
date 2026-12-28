@@ -11,10 +11,12 @@ from symphron.record import (
     RewrittenWords,
     append,
     questions_kind,
+    rows,
     store_words,
     word_key,
     words_kind,
 )
+from symphron.record import record as record_module
 
 
 def sha(text):
@@ -144,12 +146,25 @@ class BatchDuplicates(unittest.TestCase):
             lambda: append(
                 self.path,
                 [word()],
-                kind=EntryKind(key=word_key, alias=True),
+                kind=EntryKind(key=word_key, rules=rows.WORDS_ROW, alias=True),
                 aliases=["done-1"],
             ),
         ):
             with self.subTest(call=call), self.assertRaises(ValueError):
                 call()
+        self.assertFalse(self.path.parent.exists())
+
+    def test_store_refuses_aliases_for_a_kind_that_does_not_use_them(self):
+        with self.assertRaises(ValueError):
+            record_module._store(
+                self.path,
+                [word()],
+                kind=EntryKind(key=word_key, rules=rows.WORDS_ROW, alias=True),
+                aliases=["done-1"],
+                committed=([], 0),
+                deadline=None,
+                with_entries=False,
+            )
         self.assertFalse(self.path.parent.exists())
 
     def test_a_later_batch_entry_matches_an_earlier_one_by_alias(self):

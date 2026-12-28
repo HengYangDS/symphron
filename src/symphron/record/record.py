@@ -529,13 +529,14 @@ def _store(
     redaction count. With a deadline (a `time.monotonic()` value), the entries scanned by then are
     stored and Unfinished is raised. Returns (added, present) and, with `with_entries`, every
     entry the ledger holds after the store."""
-    if entries:
-        checked_rows(entries, kind.rules, StateFault)
-        checked_rows([entry for _, entry in committed[0]], kind.rules, StateFault)
+    if aliases is not None and not (kind.alias and kind.prefix is not None):
+        raise ValueError("aliases need a kind that uses them")
     aliases = aliases if aliases is not None else [None] * len(entries)
     fresh: list[tuple[dict, str | None]] = []
     already_present = 0
     if entries:
+        checked_rows(entries, kind.rules, StateFault)
+        checked_rows([entry for _, entry in committed[0]], kind.rules, StateFault)
         index = _Committed(path, committed[0], kind)
         for entry, alias in zip(entries, aliases, strict=True):
             if index.settle(entry, alias, refuse=False):
