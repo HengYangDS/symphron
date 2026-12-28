@@ -6,8 +6,9 @@ import os
 import sys
 from dataclasses import dataclass
 
-from .flags import parse_flags
+from .flags import asks_json, parse_flags
 from .layout import Field, display_width, frame, wrap
+from .logs import configure_logging, logger
 
 SCHEMA_VERSION = 1
 STATES = ("ok", "waiting", "refused")
@@ -18,10 +19,13 @@ __all__ = [
     "Problem",
     "Result",
     "SCHEMA_VERSION",
+    "configure_logging",
+    "asks_json",
     "display_width",
     "emit",
     "emit_hook",
     "emit_text",
+    "logger",
     "parse_flags",
     "refuse",
     "refuse_fault",

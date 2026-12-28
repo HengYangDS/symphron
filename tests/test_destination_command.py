@@ -71,6 +71,27 @@ class DestinationCommand(unittest.TestCase):
     def local(self, stamp):
         return datetime.fromisoformat(stamp).astimezone().isoformat(sep=" ")
 
+    def test_a_failed_mark_after_the_append_says_the_destination_was_recorded(self):
+        self.add_words(word("m-1", "把导出格式改成 CSV"))
+        self.ledgers.destination_mark.write_text('{"after":', encoding="utf-8")
+        code, out = self.run_cli(
+            "destination",
+            "set",
+            "--record",
+            "invented",
+            "--message",
+            "m-1",
+            "--none",
+            "acknowledgement",
+            "--agent",
+            "claude-code",
+            "--session",
+            "s-1",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("the destination was recorded", out)
+        self.assertEqual(len(self.stored()), 1)
+
     def test_set_records_an_item_destination(self):
         self.add_words(word("m-1", "把导出格式改成 CSV"))
         code, out = self.run_cli(

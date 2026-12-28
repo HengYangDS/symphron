@@ -62,6 +62,7 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    screen.configure_logging(sys.stderr)
     if argv[:2] in HOOKS:
         return _hook(argv[1])
     as_json = "--json" in argv
@@ -85,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     if words[:1] == ["record"]:
         return _record(tail)
     if words[:1] == ["destination"]:
-        return destination_command(tail, _home(), as_json, out=sys.stdout)
+        return destination_command(tail, _home(), out=sys.stdout)
     if words[:1] == ["item"]:
         return item_command(tail, _home(), out=sys.stdout)
     if words[:1] == ["entry"]:
@@ -183,7 +184,19 @@ def _record(argv: list[str]) -> int:
     record a later end date; `status` reports every record, its body's hashes and its items."""
     from symphron.record import BodyFault, RecordFault, declare, extend, states
 
-    as_json = "--json" in argv
+    as_json = screen.asks_json(
+        argv,
+        {
+            "--body",
+            "--name",
+            "--until",
+            "--budget",
+            "--scope",
+            "--session",
+            "--conversation",
+            "--record",
+        },
+    )
     usage = RECORD_USAGE
     if not argv or argv[0] not in ("init", "extend", "status", "import", "render"):
         return screen.refuse_usage("symphron record", argv, usage, as_json=as_json, out=sys.stdout)
@@ -382,7 +395,7 @@ def _install(argv: list[str]) -> int:
     """Plan by default; `--apply`, `--uninstall` or `--check` choose the operation."""
     from symphron import install as installer
 
-    as_json = "--json" in argv
+    as_json = screen.asks_json(argv, {"--reply-form", "--output-style"})
     usage = "usage: " + INSTALL_USAGE
     given = ["install", *argv]
     parsed = parse_flags(
@@ -417,7 +430,7 @@ def _install(argv: list[str]) -> int:
         if operation == "apply":
             report = installer.apply(Path.home(), _home(), reply_form=reply_form)
         elif operation == "uninstall":
-            report = installer.uninstall(_home())
+            report = installer.uninstall(_home(), Path.home())
         elif operation == "check":
             report = installer.check(
                 Path.home(),

@@ -313,7 +313,7 @@ class Install(InstallCase):
             "<!-- symphron:reply-form:end -->\n",
         )
         path.write_text(path.read_text(encoding="utf-8") + "\nMore text.\n", encoding="utf-8")
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(path.read_text(encoding="utf-8"), "Existing instructions.\nMore text.\n")
 
     def test_removal_ends_a_remainder_without_a_newline_with_one(self):
@@ -321,7 +321,7 @@ class Install(InstallCase):
         apply(self.home, self.state, reply_form=self.reply())
         path = self.home / CODEX_AGENTS
         path.write_text(path.read_text(encoding="utf-8") + "Tail without newline", encoding="utf-8")
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(
             path.read_text(encoding="utf-8"), "Existing instructions.\nTail without newline\n"
         )
@@ -331,7 +331,7 @@ class Install(InstallCase):
         apply(self.home, self.state, reply_form=self.reply())
         path = self.home / CODEX_AGENTS
         path.write_bytes(path.read_bytes() + b"\r\nMore\r\n")
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(path.read_bytes(), b"Line1\r\nLine2\r\nMore\r\n")
 
     def test_block_helpers_handle_empty_and_reversed_markers(self):
@@ -385,7 +385,7 @@ class Install(InstallCase):
         soul.symlink_to(target)
         apply(self.home, self.state, reply_form=self.reply())
         self.assertTrue(target.exists())
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertFalse(target.exists())
         self.assertTrue(soul.is_symlink())
         self.assertEqual(self.runs(), [])

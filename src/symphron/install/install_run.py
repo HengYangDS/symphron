@@ -50,7 +50,7 @@ class Run:
             self.started = True
 
     def _persist(self) -> None:
-        if not self.items:
+        if not self.items and not self.started:
             return
         self._start()
         payload = json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n"
@@ -96,6 +96,18 @@ class Run:
         self._persist()
         return data
 
+    def forget(self, path: Path) -> None:
+        """Drop an item this run did not change, with its backup."""
+        kept = []
+        for item in self.items:
+            if item["file"] == str(path):
+                if item["before"]:
+                    (self.root / item["before"]).unlink(missing_ok=True)
+            else:
+                kept.append(item)
+        self.items = kept
+        self._persist()
+
     def wrote(self, path: Path, written: bytes) -> None:
         """Record the hash of the exact bytes this run wrote, not whatever the file holds later."""
         for item in self.items:
@@ -109,7 +121,10 @@ class Run:
     def restore(self, item: dict) -> None:
         path = Path(item["file"])
         if item["before_exists"]:
-            atomic_bytes(path, (self.root / item["before"]).read_bytes(), item["mode"])
+            name = item.get("before")
+            if not isinstance(name, str) or not name or Path(name).name != name:
+                raise InstallFault(f"the manifest names a backup outside its run: {name!r}")
+            atomic_bytes(path, (self.root / name).read_bytes(), item["mode"])
         else:
             remove_created(path)
 

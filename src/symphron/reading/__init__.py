@@ -67,14 +67,15 @@ def _refuse_past_the_limit(text: str) -> None:
             depth -= 1
 
 
-def stage_file(path: Path, data: bytes) -> tuple[Path, Path]:
+def stage_file(path: Path, data: bytes, mode: int | None = None) -> tuple[Path, Path]:
     """Write data to a scratch file beside path, ready for os.replace(scratch, target), and return
     (target, scratch). The caller moves scratch onto target or removes it. A symbolic link is kept
     and the file it points to is written; an existing file keeps its permission bits and a new one
-    is private to its owner."""
+    is private to its owner, unless `mode` is given."""
     target = path.resolve() if path.is_symlink() else path
     target.parent.mkdir(parents=True, exist_ok=True)
-    mode = target.stat().st_mode & 0o7777 if target.exists() else 0o600
+    if mode is None and target.exists():
+        mode = target.stat().st_mode & 0o7777
     descriptor, scratch = tempfile.mkstemp(
         prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
     )
@@ -84,19 +85,20 @@ def stage_file(path: Path, data: bytes) -> tuple[Path, Path]:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(scratch_path, mode)
+        os.chmod(scratch_path, mode if mode is not None else 0o600)
     except BaseException:
         scratch_path.unlink(missing_ok=True)
         raise
     return target, scratch_path
 
 
-def replace_file(path: Path, data: bytes) -> None:
+def replace_file(path: Path, data: bytes, mode: int | None = None) -> None:
     """Replace a file's bytes in one step, so a reader sees the old bytes or the new. The bytes are
     on disk before they replace the old ones. A symbolic link is kept and the file it points to is
-    written; an existing file keeps its permission bits and a new one is private to its owner. On
-    any failure the old file stays and the scratch beside it is removed."""
-    target, scratch = stage_file(path, data)
+    written; an existing file keeps its permission bits and a new one is private to its owner,
+    unless `mode` is given. On any failure the old file stays and the scratch beside it is
+    removed."""
+    target, scratch = stage_file(path, data, mode)
     try:
         os.replace(scratch, target)
     except BaseException:

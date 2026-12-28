@@ -178,21 +178,26 @@ def _items(
 def _item_fields(
     lines: list[str], first: int, last: int, path: Path, event: str, *, strict: bool = True
 ) -> list[str]:
-    """The top-level fields of one list item: the text after the dash, and the lines indented two
-    spaces past the dash. A flow-style item is refused: this editor reads only block mappings; a
-    lenient scan skips it, since it names another program in an event this editor does not write."""
-    inline = lines[first][len(ITEM_INDENT) + 1 :].strip()
+    """The top-level fields of one list item: the text after the dash, and the lines at the column
+    of its first field, indented deeper to continue it. A flow-style item is refused: this editor
+    reads only block mappings; a lenient scan skips it, since it names another program in an event
+    this editor does not write."""
+    rest = lines[first][len(ITEM_INDENT) + 1 :]
+    inline = rest.strip()
     if inline[:1] in ("{", "["):
         if not strict:
             return []
         raise InstallFault(f"{path}'s `{event}` holds a flow-style item this editor cannot read")
     fields = [inline] if inline and not inline.startswith("#") else []
+    column = len(ITEM_INDENT) + 1 + len(rest) - len(rest.lstrip(" ")) if fields else None
     for line in lines[first + 1 : last]:
-        if not line.startswith(ITEM_INDENT + "  "):
+        stripped = line.lstrip(" ")
+        if not stripped.strip() or stripped.startswith("#"):
             continue
-        field = line[len(ITEM_INDENT) + 2 :]
-        stripped = field.lstrip()
-        if not stripped or stripped.startswith("#"):
+        indent = len(line) - len(stripped)
+        if column is None:
+            column = indent
+        if indent < column:
             continue
         if stripped[:1] in "{[":
             if not strict:
@@ -200,10 +205,10 @@ def _item_fields(
             raise InstallFault(
                 f"{path}'s `{event}` holds a flow-style item this editor cannot read"
             )
-        if field[:1] in (" ", "\t") and fields:
+        if indent > column and fields:
             fields[-1] += " " + stripped
         else:
-            fields.append(stripped if field[:1] in (" ", "\t") else field)
+            fields.append(stripped if indent > column else line[column:])
     return fields
 
 

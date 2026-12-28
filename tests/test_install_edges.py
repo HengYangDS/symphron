@@ -63,7 +63,7 @@ class DriftAndPreservation(InstallCase):
         apply(self.home, self.state)
         self.write(CLAUDE, '{"hooks":{"Stop":[]},"zeta":1}\n')
         before = (self.home / CLAUDE).read_bytes()
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         claude = next(item for item in report.files if item.file.endswith("settings.json"))
         self.assertEqual(claude.status, "mismatch")
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
@@ -117,7 +117,7 @@ class StateFolder(InstallCase):
         report = check(self.home, self.state)
         self.assertTrue(report.agents)
         with self.assertRaises(InstallFault):
-            uninstall(self.state)
+            uninstall(self.state, self.home)
 
 
 class ReplyFormVerdict(InstallCase):
@@ -154,7 +154,7 @@ class CreatedFolders(InstallCase):
         self.write(CLAUDE, {"hooks": {}})
         apply(self.home, self.state, reply_form=self.reply())
         self.assertTrue((self.home / CODEX_AGENTS).exists())
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertFalse((self.home / ".codex").exists())
         self.assertFalse((self.home / ".hermes").exists())
 
@@ -321,6 +321,35 @@ class ChatsFaultWaiting(InstallCase):
         self.assertIn("Hermes chats", [field.label for field in result.fields])
 
 
+class HermesPaddedDash(InstallCase):
+    def test_a_padded_dash_keeps_its_key_column(self):
+        text = (
+            "hooks:\n  pre_llm_call:\n    -   command: symphron hook hermes\n        timeout: 15\n"
+        )
+        found = hermes_hooks.states(
+            text,
+            self.home / "config.yaml",
+            ENTRIES["hermes"]["events"],
+            OURS.replace("claude-code", "hermes"),
+            TIMEOUT,
+        )
+        self.assertEqual(found["pre_llm_call"], "present")
+
+    def test_an_own_line_dash_keeps_its_key_column(self):
+        text = (
+            "hooks:\n  pre_llm_call:\n"
+            "    -\n        command: symphron hook hermes\n        timeout: 15\n"
+        )
+        found = hermes_hooks.states(
+            text,
+            self.home / "config.yaml",
+            ENTRIES["hermes"]["events"],
+            OURS.replace("claude-code", "hermes"),
+            TIMEOUT,
+        )
+        self.assertEqual(found["pre_llm_call"], "present")
+
+
 class ManifestPathConfined(InstallCase):
     def test_a_manifest_file_outside_the_install_targets_is_refused(self):
         apply(self.home, self.state)
@@ -340,7 +369,7 @@ class ManifestPathConfined(InstallCase):
                 manifest = json.loads(json.dumps(original))
                 manifest["items"][0]["file"] = str(victim)
                 manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-                report = uninstall(self.state)
+                report = uninstall(self.state, self.home)
                 self.assertTrue(
                     any(
                         item.file == str(victim) and item.status.startswith("refused:")
@@ -352,9 +381,41 @@ class ManifestPathConfined(InstallCase):
                     self.assertEqual(victim.read_text(encoding="utf-8"), "keep\n")
                 self.assertTrue(run.exists())
 
+    def test_a_manifest_rewritten_to_another_home_whole_is_refused(self):
+        apply(self.home, self.state)
+        fake = self.home.parent / "fake-home"
+        fake.mkdir()
+        (fake / ".claude").mkdir()
+        (fake / ".claude" / "settings.json").write_text("keep\n", encoding="utf-8")
+        run = next((self.state / "install").iterdir())
+        manifest_path = run / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for item in manifest["items"]:
+            item["file"] = item["file"].replace(str(self.home), str(fake), 1)
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = uninstall(self.state, self.home)
+        self.assertTrue(all(item.status.startswith("refused:") for item in report.files))
+        self.assertEqual((fake / ".claude" / "settings.json").read_text(encoding="utf-8"), "keep\n")
+        self.assertTrue(run.exists())
+
+    def test_a_manifest_backup_outside_its_run_is_refused(self):
+        apply(self.home, self.state)
+        outside = self.home.parent / "outside-backup"
+        outside.write_text("keep\n", encoding="utf-8")
+        run = next((self.state / "install").iterdir())
+        manifest_path = run / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        item = next(entry for entry in manifest["items"] if entry.get("before"))
+        item["before"] = "../../outside-backup"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = uninstall(self.state, self.home)
+        refused = [entry for entry in report.files if entry.file == item["file"]]
+        self.assertTrue(refused and refused[0].status.startswith("refused:"), report.files)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "keep\n")
+
     def test_the_uninstall_of_an_untampered_manifest_restores_everything(self):
         apply(self.home, self.state)
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertTrue(all(item.status == "restored" for item in report.files))
         self.assertEqual(self.runs(), [])
 
@@ -365,11 +426,16 @@ class CrlfDriftedBlock(InstallCase):
         text = f"head\r\n{begin}\nbody\n{end}\r\ntail\r\n"
         self.assertEqual(install_module._without_block(text), "head\r\ntail\r\n")
 
+    def test_crlf_inside_the_block_does_not_change_an_lf_file(self):
+        begin, end = install_module.BEGIN, install_module.END
+        text = f"head\n{begin}\nline1\r\nline2\n{end}\ntail\n"
+        self.assertEqual(install_module._without_block(text), "head\ntail\n")
+
     def test_a_crlf_file_stays_crlf_after_a_drifted_uninstall(self):
         apply(self.home, self.state, reply_form=self.reply("Speak plainly.\n"))
         path = self.home / CODEX_AGENTS
         path.write_bytes(path.read_bytes() + b"\r\nMore\r\n")
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertNotIn(b"\n", path.read_bytes().replace(b"\r\n", b""))
 
 
@@ -382,7 +448,7 @@ class MalformedManifestFolders(InstallCase):
         manifest["items"][0]["folders"] = [123]
         manifest["items"][1]["folders"] = "not-a-list"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertTrue(all(item.status == "restored" for item in report.files), report.files)
         self.assertEqual(self.runs(), [])
 
@@ -395,7 +461,7 @@ class MalformedManifestFolders(InstallCase):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["items"][0]["folders"] = [str(empty)]
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertTrue(empty.exists())
 
 

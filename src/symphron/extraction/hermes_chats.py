@@ -64,6 +64,7 @@ def hermes_chat(store: Path, session: str) -> str | None:
     return rows[0][0] if rows else None
 
 
+@primitives.stops_on_an_unexpected_shape
 def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
     """Every such chat in which a message was typed, how many were, and whether its session in use
     has the id of the person in it, without which it is not served. The rows counted are the ones

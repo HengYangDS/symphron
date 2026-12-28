@@ -33,3 +33,13 @@ def parse_flags(argv, *, flags=(), repeated=(), switches=(), dash_values=False):
             fields[flag] = value
         index += 2
     return fields, lists, chosen
+
+
+def asks_json(argv, value_flags):
+    """Whether `--json` is given as a switch, not as the value of a flag before it."""
+    index = 0
+    while index < len(argv):
+        if argv[index] == "--json":
+            return True
+        index += 2 if argv[index] in value_flags else 1
+    return False

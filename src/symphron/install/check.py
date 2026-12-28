@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
-from ..extraction import hermes_chats
+from ..extraction import UnknownFormat, hermes_chats
 from ..record import RecordFault
 from ..record import states as record_states
 from . import trust
@@ -210,7 +210,7 @@ def check(
     else:
         try:
             chats = [each for each in hermes_chats(store) if each[0] not in served or not each[2]]
-        except sqlite3.Error as fault:
+        except (sqlite3.Error, UnknownFormat) as fault:
             chats_fault = str(fault)
     runs = inspect.runs()
     record_fix = None

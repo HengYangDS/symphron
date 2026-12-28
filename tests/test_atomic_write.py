@@ -49,3 +49,18 @@ class OneWriter(unittest.TestCase):
             reading.replace_file(path, b"new\n")
         self.assertEqual(path.read_text(encoding="utf-8"), "old\n")
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["declared.json"])
+
+    def test_an_explicit_mode_is_set_before_the_replace(self):
+        path = self.root / "status" / "s.json"
+        reading.replace_file(path, b"{}\n", 0o640)
+        self.assertEqual(path.stat().st_mode & 0o7777, 0o640)
+
+    def test_a_failed_mode_change_leaves_the_old_file(self):
+        path = self.root / "declared.json"
+        path.write_text("old\n", encoding="utf-8")
+        with (
+            mock.patch.object(os, "chmod", side_effect=OSError("refused")),
+            self.assertRaises(OSError),
+        ):
+            reading.replace_file(path, b"new\n", 0o640)
+        self.assertEqual(path.read_text(encoding="utf-8"), "old\n")

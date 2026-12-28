@@ -303,6 +303,29 @@ class JsonAsValue(RunCase, unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(out.startswith("{"), out)
         self.assertIn("usage:", out)
+        for arguments in (
+            (
+                "destination",
+                "set",
+                "--record",
+                "invented",
+                "--message",
+                "--json",
+                "--none",
+                "acknowledgement",
+                "--agent",
+                "a",
+                "--session",
+                "s",
+            ),
+            ("record", "init", "--body", "--json", "--until", "2030-01-01"),
+            ("install", "--reply-form", "--json"),
+        ):
+            with self.subTest(arguments=arguments):
+                code, out = self.run_cli(*arguments)
+                self.assertEqual(code, 2, out)
+                self.assertFalse(out.startswith("{"), out)
+                self.assertIn("usage:", out)
 
 
 class DisplayWidth(unittest.TestCase):

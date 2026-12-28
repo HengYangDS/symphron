@@ -15,7 +15,7 @@ from hermes_store import SESSION, session, store
 
 from symphron.cli import main
 from symphron.delivery import handle_hermes
-from symphron.extraction import hermes_chat
+from symphron.extraction import UnknownFormat, hermes_chat
 from symphron.install import check
 from symphron.record import ConfigFault, Ledgers, add, adopt, entries, records
 
@@ -186,6 +186,13 @@ class HermesChats(unittest.TestCase):
         both.write_text(first.replace("2099", "2030") + second, encoding="utf-8")
         self.assertEqual(len(records(self.home, date(2031, 1, 2))), 2)
 
+    def test_an_unknown_display_kind_in_a_direct_chat_is_a_chats_fault(self):
+        hermes = self.root / ".hermes"
+        hermes.mkdir()
+        store(hermes, [chat()], [{"content": "?", "display_kind": "hologram"}])
+        report = check(self.root, self.home)
+        self.assertIn("hologram", report.chats_fault or "")
+
     def test_the_check_lists_the_chats_that_no_record_serves(self):
         hermes = self.root / ".hermes"
         hermes.mkdir()
@@ -235,6 +242,10 @@ class HermesChats(unittest.TestCase):
         self.assertEqual(len(check(self.root, self.home).chats), 3)
         with mock.patch("symphron.install.check.hermes_chats", side_effect=sqlite3.Error("odd")):
             self.assertEqual(check(self.root, self.home).chats_fault, "odd")
+        with mock.patch(
+            "symphron.install.check.hermes_chats", side_effect=UnknownFormat("odd shape")
+        ):
+            self.assertEqual(check(self.root, self.home).chats_fault, "odd shape")
         (hermes / "state.db").unlink()
         self.assertEqual(check(self.root, self.home).chats, ())
 

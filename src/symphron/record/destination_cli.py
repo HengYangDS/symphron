@@ -3,6 +3,7 @@ those that still have no destination."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from symphron import reading, screen
@@ -23,7 +24,7 @@ DESTINATION_USAGE = (
 )
 
 
-def command(argv: list[str], home: Path, as_json: bool, out) -> int:
+def command(argv: list[str], home: Path, out=None) -> int:
     """`symphron destination set`: record where one of the person's own typed messages stands in
     the body, or that it is not a request with a reason code. `symphron destination list`: apply
     the acknowledgement rule and report the own typed messages that still have no destination,
@@ -32,6 +33,11 @@ def command(argv: list[str], home: Path, as_json: bool, out) -> int:
         "usage: symphron destination set --record NAME --message ID (--item ITEM | --none REASON) "
         "--agent AGENT --session ID [--json]\n"
         "       symphron destination list [--record NAME] [--limit N] [--json]"
+    )
+    out = sys.stdout if out is None else out
+    as_json = screen.asks_json(
+        argv,
+        {"--record", "--message", "--item", "--none", "--agent", "--session", "--limit"},
     )
     if not argv or argv[0] not in ("set", "list"):
         return screen.refuse_usage("symphron destination", argv, usage, as_json=as_json, out=out)

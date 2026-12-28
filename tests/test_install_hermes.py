@@ -152,14 +152,14 @@ class HermesHooks(unittest.TestCase):
 
     def test_the_uninstall_restores_the_recorded_bytes(self):
         apply(self.home, self.state)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), FOREIGN)
 
     def test_the_uninstall_after_a_drift_removes_only_ours(self):
         apply(self.home, self.state)
         path = self.home / CONFIG
         path.write_text(self.text().replace("timeout: 180", "timeout: 240"), encoding="utf-8")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertEqual(self.text(), FOREIGN.replace("timeout: 180", "timeout: 240"))
         self.assertTrue(any(item.status == "mismatch" for item in report.files))
 
@@ -209,7 +209,7 @@ class HermesHooks(unittest.TestCase):
         text = self.text()
         self.assertLess(text.index(OURS), text.index("output_spill:"))
         self.assertIn("post_llm_call:", text)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(
             self.text(), "hooks:\n  pre_llm_call:\n  output_spill:\n    max_chars: 9\n"
         )
@@ -222,7 +222,7 @@ class HermesHooks(unittest.TestCase):
         self.write(original)
         apply(self.home, self.state)
         self.assertIn("post_llm_call:", self.text())
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_the_apply_keeps_a_block_followed_by_a_top_level_key(self):
@@ -234,7 +234,7 @@ class HermesHooks(unittest.TestCase):
         apply(self.home, self.state)
         text = self.text()
         self.assertLess(text.index("post_llm_call:"), text.index("terminal:"))
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_the_apply_leaves_a_flow_valued_neighbour_alone(self):
@@ -248,7 +248,7 @@ class HermesHooks(unittest.TestCase):
         text = self.text()
         self.assertIn("output_spill: {max_chars: 65536}", text)
         self.assertEqual(text.count(OURS), 3)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_the_uninstall_after_a_drift_keeps_a_comment_beside_our_entry(self):
@@ -258,7 +258,7 @@ class HermesHooks(unittest.TestCase):
             "      timeout: 15\n    # person note\n  output_spill:",
         ).replace("timeout: 180", "timeout: 360")
         self.write(drifted)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(
             self.text(),
             FOREIGN.replace(
@@ -274,7 +274,7 @@ class HermesHooks(unittest.TestCase):
             "      timeout: 15\n      # note about ours\n  output_spill:",
         ).replace("timeout: 180", "timeout: 360")
         self.write(drifted)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), FOREIGN.replace("timeout: 180", "timeout: 360"))
 
     def test_a_new_event_lands_after_a_comment_trailing_the_last_item(self):
@@ -287,7 +287,7 @@ class HermesHooks(unittest.TestCase):
         apply(self.home, self.state)
         text = self.text()
         self.assertLess(text.index("# note about pre"), text.index("post_llm_call:"))
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_the_uninstall_after_a_drift_leaves_no_hooks_key_it_created(self):
@@ -295,7 +295,7 @@ class HermesHooks(unittest.TestCase):
         self.write(original)
         apply(self.home, self.state)
         self.write(self.text() + "# drift\n")
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original + "# drift\n")
 
     def test_the_check_reports_hermes_like_the_other_agents(self):
@@ -318,7 +318,7 @@ class HermesHooks(unittest.TestCase):
         self.assertEqual(text.count(OURS), 3)
         self.assertIn("post_llm_call:", text)
         self.assertTrue(text.startswith(original))
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_a_quoted_event_key_is_recognized(self):
@@ -331,7 +331,7 @@ class HermesHooks(unittest.TestCase):
         apply(self.home, self.state)
         self.assertEqual(self.text().count(OURS), 3)
         self.assertIn('"pre_llm_call":', self.text())
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_the_check_names_another_tool_under_a_quoted_event_key(self):
@@ -355,7 +355,7 @@ class HermesHooks(unittest.TestCase):
         text = self.text()
         self.assertIn(written, text)
         self.write(text.replace(written, edited, 1) + "terminal:\n  timeout: 9\n")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertEqual(
             self.text(),
             "hooks:\n  pre_llm_call:\n    - command: 'other-tool pre'\n      timeout: 3\n"
@@ -398,7 +398,7 @@ class HermesHooks(unittest.TestCase):
             "  on_session_end:\n"
             "    - command: 'symphron hook hermes'\n      timeout: 15\n",
         )
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.text(), original)
 
     def test_an_entry_without_a_timeout_is_stale(self):

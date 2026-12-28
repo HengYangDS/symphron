@@ -118,7 +118,7 @@ def context_of(
                 news.insert(0, f"## Changed in record {name}: this is how these items stand now")
             if shown is not None:
                 named = {ident for ident, mark in held.items() if before.get(ident) != mark}
-                shown = sorted(set(shown) | named)
+                shown = sorted((set(shown) | named) & read.ids)
         said = _said(trouble, waiting, news)
         # the budget is the items'; the rest is short and has nothing to fall back on
         fits = _units(_said(news)) <= budget and _units(said) <= most - _units(frame) - 1

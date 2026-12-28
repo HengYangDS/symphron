@@ -50,7 +50,7 @@ class DriftUninstall(InstallCase):
             {"hooks": [{"type": "command", "command": "other-tool"}]}
         )
         (self.home / CLAUDE).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         after = json.loads((self.home / CLAUDE).read_text(encoding="utf-8"))
         self.assertIn("Stop", after.get("hooks", {}))
         self.assertEqual(after["hooks"]["Stop"], [])
@@ -75,7 +75,7 @@ class UnreadableState(InstallCase):
         self.assertTrue(runs)
         (runs[0] / "manifest.json").chmod(0)
         try:
-            report = uninstall(self.state)
+            report = uninstall(self.state, self.home)
         finally:
             (runs[0] / "manifest.json").chmod(0o600)
         self.assertTrue(any("interrupted" in each.status for each in report.files))

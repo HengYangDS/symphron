@@ -2,6 +2,7 @@
 
 import io
 import json
+import logging
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,7 +22,7 @@ from symphron.record import (
     view,
     word_key,
 )
-from symphron.screen import Result, display_width, wrap
+from symphron.screen import Result, display_width, logs, wrap
 
 
 class LayoutAndLogs(unittest.TestCase):
@@ -33,6 +34,13 @@ class LayoutAndLogs(unittest.TestCase):
     def test_zero_width_joiner_counts_the_joined_character_as_no_width(self):
         self.assertEqual(display_width("👩\u200d💻"), 2)
         self.assertEqual(display_width("\ufe0f"), 0)
+
+    def test_a_human_log_record_stays_on_one_line(self):
+        record = logging.LogRecord("symphron", logging.INFO, __file__, 1, "a\nb", (), None)
+        record.note = "x\ny"
+        line = logs._Formatter(True).format(record)
+        self.assertNotIn("\n", line)
+        self.assertIn("a\\nb", line)
 
     def test_a_refused_result_with_a_reserved_key_is_refused_by_the_document(self):
         from symphron.screen import Problem, document
@@ -164,7 +172,7 @@ class DestinationOrder(unittest.TestCase):
         self.add(0, "late", "2026-12-20T09:00:00.000Z")
         self.add(1, "early", "2026-12-01T08:00:00.000Z")
         out = io.StringIO()
-        code = destination_command(["list", "--limit", "1"], self.home, True, out=out)
+        code = destination_command(["list", "--limit", "1", "--json"], self.home, out=out)
         self.assertEqual(code, 0)
         data = json.loads(out.getvalue())
         self.assertEqual([m["message_id"] for m in data["messages"]], ["early"])
@@ -185,9 +193,9 @@ class DestinationOrder(unittest.TestCase):
                     "a",
                     "--session",
                     "s",
+                    "--json",
                 ],
                 self.home,
-                True,
                 out=out,
             )
         self.assertEqual(code, 1)

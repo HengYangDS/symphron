@@ -64,12 +64,12 @@ class Skills(InstallCase):
         self.assertEqual(self.skills_of(report, "claude-code")["symphron-record"], "would replace")
         apply(self.home, self.state)
         self.assertEqual(path.read_text(encoding="utf-8"), skill_text("symphron-record"))
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(path.read_text(encoding="utf-8"), "Older guidance.\n")
 
     def test_an_uninstall_removes_the_skill_files_and_folders_it_created(self):
         apply(self.home, self.state)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         for agent in ("claude-code", "codex"):
             for name in SKILLS:
                 with self.subTest(agent=agent, skill=name):
@@ -82,7 +82,7 @@ class Skills(InstallCase):
         kept = self.skill_path("claude-code", "symphron-record").parent
         kept.mkdir(parents=True)
         apply(self.home, self.state)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertTrue(kept.exists())
         self.assertFalse(self.skill_path("claude-code", "symphron-closeout").parent.exists())
 
@@ -101,11 +101,27 @@ class Skills(InstallCase):
                 other = self.skill_path(agent, "symphron-closeout")
                 self.assertEqual(other.read_text(encoding="utf-8"), skill_text("symphron-closeout"))
 
+    def test_a_refused_skill_write_is_forgotten_from_the_manifest(self):
+        path = self.skill_path("claude-code", "symphron-record")
+        path.parent.mkdir(parents=True)
+        path.write_text("Older guidance.\n", encoding="utf-8")
+        path.parent.chmod(0o500)
+        self.addCleanup(lambda: path.parent.exists() and path.parent.chmod(0o700))
+        report = apply(self.home, self.state)
+        refused = [
+            item for item in report.agents if item.name == "skill" and item.file == str(path)
+        ]
+        self.assertTrue(refused and refused[0].status.startswith("refused:"), refused)
+        path.parent.chmod(0o700)
+        path.unlink()
+        uninstall(self.state, self.home)
+        self.assertFalse(path.exists())
+
     def test_a_skill_the_person_edited_is_reported_and_kept(self):
         apply(self.home, self.state)
         path = self.skill_path("claude-code", "symphron-record")
         path.write_text(path.read_text(encoding="utf-8") + "\nMy note.\n", encoding="utf-8")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         line = next(item for item in report.files if item.file == str(path))
         self.assertEqual(line.status, "mismatch")
         self.assertTrue(path.exists())

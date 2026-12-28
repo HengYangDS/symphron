@@ -105,7 +105,7 @@ class UnknownKind(InstallCase):
         path = self.home / CLAUDE
         path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
         before = path.read_bytes()
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         statuses = [item.status for item in report.files]
         self.assertTrue(
             any(status.startswith("refused: ") and "mystery" in status for status in statuses),
@@ -135,7 +135,7 @@ class BlockDrift(InstallCase):
         apply(self.home, self.state, reply_form=self.reply())
         path = self.write(CODEX_AGENTS, "my own words\n")
         before = path.stat()
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         after = path.stat()
         status = next(item.status for item in report.files if item.file == str(path))
         self.assertEqual(status, "mismatch")
@@ -147,7 +147,7 @@ class EmptyHooks(InstallCase):
         self.write(CLAUDE, {"hooks": {}, "outputStyle": "kept"})
         before = (self.home / CLAUDE).read_bytes()
         apply(self.home, self.state)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual((self.home / CLAUDE).read_bytes(), before)
 
 

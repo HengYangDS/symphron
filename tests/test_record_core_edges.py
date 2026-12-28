@@ -157,7 +157,6 @@ class DestinationErrors(Base):
                 "s",
             ],
             self.home,
-            False,
             out=out,
         )
         self.assertEqual(code, 1, out.getvalue())

@@ -169,7 +169,7 @@ class UninstallFaults(unittest.TestCase):
         broken.pop("kind")
         Path(broken["file"]).write_text("{}\n", encoding="utf-8")
         (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         statuses = {item.file: item.status for item in report.files}
         self.assertTrue(statuses[broken["file"]].startswith("refused:"), statuses)
         self.assertEqual(statuses[other["file"]], "restored")
@@ -179,7 +179,7 @@ class UninstallFaults(unittest.TestCase):
         apply(self.home, self.state)
         run = next((self.state / "install").iterdir())
         (run / "manifest.json").write_text('{"run": "broken"}\n', encoding="utf-8")
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertTrue(
             any(
                 item.file.endswith("manifest.json") and "interrupted" in item.status

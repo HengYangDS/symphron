@@ -216,6 +216,16 @@ class Held(LaterPromptCase):
         (self.home / "held" / "claude-code" / f"{SESSION}.json").write_text("", encoding="utf-8")
         self.assertIn("This replaces any earlier projection.", self.ask())
 
+    def test_a_departed_item_is_not_named_beside_a_later_one(self):
+        self.edit(add, "T-8", level="task", fields=FIELDS)
+        self.assertIn("- T-8 ", self.ask())
+        self.edit(set_state, "T-8", state="done")
+        self.assertIn("No longer in force here: T-8 (done)", self.ask())
+        self.edit(add, "T-9", level="task", fields=[*FIELDS, "Relations=serves T-8"])
+        news = self.ask()
+        self.assertIn("- T-9 ", news)
+        self.assertNotIn("(serves T-8)", news)
+
     def test_an_item_that_arrived_as_news_is_named_on_a_later_items_line(self):
         self.edit(add, "T-5", level="task", fields=FIELDS)
         self.assertIn("- T-5 ", self.ask())

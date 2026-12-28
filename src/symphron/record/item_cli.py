@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from symphron import screen
-from symphron.screen import Field, Result, parse_flags
+from symphron.screen import Field, Result, asks_json, parse_flags
 
 from .. import reading
 from .config import ConfigFault
@@ -47,16 +47,6 @@ ITEM_USAGE = (
 
 def _entry_value(entry: dict) -> str:
     return f"{entry['id']} v{entry['version']} {entry['action']} ({entry['state']})"
-
-
-def _asks_json(argv: list[str], value_flags: set[str]) -> bool:
-    """Whether `--json` is given as a switch, not as the value of a flag before it."""
-    index = 0
-    while index < len(argv):
-        if argv[index] == "--json":
-            return True
-        index += 2 if argv[index] in value_flags else 1
-    return False
 
 
 def command(argv: list[str], home: Path, out=None) -> int:
@@ -101,7 +91,7 @@ def command(argv: list[str], home: Path, out=None) -> int:
     value_flags = {flag for action in takes for flag in takes[action]} | {
         flag for flags in repeated.values() for flag in flags
     }
-    as_json = _asks_json(argv, value_flags)
+    as_json = asks_json(argv, value_flags)
     if not argv or argv[0] not in takes:
         return screen.refuse_usage("symphron item", argv, usage, as_json=as_json, out=out)
     action, args = argv[0], argv[1:]

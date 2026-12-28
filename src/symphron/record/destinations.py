@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 class DestinationFault(Exception):
     """A destination that cannot be recorded: the message, item or reason it names is not there."""
 
+    def __init__(self, message="", *, impact=None):
+        super().__init__(message)
+        self.impact = impact
+
 
 def needs_destination(word: dict) -> bool:
     """Only the person's own typed messages need a destination; control answers and relayed or
@@ -207,11 +211,23 @@ class Mark:
             except OSError as error:
                 if error.errno not in (errno.EPERM, errno.EXDEV, errno.ENOTSUP, errno.EOPNOTSUPP):
                     raise
-                # no hard links here: install the complete scratch file under the mark's name,
-                # leaving a complete mark as it is and replacing only an empty one
-                if path.exists() and not self._empty(path):
-                    return
-                os.replace(scratch_path, path)
+                # no hard links here: create the mark exclusively and write it; a complete mark
+                # another writer made stays, and an empty mark an interrupted write left is
+                # replaced
+                try:
+                    exclusive = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    if not self._empty(path):
+                        return
+                    path.unlink(missing_ok=True)
+                    try:
+                        exclusive = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    except FileExistsError:
+                        return
+                with os.fdopen(exclusive, "wb") as out:
+                    out.write(content)
+                    out.flush()
+                    os.fsync(out.fileno())
         finally:
             scratch_path.unlink(missing_ok=True)
 
@@ -345,7 +361,14 @@ def set_destination(
         "at": now,
     }
     append(ledgers.destinations, [entry], wait=conventions()["ledger"]["lock_wait_seconds"])
-    mark(ledgers)
+    try:
+        mark(ledgers)
+    except (DestinationFault, OSError) as error:
+        raise DestinationFault(
+            f"the destination was recorded, but the destination mark could not be written "
+            f"({error})",
+            impact="the destination was recorded, but the destination mark could not be written",
+        ) from None
     return entry
 
 

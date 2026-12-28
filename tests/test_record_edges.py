@@ -181,6 +181,34 @@ class DestinationMark(unittest.TestCase):
             )
             self.assertEqual([p.name for p in Path(folder).iterdir() if p.name.startswith(".")], [])
 
+    def test_the_no_link_fallback_creates_the_mark_exclusively(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            append(ledgers.words, [word("m-1", "one")])
+            with (
+                mock.patch(
+                    "symphron.record.destinations.os.link",
+                    side_effect=OSError(errno.EPERM, "no hard links"),
+                ),
+                mock.patch(
+                    "symphron.record.destinations.os.replace",
+                    side_effect=AssertionError("replace"),
+                ),
+            ):
+                destinations.mark(ledgers)
+            self.assertEqual(destinations.Mark(ledgers).read(), 1)
+
+    def test_the_no_link_fallback_leaves_a_complete_mark(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledgers = Ledgers(Path(folder))
+            ledgers.destination_mark.write_text('{"after": 0}\n', encoding="utf-8")
+            with mock.patch(
+                "symphron.record.destinations.os.link",
+                side_effect=OSError(errno.EPERM, "no hard links"),
+            ):
+                destinations.Mark(ledgers).write(5)
+            self.assertEqual(destinations.Mark(ledgers).read(), 0)
+
     def test_an_empty_mark_from_an_interrupted_write_is_replaced_whole(self):
         with tempfile.TemporaryDirectory() as folder:
             ledgers = Ledgers(Path(folder))

@@ -164,9 +164,10 @@ def _without_block(text: str) -> str:
         return text
     if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
-    before = text[: text.index(BEGIN)].rstrip("\r\n")
-    after = text[text.index(END) + len(END) :].lstrip("\r\n")
-    newline = "\r\n" if "\r\n" in text else "\n"
+    start, end = text.index(BEGIN), text.index(END) + len(END)
+    before = text[:start].rstrip("\r\n")
+    after = text[end:].lstrip("\r\n")
+    newline = "\r\n" if "\r\n" in text[:start] + text[end:] else "\n"
     remainder = f"{before}{newline}{after}" if before else after
     if remainder and not remainder.endswith("\n"):
         remainder += newline
@@ -325,6 +326,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                     atomic_text(path, wanted)
                     run.wrote(path, wanted.encode("utf-8"))
                 except (InstallFault, OSError) as fault:
+                    run.forget(path)
                     results.append(
                         {"name": "skill", "file": str(path), "status": f"refused: {fault}"}
                     )
@@ -378,8 +380,30 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
     )
 
 
-def uninstall(state: Path) -> UninstallReport:
-    """Remove what every recorded run wrote and check each file against its recorded hash."""
+def target_home(value: object) -> Path | None:
+    """The home a manifest path lies under, when it names one of the install's targets."""
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        return None
+    path = Path(value)
+    for target in _TARGETS:
+        if path.parts[-len(target.parts) :] == target.parts:
+            return Path(*path.parts[: -len(target.parts)])
+    return None
+
+
+def _backup_name(item: dict) -> str | None:
+    """The backup file name an item names, refusing any name that leaves its run directory."""
+    name = item.get("before")
+    if name is not None and (
+        not isinstance(name, str) or not name or Path(name).name != name or name in (".", "..")
+    ):
+        raise InstallFault(f"the manifest names a backup outside its run: {name!r}")
+    return name
+
+
+def uninstall(state: Path, home: Path) -> UninstallReport:
+    """Remove what every recorded run wrote and check each file against its recorded hash; every
+    path must be under `home`, the home the run was applied to."""
     runs = Inspect(Path(), state).runs()
     if not runs:
         raise InstallFault(f"no installation run is recorded under {state / 'install'}")
@@ -395,28 +419,13 @@ def uninstall(state: Path) -> UninstallReport:
             continue
         drift = False
 
-        def target_home(value: object) -> Path | None:
-            if not isinstance(value, str):
-                return None
-            path = Path(value)
-            if not path.is_absolute():
-                return None
-            for target in _TARGETS:
-                if path.parts[-len(target.parts) :] == target.parts:
-                    return Path(*path.parts[: -len(target.parts)])
-            return None
-
-        homes = {
-            target_home(item.get("file")) for item in manifest["items"] if isinstance(item, dict)
-        }
-        homes.discard(None)
-        expected_home = next(iter(homes)) if len(homes) == 1 else None
         for item in manifest["items"]:
             named = item.get("file") if isinstance(item, dict) else None
             try:
                 path = Path(item["file"])
-                if expected_home is None or target_home(item["file"]) != expected_home:
+                if target_home(item["file"]) != home:
                     raise InstallFault(f"{item['file']} is not under the install's home")
+                _backup_name(item)
                 result = _remove_item(run, item, path)
             except Exception as error:
                 drift = True
@@ -436,18 +445,17 @@ def uninstall(state: Path) -> UninstallReport:
                 shutil.rmtree(run)
             except OSError as error:
                 files.append(FileReport(file=str(run), status=f"refused: {error}"))
-    return UninstallReport(
-        runs=tuple(path.name for path in runs if path.exists()),
-        files=tuple(files),
-    )
+    left = tuple(path.name for path in runs if path.exists())
+    return UninstallReport(runs=left, files=tuple(files))
 
 
 def _before_had_hooks(run: Path, item: dict) -> bool:
     """Whether the document before the run held a `hooks` key of its own, even an empty one."""
-    if not item.get("before"):
+    name = _backup_name(item)
+    if not name:
         return False
     try:
-        earlier = reading.loads((run / item["before"]).read_text(encoding="utf-8"))
+        earlier = reading.loads((run / name).read_text(encoding="utf-8"))
     except OSError, ValueError:
         return False
     return isinstance(earlier, dict) and "hooks" in earlier
@@ -455,10 +463,11 @@ def _before_had_hooks(run: Path, item: dict) -> bool:
 
 def _before_event_keys(run: Path, item: dict) -> tuple[str, ...]:
     """The hook event keys the document had before the run, even with an empty list."""
-    if not item.get("before"):
+    name = _backup_name(item)
+    if not name:
         return ()
     try:
-        earlier = reading.loads((run / item["before"]).read_text(encoding="utf-8"))
+        earlier = reading.loads((run / name).read_text(encoding="utf-8"))
     except OSError, ValueError:
         return ()
     hooks = earlier.get("hooks") if isinstance(earlier, dict) else None
@@ -468,14 +477,14 @@ def _before_event_keys(run: Path, item: dict) -> tuple[str, ...]:
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
     if not path.exists():
         if item["before_exists"]:
-            atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+            atomic_bytes(path, (run / _backup_name(item)).read_bytes(), item["mode"])
         return {"file": str(path), "status": "restored"}
     current = sha256(path.read_bytes())
     if item["before_exists"] and current == item["before_sha256"]:
         return {"file": str(path), "status": "restored"}
     if item.get("after_sha256") and current == item["after_sha256"]:
         if item["before_exists"]:
-            atomic_bytes(path, (run / item["before"]).read_bytes(), item["mode"])
+            atomic_bytes(path, (run / _backup_name(item)).read_bytes(), item["mode"])
             digest = sha256(path.read_bytes())
             status = "restored" if digest == item["before_sha256"] else "mismatch"
             return {

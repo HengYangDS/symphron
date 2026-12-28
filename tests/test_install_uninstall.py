@@ -13,14 +13,14 @@ class Uninstall(InstallCase):
     def test_the_uninstall_restores_the_recorded_hashes(self):
         before = self.digest(CLAUDE), self.digest(CODEX_HOOKS)
         apply(self.home, self.state)
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertEqual((self.digest(CLAUDE), self.digest(CODEX_HOOKS)), before)
         self.assertTrue(all(item.status == "restored" for item in report.files))
         self.assertEqual(self.runs(), [])
 
     def test_the_uninstall_removes_the_blocks_and_the_files_it_created(self):
         apply(self.home, self.state, reply_form=self.reply())
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertFalse((self.home / CODEX_AGENTS).exists())
         self.assertFalse((self.home / HERMES_SOUL).exists())
 
@@ -29,7 +29,7 @@ class Uninstall(InstallCase):
         (self.home / CLAUDE).write_bytes(text.encode("utf-8"))
         before = self.digest(CLAUDE)
         apply(self.home, self.state)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(self.digest(CLAUDE), before)
 
     def test_the_uninstall_reports_a_file_changed_after_installation(self):
@@ -37,7 +37,7 @@ class Uninstall(InstallCase):
         changed = self.read(CLAUDE)
         changed["outputStyle"] = "someone-else"
         self.write(CLAUDE, changed)
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         claude = next(item for item in report.files if item.file.endswith("settings.json"))
         self.assertEqual(claude.status, "mismatch")
         self.assertEqual(self.read(CLAUDE)["outputStyle"], "someone-else")
@@ -48,7 +48,7 @@ class Uninstall(InstallCase):
         dead = self.state / "install" / "20260101T000000Z-1"
         dead.mkdir(parents=True)
         apply(self.home, self.state)
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertTrue(any("interrupted" in item.status for item in report.files))
         self.assertEqual(self.runs(), ["20260101T000000Z-1"])
         self.assertEqual(report.runs, ("20260101T000000Z-1",))
@@ -58,7 +58,7 @@ class Uninstall(InstallCase):
         document = self.read(CODEX_HOOKS)
         document["other"] = "drift"
         self.write(CODEX_HOOKS, document)
-        uninstall(self.state)
+        uninstall(self.state, self.home)
         self.assertEqual(
             self.read(CODEX_HOOKS)["hooks"],
             {"SessionStart": [{"hooks": [{"type": "command", "command": "other-tool start"}]}]},
@@ -67,7 +67,7 @@ class Uninstall(InstallCase):
     def test_a_created_file_that_is_already_gone_is_released(self):
         apply(self.home, self.state, reply_form=self.reply())
         (self.home / CODEX_AGENTS).unlink()
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         codex = next(item for item in report.files if item.file.endswith("AGENTS.md"))
         self.assertEqual(codex.status, "restored")
         self.assertFalse((self.home / HERMES_SOUL).exists())
@@ -79,7 +79,7 @@ class Uninstall(InstallCase):
         before = (self.home / CODEX_HOOKS).read_bytes()
         apply(self.home, self.state)
         (self.home / CODEX_HOOKS).write_bytes(before)
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         codex = next(item for item in report.files if item.file.endswith("hooks.json"))
         self.assertEqual(codex.status, "restored")
         self.assertEqual((self.home / CODEX_HOOKS).read_bytes(), before)
@@ -87,7 +87,7 @@ class Uninstall(InstallCase):
 
     def test_the_uninstall_report_names_only_the_runs_that_remain(self):
         apply(self.home, self.state)
-        report = uninstall(self.state)
+        report = uninstall(self.state, self.home)
         self.assertEqual(report.runs, ())
         self.assertEqual(self.runs(), [])
 
