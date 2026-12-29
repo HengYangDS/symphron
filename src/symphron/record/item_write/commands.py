@@ -247,7 +247,9 @@ def split(
         seen: set[str] = set()
         for child in children:
             _check_id(child)
-            if child in items or child in seen:
+            if child in seen:
+                raise ItemFault(f"item {child} is given twice")
+            if child in items:
                 raise ItemFault(f"item {child} already exists")
             seen.add(child)
         rules = conventions()["body"]

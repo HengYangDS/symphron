@@ -149,6 +149,13 @@ class BatchDuplicates(unittest.TestCase):
                 kind=EntryKind(key=word_key, rules=rows.WORDS_ROW, alias=True),
                 aliases=["done-1"],
             ),
+            lambda: append(self.path, [word()], lock_held=True, wait=5),
+            lambda: append(
+                self.path,
+                [{"kind": "question", "message_id": "q-1"}],
+                kind=words_kind,
+                aliases=["done-1"],
+            ),
         ):
             with self.subTest(call=call), self.assertRaises(ValueError):
                 call()

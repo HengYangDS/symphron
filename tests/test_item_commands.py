@@ -299,6 +299,14 @@ class Split(Base):
                     split(self.ledgers, self.body, by=self.by, now=NOW, **bad)
         self.assertEqual(list(load(self.ledgers)), ["T-1"])
 
+    def test_split_names_a_repeated_child_as_given_twice(self):
+        self.add(id="T-1")
+        with self.assertRaisesRegex(ItemFault, "twice"):
+            split(self.ledgers, self.body, id="T-1", into=["T-2", "T-2"], by=self.by, now=NOW)
+        self.add(id="T-2")
+        with self.assertRaisesRegex(ItemFault, "already exists"):
+            split(self.ledgers, self.body, id="T-1", into=["T-2", "T-3"], by=self.by, now=NOW)
+
 
 class Adopt(Base):
     def setUp(self):

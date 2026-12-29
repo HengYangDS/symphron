@@ -249,6 +249,15 @@ class DestinationCommand(unittest.TestCase):
         code, out = self.run_cli("destination", "list", "--record", "other")
         self.assertEqual(code, 1)
         self.assertIn("other", out)
+        code, out = self.run_cli("destination", "list", "--limit", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("usage:", out)
+
+    def test_a_configuration_fault_on_list_says_no_listing_was_produced(self):
+        (self.home / "config.toml").write_text("not toml", encoding="utf-8")
+        code, out = self.run_cli("destination", "list")
+        self.assertEqual(code, 1)
+        self.assertIn("no listing was produced", out)
 
     def expired(self):
         (self.home / "config.toml").write_text(

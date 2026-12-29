@@ -59,7 +59,7 @@ def command(argv: list[str], home: Path, out=None) -> int:
         return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
     if "--limit" in fields:
         raw = fields["--limit"]
-        if not (raw.isascii() and raw.isdigit()):
+        if not (raw.isascii() and raw.isdigit()) or int(raw) < 1:
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=out)
         limit = int(raw)
     from .registry import in_force, in_force_records
@@ -71,7 +71,8 @@ def command(argv: list[str], home: Path, out=None) -> int:
         else:
             declared = in_force_records(home)
     except ConfigFault as fault:
-        return screen.refuse_fault(name, fault, "nothing changed", as_json=as_json, out=out)
+        impact = "no destination was recorded" if sub == "set" else "no listing was produced"
+        return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)
     now = reading.now_stamp()
     try:
         if sub == "set":

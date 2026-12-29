@@ -204,6 +204,36 @@ class ClaudeCodeButtons(unittest.TestCase):
             [("u-1", "own", None)],
         )
 
+    def test_a_later_actions_call_with_no_ask_withdraws_an_earlier_offer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.jsonl"
+            asked = assistant(
+                "a-1",
+                tool(
+                    "mcp__ccd_turn__wrap_up",
+                    {"ask": "Pick one", "actions": [{"label": "Yes"}]},
+                    tool_id="toolu_1",
+                ),
+            )
+            withdrawn = assistant(
+                "a-2",
+                tool(
+                    "mcp__ccd_turn__wrap_up",
+                    {"actions": [{"label": "Yes"}]},
+                    tool_id="toolu_2",
+                ),
+            )
+            typed = user("Yes", "u-1", origin={"kind": "human"})
+            path.write_text(
+                "\n".join(json.dumps(record) for record in (asked, withdrawn, typed)) + "\n",
+                encoding="utf-8",
+            )
+            read = read_claude_code(path)
+        self.assertEqual(
+            [(m.message_id, m.source, m.control) for m in read.messages],
+            [("u-1", "own", None)],
+        )
+
     def test_buttons_with_a_question_that_is_not_text_stop_the_run(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "session.jsonl"

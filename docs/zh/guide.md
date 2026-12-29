@@ -150,7 +150,7 @@ fix     fix the fault named above, then run the command again
 }
 ```
 
-在终端上，frame 的值按终端宽度换行，状态带颜色；输出接到管道时不带颜色，也不换行、不截断。`--version` 和 `convention` 的文本输出不变，加 `--json` 时多给一个文档，分别带 `version` 或 `text`。不属于结果的诊断写到标准错误：终端上是可读的一行，管道上每行一个 JSON 对象，可以用 `LOG_FORMAT=human` 或 `LOG_FORMAT=json` 指定。
+在终端上，frame 的值按终端宽度换行，状态带颜色；输出接到管道时不带颜色，也不换行、不截断。`--version` 和 `convention` 的文本输出不变，加 `--json` 时多给一个文档，分别带 `version` 或 `text`。
 
 ## 平时怎么用
 

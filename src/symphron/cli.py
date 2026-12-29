@@ -62,7 +62,6 @@ def _home() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    screen.configure_logging(sys.stderr)
     if argv[:2] in HOOKS:
         return _hook(argv[1])
     as_json = "--json" in argv

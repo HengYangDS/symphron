@@ -184,6 +184,15 @@ def _pinned(path: Path, seen: tuple[list[tuple[str, dict]], int], size: int) -> 
     return (lines, last) == (len(committed), own) and size >= covered
 
 
+def _aliased_entries(entries: list[dict], aliases: list[str | None], kind: EntryKind) -> None:
+    """Refuse an alias list not one per entry, or an alias for an entry the kind gives no identity:
+    nothing could settle against it."""
+    if len(aliases) != len(entries):
+        raise ValueError("aliases must name one alias per entry")
+    if any(a is not None and kind.key(e) is None for e, a in zip(entries, aliases, strict=True)):
+        raise ValueError("an alias needs an entry the kind gives an identity")
+
+
 def verify(path: Path) -> int:
     """The number of lines of an intact ledger; a fault, including lines after the head, raises
     LedgerFault."""
@@ -253,6 +262,8 @@ def append(
     already present)."""
     if seen is not None and prepare is not None:
         raise ValueError("append cannot take seen with prepare")
+    if lock_held and wait is not None:
+        raise ValueError("append cannot take wait with lock_held")
     if kind is not None and (key is not None or same is not None):
         raise ValueError("append cannot take kind with key or same")
     if kind is None and same is not None and key is None:
@@ -262,8 +273,8 @@ def append(
     if aliases is not None and (kind is None or not kind.alias or kind.prefix is None):
         raise ValueError("append cannot take aliases without a kind that uses them")
     aliases = list(aliases) if aliases is not None else None
-    if aliases is not None and prepare is None and len(aliases) != len(batch := list(batch)):
-        raise ValueError("aliases must name one alias per entry")
+    if aliases is not None and prepare is None:
+        _aliased_entries(batch := list(batch), aliases, kind)
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
@@ -300,8 +311,8 @@ def append(
             _write_head(path, 0, GENESIS)
         prev, count = (committed[-1][0] if committed else GENESIS), len(committed)
         entries = list(prepare([entry for _, entry in committed]) if prepare is not None else batch)
-        if aliases is not None and len(aliases) != len(entries):
-            raise ValueError("aliases must name one alias per entry")
+        if aliases is not None:
+            _aliased_entries(entries, aliases, kind)
         new, present = ([] if kind is not None else entries), 0
         if kind is not None:
             index = _Committed(path, committed, kind)

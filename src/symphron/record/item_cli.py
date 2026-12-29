@@ -112,7 +112,11 @@ def command(argv: list[str], home: Path, out=None) -> int:
     try:
         record = in_force(home, fields["--record"])
     except ConfigFault as fault:
-        return screen.refuse_fault(name, fault, "nothing changed", as_json=as_json, out=out)
+        impact = {
+            "list": "no listing was produced",
+            "show": "nothing was printed",
+        }.get(action, "nothing changed")
+        return screen.refuse_fault(name, fault, impact, as_json=as_json, out=out)
     now = reading.now_stamp()
     ledgers, body = record["ledgers"], record["body"]
     try:

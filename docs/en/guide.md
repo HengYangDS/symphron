@@ -150,7 +150,7 @@ With `--json`, standard output holds that one JSON object and nothing else: `sch
 }
 ```
 
-On a terminal, a frame's values wrap to the terminal width and its state is coloured; in a pipe it is plain text, unwrapped and uncut. `--version` and `convention` keep their text output, and with `--json` add a document carrying `version` or `text`. Diagnostics that are not a result go to standard error: readable on a terminal, one JSON object per line in a pipe, with `LOG_FORMAT=human` or `LOG_FORMAT=json` choosing the form.
+On a terminal, a frame's values wrap to the terminal width and its state is coloured; in a pipe it is plain text, unwrapped and uncut. `--version` and `convention` keep their text output, and with `--json` add a document carrying `version` or `text`.
 
 ## Daily use
 
