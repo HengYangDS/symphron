@@ -392,9 +392,9 @@ class Words(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_a_missing_ledger_with_a_head_naming_a_last_line_is_a_fault(self):
-        from symphron.record import record
+        from symphron.record import chain
 
-        record._write_head(self.path, 0, "0" * 64)
+        chain._write_head(self.path, 0, "0" * 64)
         with self.assertRaises(LedgerFault):
             verify(self.path)
 
@@ -530,11 +530,11 @@ class Carry(unittest.TestCase):
         }
 
     def test_a_crash_inside_the_first_append_leaves_a_whole_append(self):
-        from symphron.record import record, word_key
+        from symphron.record import chain, word_key
 
-        first = record._line(record.GENESIS, self.row("written, head not", record="rec-0"))
+        first = chain._line(chain.GENESIS, self.row("written, head not", record="rec-0"))
         self.path.write_bytes(first)
-        record._write_head(self.path, 0, record.GENESIS)  # the head a first append writes first
+        chain._write_head(self.path, 0, chain.GENESIS)  # the head a first append writes first
         self.assertEqual(
             append(self.path, [self.row("this turn", record="rec-1")], key=word_key), (1, 0)
         )
@@ -542,11 +542,11 @@ class Carry(unittest.TestCase):
         self.assertEqual(self.path.with_name(self.path.name + ".uncommitted").read_bytes(), first)
 
     def test_a_fresh_ledger_has_its_head_before_its_first_line(self):
-        from symphron.record import record, word_key
+        from symphron.record import chain, word_key
 
         append(self.path, [self.row("one")], key=word_key)
-        self.assertTrue(record._head_path(self.path).exists())
-        self.assertEqual(record.verify(self.path), 1)
+        self.assertTrue(chain._head_path(self.path).exists())
+        self.assertEqual(verify(self.path), 1)
 
     def test_the_scanner_is_not_started_past_the_deadline(self):
         import time
