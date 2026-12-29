@@ -73,6 +73,37 @@ class ExpiredDeadline(HookCase):
         self.assertFalse((self.ledgers / "cursors").exists())
 
 
+class KilledUpdate(HookCase):
+    def test_an_update_killed_while_reading_is_finished_by_a_later_update(self):
+        from unittest import mock
+
+        import test_extract_claude_code as claude_code
+
+        from symphron.record import entries
+
+        record = {"ledgers": self.ledgers, "sessions": []}
+        source = delivery_sources.ClaudeCodeSource(self.transcript, frozenset())
+        with mock.patch.object(delivery_sources, "read_claude_code", side_effect=SystemExit(137)):
+            with self.assertRaises(SystemExit):
+                source.update(record, SESSION, time.monotonic() + 30)
+        other = self.transcript.parent / "other.jsonl"
+        other.write_text(
+            json.dumps(
+                claude_code.user(
+                    "A later word.", "u-2", origin={"kind": "human"}, promptSource="typed"
+                )
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        delivery_sources.ClaudeCodeSource(other, frozenset()).update(
+            record, "other", time.monotonic() + 30
+        )
+        words = [entry["text"] for entry in entries(self.ledgers / "words.jsonl")]
+        self.assertIn("Keep the public API unchanged.", words)
+        self.assertIn("A later word.", words)
+
+
 class AppliedFailure(HookCase):
     def test_a_failed_acknowledgement_rule_is_reported_with_what_was_read(self):
         from unittest import mock

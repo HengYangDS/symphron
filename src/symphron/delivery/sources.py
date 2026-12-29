@@ -163,6 +163,12 @@ class ClaudeCodeSource:
                 return size - (cursor.offset if cursor and cursor.offset <= size else 0), held(
                     cursor
                 )
+            if cursor is None:
+                # the client may kill this hook while it reads; a cursor at the start leaves the
+                # record for the next update of the record to read, and claims nothing stored
+                session_state.write_json(
+                    ledgers.cursor(file), {"path": str(file)} | Cursor().as_dict()
+                )
             found = read_claude_code(file, cursor, deadline=_read_deadline(deadline))
             if found.unreadable_lines:
                 raise UnknownFormat(f"{found.unreadable_lines} lines are not readable JSON")

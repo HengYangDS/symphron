@@ -305,7 +305,7 @@ class Incremental(Reach):
         self.assertEqual(self.status()["behind"], 0)
         self.assertEqual(sorted(self.words()), sorted(f"Message {n}." for n in range(40)))
 
-    def test_a_store_stopped_by_its_limit_leaves_the_cursor_where_it_was(self):
+    def test_a_store_stopped_by_its_limit_leaves_the_cursor_at_the_start(self):
         from symphron.record import record
 
         self.write(FIRST, [said(f"Message {n}.", f"u-{n}") for n in range(3)])
@@ -317,10 +317,10 @@ class Incremental(Reach):
         size = self.record_of(FIRST).stat().st_size
         with mock.patch.object(record, "redact_texts", side_effect=one):
             self.run_hook("Stop")
-            self.assertIsNone(self.cursor())
+            self.assertEqual(self.cursor()["offset"], 0)
             self.assertEqual((self.status()["behind"], len(self.words())), (size, 1))
             self.run_hook("Stop")
-            self.assertIsNone(self.cursor())
+            self.assertEqual(self.cursor()["offset"], 0)
             self.assertEqual((self.status()["behind"], len(self.words())), (size, 2))
             self.run_hook("Stop")
         self.assertEqual(len(self.words()), 3)
