@@ -3,8 +3,8 @@
 ## Purpose
 
 How every symphron command presents its result: a human frame for a person at a terminal and a
-JSON document for a program, derived from one result value; how a refusal is stated; how the hook
-commands write the client protocol; and how diagnostics are logged.
+JSON document for a program, derived from one result value; how a refusal is stated; and how the
+hook commands write the client protocol.
 
 ## Requirements
 
