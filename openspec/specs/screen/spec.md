@@ -161,8 +161,8 @@ deliver and SHALL always exit 0.
 
 ### Requirement: Only the screen package writes the screen
 
-Screen output and logs SHALL be written only by the `screen` capability package; every other
-module SHALL hand it a result value.
+Screen output SHALL be written only by the `screen` capability package; every other module
+SHALL hand it a result value.
 
 #### Scenario: Another module writes the screen directly
 
