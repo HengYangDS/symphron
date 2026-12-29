@@ -264,6 +264,8 @@ class ClaudeCodeRecord:
                     if isinstance(item, dict) and isinstance(item.get(control["question"]), str)
                 ]
                 self.offered = None  # a newer question withdraws buttons offered before it
+            elif asks.get(control["question"]) is None:
+                self.offered = None  # no question, no box: any earlier offer is gone too
             else:
                 options = asks.get(control["options"]) or []
                 labels = (
@@ -518,9 +520,8 @@ class ClaudeCodeRecord:
                 )
             questions = [q.get(control["question"]) for q in listed]
         else:
+            # the tool takes actions without an ask and draws no box then: nothing was shown
             question = asks.get(control["question"])
-            if asks.get(control["options"]) and question is None:
-                raise UnknownFormat(f"{control['tool']} was called with actions but no question")
             questions = [] if question is None else [question]
         if not all(isinstance(q, str) and q.strip() for q in questions):
             raise UnknownFormat(f"{control['tool']} was called with a question that is not text")

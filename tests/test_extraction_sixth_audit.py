@@ -10,6 +10,7 @@ from unittest import mock
 
 from hermes_store import SESSION as HERMES_SESSION
 from hermes_store import STEER_CLOSE, STEER_OPEN, append, clarify, response, session, store
+from test_extract_claude_code import user
 from test_extraction_fourth_edges import reply
 from test_questions import assistant, text, tool
 
@@ -190,11 +191,24 @@ class HermesChatCounts(unittest.TestCase):
 
 
 class ClaudeCodeButtons(unittest.TestCase):
-    def test_buttons_with_actions_and_no_question_stop_the_run(self):
+    def test_buttons_with_actions_and_no_question_show_nothing_and_offer_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "session.jsonl"
+            call = assistant("a-1", tool("mcp__ccd_turn__wrap_up", {"actions": [{"label": "Yes"}]}))
+            typed = user("Yes", "u-1", origin={"kind": "human"})
+            path.write_text(json.dumps(call) + "\n" + json.dumps(typed) + "\n", encoding="utf-8")
+            self.assertEqual(read_claude_code_questions(path).questions, [])
+            read = read_claude_code(path)
+        self.assertEqual(
+            [(m.message_id, m.source, m.control) for m in read.messages],
+            [("u-1", "own", None)],
+        )
+
+    def test_buttons_with_a_question_that_is_not_text_stop_the_run(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "session.jsonl"
             record = assistant(
-                "a-1", tool("mcp__ccd_turn__wrap_up", {"actions": [{"label": "Yes"}]})
+                "a-1", tool("mcp__ccd_turn__wrap_up", {"ask": 0, "actions": [{"label": "Yes"}]})
             )
             path.write_text(json.dumps(record) + "\n", encoding="utf-8")
             with self.assertRaises(UnknownFormat) as raised:
