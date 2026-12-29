@@ -135,37 +135,6 @@ The human frame SHALL write colour only when the stream is a terminal, `NO_COLOR
 - **WHEN** the stream is a terminal and either `NO_COLOR` is set or `TERM` is `dumb`
 - **THEN** no ANSI escape appears
 
-### Requirement: Diagnostics are structured logs on standard error
-
-Diagnostics that are not a result SHALL go to standard error through Python's `logging`,
-configured once in the presentation module: human-readable on a terminal, one JSON object per line
-otherwise, with `LOG_FORMAT` (`human` or `json`) overriding and other values ignored. Levels SHALL
-be error, warn, info and debug, info by default and debug set by the caller. Records SHALL carry
-structured attributes, never a secret value, and a result SHALL never be logged.
-
-#### Scenario: A pipe gets JSON lines
-
-- **WHEN** a record is written while standard error is a pipe
-- **THEN** standard error holds one JSON object on one line with the level, logger, message and
-  the record's attributes
-
-#### Scenario: A terminal gets a readable record
-
-- **WHEN** a record is written while standard error is a terminal
-- **THEN** standard error holds one human-readable line
-
-#### Scenario: `LOG_FORMAT` overrides the stream
-
-- **WHEN** `LOG_FORMAT` is `human` with standard error a pipe, or `json` with standard error a
-  terminal
-- **THEN** the record uses the named form; any other `LOG_FORMAT` value leaves the stream to
-  decide
-
-#### Scenario: Configuring twice keeps one handler
-
-- **WHEN** the logger is configured more than once
-- **THEN** one handler is attached to the logger and a record is written once
-
 ### Requirement: The hook commands write the client protocol object
 
 `symphron hook claude-code`, `codex` and `hermes` SHALL write the client's own protocol object to
