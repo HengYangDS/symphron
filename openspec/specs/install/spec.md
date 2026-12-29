@@ -22,7 +22,7 @@ touch, per agent, and SHALL write nothing.
 #### Scenario: An agent whose configuration is absent
 
 - **WHEN** an agent's configuration file does not exist
-- **THEN** the plan reports the agent as absent and would write nothing for it
+- **THEN** the plan reports the agent as absent and would write no hook entry or skill for it, while a reply form it is given is still planned for that agent's block file
 
 ### Requirement: The install writes only what it owns
 
