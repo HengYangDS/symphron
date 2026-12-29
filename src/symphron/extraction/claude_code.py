@@ -447,8 +447,6 @@ class ClaudeCodeRecord:
                 source, evidence = "other", "marked as generated"
             else:
                 source, evidence = "pending", "no origin stated"
-        elif queued and not contradict:
-            evidence += "; sent while the agent worked"
 
         if source == "other" or text.lstrip().startswith(self.prefixes):
             primitives.leave_out(
@@ -460,6 +458,8 @@ class ClaudeCodeRecord:
             return None
         if others:
             evidence += f"; {others} content block(s) that are not text"
+        if queued and not contradict and source is not None:
+            evidence += "; sent while the agent worked"
         if source == "relayed":
             sender = (record.get("origin") or {}).get("from")
             if not isinstance(sender, str) or not sender.strip():

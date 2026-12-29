@@ -28,7 +28,7 @@ from ..items import (
     repository_root,
     require_ledger,
 )
-from ..record import append, committed_entries, conventions, entries, ledger_lock
+from ..record import LedgerFault, append, committed_entries, conventions, entries, ledger_lock
 from ..state import Reading, reading_entry, reading_key
 from ..view import label_reads_back, parse_body
 
@@ -362,8 +362,8 @@ def _discard_before_commit(ledgers: Ledgers, original: Path, body_path: Path, da
     imported. A backup whose body cannot be put back is kept."""
     try:
         committed, _ = committed_entries(ledgers.items)
-    except OSError, ValueError, Exception:
-        committed = []
+    except LedgerFault, OSError:
+        return
     if committed:
         return
     try:

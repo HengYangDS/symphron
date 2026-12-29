@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from .paths import real
 from .record import conventions, entries
 from .rows import Row, check_row, positive
-from .state import is_reading_row
+from .state import READING_ROW, is_reading_row
 
 if TYPE_CHECKING:
     from .ledgers import Ledgers
@@ -111,6 +111,13 @@ def _item_rules(entry: dict, label: str, fault: type[Exception]) -> None:
         isinstance(k, str) and k and isinstance(v, str) for k, v in fields.items()
     ):
         raise fault(f"{label} has fields that are not label and text pairs")
+    from .view import label_reads_back
+
+    for k, v in fields.items():
+        if any(ch in v for ch in LINE_BREAKS):
+            raise fault(f"{label} has a field value with a line break")
+        if not label_reads_back(k):
+            raise fault(f"{label} has a field label the body cannot read back: {k!r}")
     if rules["reading_label"] in fields:
         raise fault(f"{label} holds its reading in the item entry")
     if rules.get("applies_label") in fields:
@@ -150,6 +157,10 @@ def load(ledgers: Ledgers) -> dict[str, dict]:
     seen: dict[str, int] = {}
     for number, entry in enumerate(entries(ledgers.items), start=1):
         if entry.get("kind") != "item":
+            if entry.get("kind") is None and any(
+                name in entry for name in ("id", "version", "level", "state", "fields", "action")
+            ):
+                raise ItemFault(f"item entry line {number} has no kind")
             continue
         checked(entry, f"line {number}")
         ident, version = entry["id"], entry["version"]
@@ -238,6 +249,7 @@ def latest_readings(rows: Iterable[dict]) -> dict[str, tuple[int, str]]:
             raise ItemFault(
                 f"a readings entry lacks its entry or version (or its text): {sorted(entry)}"
             )
+        check_row(entry, f"a readings entry for {ident!r} v{version}", READING_ROW, ItemFault)
         if ident not in found or version > found[ident][0]:
             found[ident] = (version, text)
     return found

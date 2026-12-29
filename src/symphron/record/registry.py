@@ -19,7 +19,7 @@ from .item_write import adopt, start
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .ledgers import Ledgers
 from .paths import real
-from .record import LedgerBusy, LedgerFault, RewrittenWords, entries
+from .record import LedgerBusy, LedgerFault, RewrittenWords
 from .state import StateFault
 from .view import BodyFault, body_defects, items_of, parse_body
 
@@ -403,14 +403,6 @@ def declare(
         raise RecordFault(
             f"the ledger folder {ledgers} already holds items; choose another `--name`"
         )
-    readings_ledger = ledgers.readings
-    if readings_ledger.exists():
-        try:
-            list(entries(readings_ledger))
-        except (LedgerFault, OSError) as error:
-            raise RecordFault(
-                f"the readings ledger {readings_ledger} cannot be read ({error})"
-            ) from None
     try:
         ledgers.folder.mkdir(parents=True, exist_ok=True)
         reading.replace_file(config, encoded)

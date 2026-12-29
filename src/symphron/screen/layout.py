@@ -48,7 +48,8 @@ def _cells(text):
 
 
 def _char_width(char):
-    if unicodedata.combining(char) or unicodedata.category(char) in ("Mn", "Me", "Cf"):
+    category = unicodedata.category(char)
+    if unicodedata.combining(char) or category in ("Mn", "Me", "Cf", "Cc"):
         return 0
     return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
 

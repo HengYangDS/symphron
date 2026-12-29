@@ -50,7 +50,10 @@ class Run:
             self.started = True
 
     def _persist(self) -> None:
-        if not self.items and not self.started:
+        if not self.items:
+            if self.started and self.root.exists():
+                shutil.rmtree(self.root)
+            self.started = False
             return
         self._start()
         payload = json.dumps({"run": self.name, "items": self.items}, indent=2) + "\n"

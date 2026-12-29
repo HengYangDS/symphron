@@ -17,6 +17,7 @@ from .. import reading
 from . import hermes_hooks
 from .faults import InstallFault
 from .fileio import atomic_bytes, atomic_text, read_text, remove_created, sha256
+from .hooks_json import with_entries, without_entries
 from .inspect import (
     BEGIN,
     BLOCKS,
@@ -43,82 +44,6 @@ _TARGETS = (
     *(Path(relative) for relative in BLOCKS.values()),
     *(Path(SKILL_FOLDERS[agent]) / name / "SKILL.md" for agent in SKILL_FOLDERS for name in SKILLS),
 )
-
-
-def _with_entries(document: dict, agent: str, events: list[str]) -> dict:
-    for event in events:
-        matcher = ENTRIES[agent]["events"][event]
-        # An entry of this agent declared another way would run beside the one written now; the
-        # declared entry replaces it at this event.
-        document, _ = _without_entries(document, agent, [event])
-        hooks = _hooks_of(document)
-        entry = {"type": "command", "command": command(agent), "timeout": TIMEOUT}
-        group: dict = {"hooks": [entry]}
-        if matcher:
-            group = {"matcher": matcher, **group}
-        hooks.setdefault(event, []).append(group)
-    return document
-
-
-def _hooks_of(document: dict) -> dict:
-    """The document's `hooks` object, created in the document when absent."""
-    if "hooks" not in document:
-        document["hooks"] = {}
-    hooks = document["hooks"]
-    if not isinstance(hooks, dict):
-        raise InstallFault("the `hooks` value is not an object")
-    return hooks
-
-
-def _without_entries(
-    document: dict,
-    agent: str,
-    events: list[str],
-    *,
-    keep_empty_hooks: bool = False,
-    keep_events: tuple[str, ...] = (),
-) -> tuple[dict, bool]:
-    """The document with Symphron's entries at these events removed, and whether any was removed.
-    A group that held none of them keeps its entries, even an empty list or an empty hooks list."""
-    hooks = document.get("hooks")
-    if not isinstance(hooks, dict):
-        return document, False
-    changed = False
-    for event in events:
-        groups = hooks.get(event)
-        if not isinstance(groups, list):
-            continue
-        kept = []
-        removed = False
-        for group in groups:
-            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-                kept.append(group)
-                continue
-            entries = group["hooks"]
-            remaining = [
-                entry
-                for entry in entries
-                if not (isinstance(entry, dict) and entry.get("command") == command(agent))
-            ]
-            if len(remaining) == len(entries):
-                kept.append(group)
-            elif remaining:
-                group["hooks"] = remaining
-                kept.append(group)
-                removed = True
-            else:
-                removed = True
-        if removed:
-            changed = True
-            if kept:
-                hooks[event] = kept
-            elif event in keep_events:
-                hooks[event] = []
-            else:
-                hooks.pop(event, None)
-    if changed and not hooks and not keep_empty_hooks:
-        document.pop("hooks", None)
-    return document, changed
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -148,14 +73,15 @@ def _text_of(path: Path, data: bytes) -> str:
 def _with_block(text: str, body: str) -> str:
     if BEGIN in body or END in body:
         raise InstallFault("the reply-form file contains a Symphron marker")
-    block = f"{BEGIN}\n{body.strip()}\n{END}"
     state = block_state(text)
     if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    block = newline.join([BEGIN, *body.strip().splitlines(), END])
     if state == "present":
         return text[: text.index(BEGIN)] + block + text[text.index(END) + len(END) :]
-    base = text.rstrip("\n")
-    return (base + "\n\n" if base else "") + block + "\n"
+    base = text.rstrip("\r\n")
+    return (base + newline * 2 if base else "") + block + newline
 
 
 def _without_block(text: str) -> str:
@@ -290,7 +216,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                 if not added:
                     results.append({"name": agent, "file": str(path), "status": "present"})
                     continue
-                wanted = _with_entries(copy.deepcopy(document), agent, added)
+                wanted = with_entries(copy.deepcopy(document), agent, added)
             except InstallFault as fault:
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
@@ -316,6 +242,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
             for name in SKILLS:
                 path = skill_path(home, agent, name)
                 wanted = skill_text(name)
+                written = False
                 try:
                     if path.exists() and read_text(path) == wanted:
                         results.append({"name": "skill", "file": str(path), "status": "present"})
@@ -324,13 +251,15 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                     folders = [p for p in (base.parent.parent, base.parent) if not p.exists()]
                     run.record(path, kind="skill", agent=agent, added=[name], folders=folders)
                     atomic_text(path, wanted)
-                    run.wrote(path, wanted.encode("utf-8"))
+                    written = True
                 except (InstallFault, OSError) as fault:
-                    run.forget(path)
+                    if not written:
+                        run.forget(path)
                     results.append(
                         {"name": "skill", "file": str(path), "status": f"refused: {fault}"}
                     )
                     continue
+                run.wrote(path, wanted.encode("utf-8"))
                 results.append({"name": "skill", "file": str(path), "status": "written"})
         if body is not None:
             for carrier, relative in BLOCKS.items():
@@ -505,12 +434,13 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
         }
     original = None
     if kind == "hooks":
-        document, changed = _without_entries(
+        document, changed = without_entries(
             copy.deepcopy(read_json(path)),
             item["agent"],
             item["added"],
             keep_empty_hooks=_before_had_hooks(run, item),
             keep_events=_before_event_keys(run, item),
+            single=True,
         )
         if not changed:
             return {

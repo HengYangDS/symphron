@@ -233,7 +233,7 @@ def _scalar(text: str, where: str) -> str | None:
                 return "".join(out)
             out.append(value[index])
             index += 1
-        return None
+        raise InstallFault(f"{where} has an unterminated quoted value")
     if value[0] == '"':
         index = 1
         while index < len(value):
@@ -244,7 +244,7 @@ def _scalar(text: str, where: str) -> str | None:
                 break
             index += 1
         else:
-            return None
+            raise InstallFault(f"{where} has an unterminated quoted value")
         rest = value[index + 1 :].strip()
         if rest and not rest.startswith("#"):
             raise InstallFault(f"{where} has text after its quoted value: {value!r}")
@@ -272,7 +272,7 @@ def _fields_of(fields: list[str], path: Path, event: str) -> dict[str, str | Non
     parsed: dict[str, str | None] = {}
     for field in fields:
         if field.strip().startswith("-"):
-            continue
+            raise InstallFault(f"{path}'s `{event}` holds an item field this editor cannot read")
         key, colon, tail = field.partition(":")
         name = key.strip().strip("'\"")
         if not colon or not name:
@@ -446,7 +446,7 @@ def without_entries(
             continue
         key, first, stop, own = _own_spans(lines, begin, end, path, spots, event, command)
         removed = 0
-        for start, last in reversed(own):
+        for start, last in reversed(own[:1]):
             removed += last - start
             del lines[start:last]
         if event in created and not any(line.strip() for line in lines[first : stop - removed]):

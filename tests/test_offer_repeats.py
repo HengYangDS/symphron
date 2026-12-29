@@ -203,7 +203,8 @@ class OfferRepeats(unittest.TestCase):
 
     def test_times_are_compared_as_times(self):
         for stamp, source in {
-            "2031-01-02T03:01:00Z": "control",
+            "2031-01-02T03:01:00Z": "own",
+            "2031-01-02T03:01:00.001Z": "control",
             "2031-01-01T19:02:00.000-08:00": "control",
             "2031-01-02T11:00:30.000+08:00": "own",
             "2031-01-02T03:00:59Z": "own",

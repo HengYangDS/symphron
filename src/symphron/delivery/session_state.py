@@ -14,7 +14,6 @@ from pathlib import Path
 
 from symphron import reading
 
-from ..extraction import conventions
 from ..record.registry import local_time
 
 
@@ -201,12 +200,14 @@ def _status(record: dict, session: str) -> dict | None:
 
 
 def _may_still_run(started: object, now: str) -> bool:
-    """Whether an update is younger than the time a client gives the hook that runs it."""
+    """Whether an update is younger than its own time limit."""
+    from .sources import update_limit
+
     try:
         age = datetime.fromisoformat(now) - datetime.fromisoformat(started)
     except TypeError, ValueError:
         return False
-    return abs(age.total_seconds()) < conventions()["hook"]["timeout_seconds"]
+    return abs(age.total_seconds()) <= update_limit()
 
 
 def trouble(

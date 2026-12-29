@@ -343,8 +343,8 @@ def _said(
             raise UnknownFormat(msg)
         holder = min((copy["session"] for copy in copies), key=depth)
         kept = [copy for copy in copies if copy["session"] == holder]
-        standing = [copy for copy in kept if copy["standing"]]
-        chosen = (standing or kept)[-1]
+        standing = any(copy["standing"] for copy in copies)
+        chosen = ([copy for copy in kept if copy["standing"]] or kept)[-1]
         if session is not None and holder == session and chosen["uid"] in (prior or ()):
             for copy in kept:
                 if counted(copy):

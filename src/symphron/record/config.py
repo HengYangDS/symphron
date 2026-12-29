@@ -75,6 +75,19 @@ def _day(value, name: str) -> dt.date:
     )
 
 
+def _inline_record(text: str) -> bool:
+    """Whether the text declares `record` as an inline array instead of [[record]] tables."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("["):
+            return False
+        if re.match(r"^record\s*=", stripped):
+            return True
+    return False
+
+
 def _inside_one_another(one: Path, other: Path) -> bool:
     return one == other or other in one.parents or one in other.parents
 
@@ -99,6 +112,10 @@ def records(home: Path, today: dt.date, text: str | None = None) -> list[dict]:
         raise ConfigFault(f"{path} is not valid TOML ({error})") from None
     if not (isinstance(tables, list) and all(isinstance(t, dict) for t in tables)):
         raise ConfigFault(f"{path}: `record` must be a list of [[record]] tables")
+    if _inline_record(text):
+        raise ConfigFault(
+            f"{path}: `record` must be written as [[record]] tables, not an inline array"
+        )
     found, served, ledgers_of, scopes_of = [], {}, {}, []
     conversed: dict[str, str] = {}
     chatted: dict[str, str] = {}

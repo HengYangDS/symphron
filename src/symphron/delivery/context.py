@@ -54,10 +54,10 @@ def _fitted(record: dict, read: RecordRead, budget: int, room: int) -> Projectio
             name=record["name"],
             record=read,
         )
-        over = _units(projection.text) - room
-        if over <= 0 or projection.exceeded:
+        units = _units(projection.text)
+        if units <= room or projection.exceeded or budget <= 0:
             return projection
-        budget -= over
+        budget = budget * room // units
 
 
 def context_of(

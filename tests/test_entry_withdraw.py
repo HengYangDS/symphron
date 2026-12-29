@@ -192,7 +192,6 @@ class WithdrawLedger(LedgerCase):
         with self.assertRaises(DestinationFault):
             set_destination(
                 self.ledgers,
-                Path(self.folder.name) / "body.md",
                 message="rec-w1",
                 item=None,
                 none="acknowledgement",

@@ -167,7 +167,6 @@ class DestinationErrors(Base):
         with self.assertRaises(destinations.DestinationFault):
             set_destination(
                 self.ledgers,
-                self.body,
                 message="m-1",
                 item="G-1",
                 none=None,

@@ -56,7 +56,6 @@ class LaterPromptCase(HookCase):
         for _, word in destinations.undestined(self.ledgers):
             destinations.set_destination(
                 self.ledgers,
-                self.body,
                 message=word["message_id"],
                 item="T-1",
                 none=None,

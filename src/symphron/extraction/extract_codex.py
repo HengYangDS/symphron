@@ -172,6 +172,8 @@ class _CodexWalk:
                 )
                 if not isinstance(self.thread, str) or not self.thread:
                     raise UnknownFormat("session header without a thread id")
+                if self.parent is not None and not (isinstance(self.parent, str) and self.parent):
+                    raise UnknownFormat("session header with a fork parent that is not a thread id")
                 self.source = _codex_thread_source(payload.get("source"), criteria)
             elif self.parent and not self.parent_header_seen and payload.get("id") == self.parent:
                 self.parent_header_seen = True
@@ -289,12 +291,12 @@ class _CodexWalk:
             sha = _fingerprint(text)
             waiting = self.awaiting.get(turn)
             if waiting:
-                if waiting[0] != sha:
+                if sha not in waiting:
                     raise UnknownFormat(
                         f"turn {turn}: completed user message {found} matches no message "
                         "handed to the model as the user's text"
                     )
-                waiting.popleft()
+                waiting.remove(sha)
                 if not waiting:
                     del self.awaiting[turn]
             else:

@@ -180,7 +180,6 @@ def command(argv: list[str], home: Path, out=None) -> int:
                         ("text", done["text"]),
                     ),
                 )
-                return screen.emit(result, as_json=as_json, out=out)
             elif action == "state":
                 entries = [
                     set_state(ledgers, body, id=ident, state=fields["--state"], by=by, now=now)
@@ -189,11 +188,12 @@ def command(argv: list[str], home: Path, out=None) -> int:
                 entries = [withdraw(ledgers, body, id=ident, by=by, now=now)]
             else:
                 entries = list(split(ledgers, body, id=ident, into=lists["--into"], by=by, now=now))
-            result = Result(
-                command=name,
-                fields=tuple(Field("item", _entry_value(entry)) for entry in entries),
-                keys=(("items", entries),),
-            )
+            if action != "read":
+                result = Result(
+                    command=name,
+                    fields=tuple(Field("item", _entry_value(entry)) for entry in entries),
+                    keys=(("items", entries),),
+                )
     except (
         ItemFault,
         LedgerFault,

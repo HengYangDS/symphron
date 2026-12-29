@@ -97,7 +97,6 @@ def label_reads_back(label: str) -> bool:
 def parse_body(text: str) -> list[Item]:
     rules = conventions()["body"]
     heading = re.compile(rules["heading"])
-    grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
     labelled, bold_grammar = _grammar(rules)
     bold_any = re.compile(r"^- \*\*([^*]+?)\*\*\s*[—:：]\s*(.*)$")
     item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(\s|$)")
@@ -105,14 +104,17 @@ def parse_body(text: str) -> list[Item]:
     ids: set[str] = set()
     current: Item | None = None
     opened: str | None = None  # the field an indented line continues
-    fenced = False
+    fence: str | None = None  # the marker that opened a fenced block
     for number, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
-        if stripped.startswith(("```", "~~~")):
-            fenced, opened = not fenced, None
+        marker = re.match(r"^(`{3,}|~{3,})", stripped)
+        if fence is not None:
+            if marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence):
+                fence, opened = None, None
             continue
-        if fenced:
+        if marker:
+            fence, opened = marker.group(1), None
             continue
         if item_line.match(line):
             opened = None
@@ -159,11 +161,11 @@ def parse_body(text: str) -> list[Item]:
                 value = colon.group(2).lstrip()
             if "\x00" in label or "\x00" in value:
                 raise BodyFault(f"line {number} has a NUL byte in a field")
-            if label in grammar and label in current.fields:
+            if label in current.fields:
                 raise BodyFault(f"line {number} gives {label} a second time for {current.id}")
             if label == rules["reading_label"] and not value.strip():
                 raise BodyFault(f"line {number} gives {current.id} an empty reading")
-            current.fields.setdefault(label, value.rstrip())
+            current.fields[label] = value.rstrip()
             opened = label
         elif current is not None and opened is not None and line.strip():
             # a field's value continued on the next line, as a wrapped sentence is
@@ -477,7 +479,7 @@ def read_record(
     except ValueError, OSError, RuntimeError:
         cwd_path = None
     prompt_paths = [] if no_directory else (_prompt_paths(prompt, cwd_path) if prompt else [])
-    scoped = no_directory or bool(cwd_text) or bool(prompt and prompt.strip())
+    scoped = no_directory or cwd_path is not None or bool(prompt and prompt.strip())
 
     def applies_here(ident: str) -> bool:
         return not scoped or _selects(loaded[ident].get("applies"), anchor, cwd_path, prompt_paths)

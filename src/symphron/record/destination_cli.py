@@ -11,7 +11,6 @@ from symphron.screen import Field, Result, parse_flags
 
 from .config import ConfigFault
 from .destinations import DestinationFault, listing, set_destination
-from .items import BodyFault
 from .paths import local_stamp
 from .record import LedgerBusy, LedgerFault
 from .rows import moment
@@ -79,7 +78,6 @@ def command(argv: list[str], home: Path, out=None) -> int:
             record = declared[0]
             entry = set_destination(
                 record["ledgers"],
-                record["body"],
                 message=fields["--message"],
                 item=fields.get("--item"),
                 none=fields.get("--none"),
@@ -108,7 +106,7 @@ def command(argv: list[str], home: Path, out=None) -> int:
                             "text": flat,
                         }
                     )
-            messages.sort(key=lambda message: moment(message["timestamp"], "a word", LedgerFault))
+            messages.sort(key=lambda message: moment(message["timestamp"], "a word", StateFault))
             if not messages:
                 result = Result(
                     command=name,
@@ -128,7 +126,6 @@ def command(argv: list[str], home: Path, out=None) -> int:
                 )
                 result = Result(command=name, fields=message_fields, keys=(("messages", messages),))
     except (
-        BodyFault,
         DestinationFault,
         LedgerBusy,
         LedgerFault,

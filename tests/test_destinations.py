@@ -99,9 +99,7 @@ class DestinationLedger(unittest.TestCase):
 
     def set(self, message, **kw):
         options = {"item": None, "none": None, "agent": "codex", "session": "s-1"} | kw
-        return destinations.set_destination(
-            self.ledgers, self.body, message=message, now=NOW, **options
-        )
+        return destinations.set_destination(self.ledgers, message=message, now=NOW, **options)
 
     def test_rule_entry_shape_and_version(self):
 
@@ -395,7 +393,6 @@ class Destinations(unittest.TestCase):
         self.ledgers.add(words=[said("ask about the plan", 5, "rec-2")])
         destinations.set_destination(
             self.dir,
-            self.body,
             message="rec-2",
             item="G-1",
             none=None,

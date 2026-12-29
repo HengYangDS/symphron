@@ -275,7 +275,9 @@ class Inspect:
         except OSError as error:
             present, fault = True, f"{path} cannot be read ({error})"
         text, document = "", None
-        entries = {event: "absent" for event in spec["events"]}
+        entries = {
+            event: ("unreadable" if fault is not None else "absent") for event in spec["events"]
+        }
         other: dict[str, str] = {}
         style: object = "—"
         if present and fault is None:

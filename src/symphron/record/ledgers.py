@@ -72,10 +72,6 @@ class Ledgers:
     def withdrawals(self) -> Path:
         return self.folder / "withdrawals.jsonl"
 
-    def withdrawn(self) -> set[tuple[str, str]]:
-        """The (ledger, message id) pairs a withdrawal covers."""
-        return withdrawals.withdrawn(self)
-
     def live(self) -> withdrawals.Live:
         """One reading of the withdrawals ledger, applied to the rows of the words and questions
         ledgers."""

@@ -118,7 +118,7 @@ def undestined(
     return sorted(
         found,
         key=lambda pair: (
-            moment(pair[1].get("timestamp"), "a word", LedgerFault),
+            moment(pair[1].get("timestamp"), "a word", StateFault),
             pair[0],
         ),
     )
@@ -308,7 +308,6 @@ def counts(ledgers: Ledgers) -> dict:
 
 def set_destination(
     ledgers: Ledgers,
-    body_path: Path,
     *,
     message: str,
     item: str | None,
@@ -318,8 +317,14 @@ def set_destination(
     now: str,
 ) -> dict:
     """Validate and append one agent-written destination; return the entry."""
-    if not (isinstance(agent, str) and agent) or not (isinstance(session, str) and session):
-        raise DestinationFault("a destination needs a non-empty agent and session")
+    if not (isinstance(agent, str) and isinstance(session, str)):
+        raise DestinationFault("a destination needs an agent and a session")
+    from .item_write.validate import writer as checked_writer
+
+    try:
+        checked_writer(agent, session)
+    except ItemFault as error:
+        raise DestinationFault(str(error)) from None
     if (item is None) == (none is None):
         raise DestinationFault("a destination needs exactly one of an item and a reason code")
     if none is not None:

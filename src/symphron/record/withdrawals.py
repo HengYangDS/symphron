@@ -54,7 +54,11 @@ class Live:
         return [
             (index, row)
             for index, row in enumerate(rows)
-            if not (isinstance(row, dict) and (ledger, row.get("message_id")) in gone)
+            if not (
+                isinstance(row, dict)
+                and isinstance(row.get("message_id"), str)
+                and (ledger, row["message_id"]) in gone
+            )
         ]
 
     def rows(self, ledger: str, rows: Iterable[dict] | None = None) -> list[dict]:

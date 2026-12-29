@@ -262,7 +262,6 @@ class DestinationMark(unittest.TestCase):
                     with self.assertRaises(DestinationFault):
                         destinations.set_destination(
                             ledgers,
-                            body,
                             message="m-1",
                             item="G-1",
                             none=None,

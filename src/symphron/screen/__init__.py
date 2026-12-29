@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import sys
+import unicodedata
 from dataclasses import dataclass
 
 from .flags import asks_json, parse_flags
@@ -141,8 +142,28 @@ def emit_hook(output, out=None):
 
 
 def _encodable(text):
-    """The text with each lone surrogate written as U+FFFD, so every stream can take it."""
-    return "".join("\ufffd" if 0xD800 <= ord(char) <= 0xDFFF else char for char in text)
+    """The text with each lone surrogate and each control character other than newline, tab and a
+    terminal escape sequence written as U+FFFD, so every stream can take it and no value moves the
+    cursor."""
+    out, index = [], 0
+    while index < len(text):
+        char = text[index]
+        if char == "\x1b" and text[index + 1 : index + 2] == "[":
+            end = index + 2
+            while end < len(text) and not "@" <= text[end] <= "~":
+                end += 1
+            stop = min(end + 1, len(text))
+            out.append(text[index:stop])
+            index = stop
+            continue
+        if 0xD800 <= ord(char) <= 0xDFFF or (
+            unicodedata.category(char) == "Cc" and char not in "\n\t"
+        ):
+            out.append("\ufffd")
+        else:
+            out.append(char)
+        index += 1
+    return "".join(out)
 
 
 def _write_text(out, text):

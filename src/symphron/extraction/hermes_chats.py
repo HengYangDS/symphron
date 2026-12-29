@@ -8,8 +8,15 @@ import sqlite3
 from pathlib import Path
 
 from . import primitives
-from .extract_hermes import _delegated, _known_roles, _user_event
-from .extraction import UnknownFormat
+from .extract_hermes import (
+    _columns,
+    _events,
+    _groups,
+    _known_roles,
+    _lineage,
+    _sessions,
+)
+from .extraction import Extraction, UnknownFormat
 
 
 def _ask(store: Path, query: str, given: tuple = ()) -> list[tuple]:
@@ -67,38 +74,52 @@ def hermes_chat(store: Path, session: str) -> str | None:
 @primitives.stops_on_an_unexpected_shape
 def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
     """Every such chat in which a message was typed, how many were, and whether its session in use
-    has the id of the person in it, without which it is not served. The rows counted are the ones
-    extraction returns, under the same criteria."""
+    has the id of the person in it, without which it is not served. The messages counted are the
+    ones extraction returns, under the same criteria."""
     criteria = primitives.criteria("hermes")
-    sessions = {
-        row["id"]: row
-        for row in _ask(
-            store,
-            "SELECT id, source, model_config, chat_type, chat_id, user_id, cwd FROM sessions",
-        )
-    }
+    try:
+        with contextlib.closing(
+            sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
+        ) as db:
+            db.row_factory = sqlite3.Row
+            _columns(db, "messages", criteria["message_columns"], criteria["agent"])
+            _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
+            sessions = _sessions(db, criteria)
+            rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
+            chat_rows = {
+                row["id"]: row
+                for row in db.execute(
+                    "SELECT id, source, chat_type, chat_id, user_id, cwd FROM sessions"
+                )
+            }
+    except sqlite3.OperationalError as error:
+        name = getattr(error, "sqlite_errorname", None)
+        if name == "SQLITE_ERROR" or name == "SQLITE_CANTOPEN" and not store.exists():
+            return []
+        raise
     if not sessions:
         return []
-    rows = _ask(
-        store,
-        "SELECT m.* FROM sessions s JOIN messages m ON m.session_id = s.id "
-        f"WHERE {_direct()} ORDER BY m.id",
-    )
     _known_roles(rows, criteria)
-    delegated: dict[str, bool] = {}
+    events = _events(Extraction(), rows, sessions, criteria)
+    channels = set(chat_sources())
     found: dict[str, list] = {}
-    for row in rows:
-        if row["role"] != criteria["user_role"]:
+    for copies in _groups(events, sessions).values():
+        holder = min(
+            (copy["session"] for copy in copies), key=lambda sid: _lineage(sessions, sid)[1]
+        )
+        row = chat_rows[holder]
+        if not (
+            row["source"] in channels
+            and row["chat_type"] == "dm"
+            and row["chat_id"]
+            and not row["cwd"]
+        ):
             continue
-        session = sessions[row["session_id"]]
-        if session["id"] not in delegated:
-            delegated[session["id"]] = _delegated(session, criteria)
-        reason, _ = _user_event(row, {"delegated": delegated[session["id"]]}, criteria)
-        if reason is not None:
-            continue
-        entry = found.setdefault(f"{session['source']}:{session['chat_id']}", [set(), 0, False])
-        entry[0].add(row["message_uid"])
-        if row["id"] > entry[1]:
-            entry[1] = row["id"]
-            entry[2] = bool(session["chat_id"] == session["user_id"])
-    return [(chat, len(entry[0]), entry[2]) for chat, entry in sorted(found.items())]
+        key = f"{row['source']}:{row['chat_id']}"
+        latest = max(copy["row"] for copy in copies)
+        entry = found.setdefault(key, [0, False, -1])
+        entry[0] += 1
+        if latest > entry[2]:
+            entry[2] = latest
+            entry[1] = bool(row["chat_id"] == row["user_id"])
+    return [(chat, entry[0], entry[1]) for chat, entry in sorted(found.items())]

@@ -95,7 +95,7 @@ def sent_before(stamp: object, offered: object) -> bool:
     """Whether a message was sent before the offer it follows was made. Times that cannot be
     compared show no order, and what is not shown to follow an offer does not answer it."""
     try:
-        return datetime.fromisoformat(stamp) < datetime.fromisoformat(offered)
+        return datetime.fromisoformat(stamp) <= datetime.fromisoformat(offered)
     except TypeError, ValueError:
         return True
 

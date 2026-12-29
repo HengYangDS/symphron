@@ -356,12 +356,27 @@ def list_items(ledgers: Ledgers) -> list[dict]:
 def start(ledgers: Ledgers, body_path: Path) -> None:
     """Create an empty items ledger, the generated empty body and the declaration's body hash."""
     ledgers.folder.mkdir(parents=True, exist_ok=True)
+    if ledgers.items.exists():
+        raise ItemFault(f"{ledgers.items} already exists; start only an empty record")
+    staged = _stage_body(body_path, {}, {})
     try:
         descriptor = os.open(ledgers.items, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
+        staged[2].unlink(missing_ok=True)
         raise ItemFault(f"{ledgers.items} already exists; start only an empty record") from None
     except OSError as error:
+        staged[2].unlink(missing_ok=True)
         raise ItemFault(f"the items ledger {ledgers.items} cannot be written ({error})") from None
     os.close(descriptor)
-    with ledger_lock(ledgers):
-        _apply(ledgers, body_path, {}, {}, [], [], "")
+    try:
+        with ledger_lock(ledgers):
+            _apply(ledgers, body_path, {}, {}, [], [], "", staged=staged)
+    except BaseException:
+        try:
+            replaced = body_path.read_bytes() == staged[0]
+        except OSError:
+            replaced = False
+        if not replaced:
+            for path in (ledgers.items, ledgers.items.with_name(ledgers.items.name + ".head")):
+                path.unlink(missing_ok=True)
+        raise
