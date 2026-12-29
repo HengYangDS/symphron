@@ -111,13 +111,11 @@ def _item_rules(entry: dict, label: str, fault: type[Exception]) -> None:
         isinstance(k, str) and k and isinstance(v, str) for k, v in fields.items()
     ):
         raise fault(f"{label} has fields that are not label and text pairs")
-    from .view import label_reads_back
-
     for k, v in fields.items():
+        if any(ch in k for ch in LINE_BREAKS):
+            raise fault(f"{label} has a field label with a line break")
         if any(ch in v for ch in LINE_BREAKS):
             raise fault(f"{label} has a field value with a line break")
-        if not label_reads_back(k):
-            raise fault(f"{label} has a field label the body cannot read back: {k!r}")
     if rules["reading_label"] in fields:
         raise fault(f"{label} holds its reading in the item entry")
     if rules.get("applies_label") in fields:

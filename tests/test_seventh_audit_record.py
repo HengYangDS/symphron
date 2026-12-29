@@ -74,12 +74,18 @@ class SeventhAudit(unittest.TestCase):
             record_items.load(self.ledgers)
         self.assertIn("has no kind", str(raised.exception))
 
-    def test_a_field_label_that_does_not_read_back_is_refused(self):
-        for label in ("*x*", "A: B", ""):
-            with self.subTest(label=label):
-                row = item_row(fields={label: "value"} if label else {"": "value"})
-                with self.assertRaises(record_items.ItemFault):
-                    record_items.checked(row, "line 1")
+    def test_a_colon_label_already_in_a_ledger_is_accepted(self):
+        row = item_row(fields={"G-1, NOTE 2026-11-26 12:55": "value"})
+        self.assertEqual(
+            record_items.checked(row, "line 1")["fields"],
+            {"G-1, NOTE 2026-11-26 12:55": "value"},
+        )
+
+    def test_a_field_label_with_a_line_break_is_refused(self):
+        row = item_row(fields={"Words\n### T-9": "value"})
+        with self.assertRaises(record_items.ItemFault) as raised:
+            record_items.checked(row, "line 1")
+        self.assertIn("line break", str(raised.exception))
 
     def test_a_field_value_with_a_line_break_is_refused(self):
         row = item_row(fields={"Words": "a\n### T-9 · task · active"})
