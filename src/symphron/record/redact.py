@@ -49,10 +49,31 @@ def _tokens(text: str, before: str, after: str) -> list[str | None]:
     return out
 
 
+def _plain(tokens: list[str | None]) -> list[str | None]:
+    """The token list with adjacent wildcards collapsed and empty literals dropped."""
+    out: list[str | None] = []
+    for token in tokens:
+        if token is None:
+            if not out or out[-1] is not None:
+                out.append(None)
+        elif token:
+            out.append(token)
+    return out
+
+
 def _compatible(a: list[str | None], b: list[str | None]) -> bool:
     """Whether one text is matched by both lists of literals and wildcards. Each wildcard jumps
     to the occurrences of the other side's next literal with `str.find`, so long runs cost their
     length rather than the product of both lengths."""
+    a, b = _plain(a), _plain(b)
+    # a pattern that opens or closes with a literal fixes that literal at the text's start or end,
+    # so two different literals there cannot share a text
+    if a and b and a[0] is not None and b[0] is not None:
+        if not (a[0].startswith(b[0]) or b[0].startswith(a[0])):
+            return False
+    if a and b and a[-1] is not None and b[-1] is not None:
+        if not (a[-1].endswith(b[-1]) or b[-1].endswith(a[-1])):
+            return False
     stack, seen = [(0, 0, 0, 0)], set()
     while stack:
         i, p, j, q = stack.pop()

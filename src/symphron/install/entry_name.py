@@ -98,7 +98,9 @@ OPTION_FLAGS = {
 }
 OPERAND_WORDS = frozenset({"cd", "pushd", "popd", "source", ".", "timeout"})
 REDIRECT = re.compile(r"^(?:\d+|\{\w+\})?(>>|<<<|<<-|<<|<>|<&|>&|>\||&>>|&>|<|>)")
-REDIRECT_OPERANDS = frozenset({"<", ">", ">>", "<>", ">|", "&>", "&>>", "<<", "<<<", "<<-"})
+REDIRECT_OPERANDS = frozenset(
+    {"<", ">", ">>", "<>", ">|", "&>", "&>>", "<<", "<<<", "<<-", ">&", "<&"}
+)
 PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
 
 

@@ -25,6 +25,21 @@ class RedactionCost(unittest.TestCase):
         self.assertTrue(redacted_matches(stored, raw))
         self.assertLess(time.monotonic() - started, 0.2)
 
+    def test_a_long_run_with_short_marked_literals_and_mismatched_ends_stays_fast(self):
+        mark = "[已遮:r1]"
+        stored = "a" * 2000 + mark + ("a" + mark) * 5 + "b"
+        raw = mark + "a" * 2000 + ("a" + mark) * 5 + "c"
+        started = time.monotonic()
+        self.assertFalse(redacted_matches(stored, raw))
+        self.assertLess(time.monotonic() - started, 0.2)
+
+    def test_adjacent_wildcards_and_empty_literals_are_total(self):
+        from symphron.record import redact
+
+        self.assertTrue(redact._compatible(["a", None, None, "b"], ["ab"]))
+        self.assertTrue(redact._compatible(["", None, "ab"], ["ab"]))
+        self.assertFalse(redact._compatible(["a", None, None, "b"], ["ac"]))
+
 
 class SidechainCriteria(unittest.TestCase):
     def test_sidechain_user_records_are_declared_in_the_criteria(self):

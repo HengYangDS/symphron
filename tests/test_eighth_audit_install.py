@@ -98,6 +98,9 @@ class Redirection(InstallCase):
         self.assertEqual(entry_name.program("2> /tmp/log curl https://example"), "curl")
         self.assertEqual(entry_name.program("2>> out cmd"), "cmd")
         self.assertEqual(entry_name.program("<< EOF cat"), "cat")
+        self.assertEqual(entry_name.program(">& /tmp/log curl"), "curl")
+        self.assertEqual(entry_name.program("2>& 1 curl"), "curl")
+        self.assertEqual(entry_name.program("<& 0 tool"), "tool")
 
 
 if __name__ == "__main__":
