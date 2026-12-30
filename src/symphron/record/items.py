@@ -116,6 +116,8 @@ def _item_rules(entry: dict, label: str, fault: type[Exception]) -> None:
     for k, v in fields.items():
         if any(ch in k for ch in LINE_BREAKS):
             raise fault(f"{label} has a field label with a line break")
+        if "*" in k:
+            raise fault(f"{label} has a field label with a star: {k!r}")
         if any(ch in v for ch in LINE_BREAKS):
             raise fault(f"{label} has a field value with a line break")
         # Read side accepts labels the body cannot read back (existing ledgers have colon

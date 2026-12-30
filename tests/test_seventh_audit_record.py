@@ -87,6 +87,14 @@ class SeventhAudit(unittest.TestCase):
             record_items.checked(row, "line 1")
         self.assertIn("line break", str(raised.exception))
 
+    def test_a_field_label_with_a_star_is_refused(self):
+        for label in ("**Words**", "**Words"):
+            with self.subTest(label=label):
+                row = item_row(fields={label: "value"})
+                with self.assertRaises(record_items.ItemFault) as raised:
+                    record_items.checked(row, "line 1")
+                self.assertIn("star", str(raised.exception))
+
     def test_a_field_label_the_body_reads_as_a_grammar_field_is_refused(self):
         for label in ("Reading: x", "Words of something", "Relations（a）"):
             with self.subTest(label=label):

@@ -15,7 +15,7 @@ a field of another meaning is refused; the read-side choice is recorded in code.
 
 - `adopt` relies on `checked` (hence `_item_rules`) instead of its own `label_reads_back` loop.
 - The collision check reads a label the way `parse_body` reads a plain field: the text before
-  the first colon, cut at a parenthesis or `of`; if that is a grammar label and differs from
+  the first colon, cut at a parenthesis or ` of `; if that is a grammar label and differs from
   the label, the entry is refused.
 
 ## Risks / Trade-offs

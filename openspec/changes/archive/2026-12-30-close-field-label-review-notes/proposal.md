@@ -28,5 +28,5 @@ None.
 
 ## Impact
 
-`src/symphron/record/items.py`, `src/symphron/record/item_write/transaction.py` and
-`tests/test_seventh_audit_record.py`.
+`src/symphron/record/items.py`, `src/symphron/record/item_write/transaction.py`,
+`tests/test_seventh_audit_record.py` and `tests/test_item_safety.py`.
