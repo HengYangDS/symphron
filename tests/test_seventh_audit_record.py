@@ -87,6 +87,28 @@ class SeventhAudit(unittest.TestCase):
             record_items.checked(row, "line 1")
         self.assertIn("line break", str(raised.exception))
 
+    def test_a_field_label_the_body_reads_as_a_grammar_field_is_refused(self):
+        for label in ("Reading: x", "Words of something", "Relations（a）"):
+            with self.subTest(label=label):
+                row = item_row(fields={label: "value"})
+                with self.assertRaises(record_items.ItemFault):
+                    record_items.checked(row, "line 1")
+
+    def test_import_accepts_a_body_with_a_colon_label(self):
+        body = "### G-1 · goal · active\n\n- Words: 「a」.\n- G-1, NOTE 2026-11-26 12:55: value\n"
+        path = Path(self.folder.name) / "body.md"
+        path.write_text(body, encoding="utf-8")
+        self.ledgers = Ledgers(Path(self.folder.name) / "other")
+        self.ledgers.folder.mkdir(parents=True)
+        from symphron.record import adopt
+
+        adopt(self.ledgers, path, "2031-01-02T03:01:00.000Z")
+        loaded = record_items.load(self.ledgers)
+        self.assertEqual(
+            loaded["G-1"]["fields"],
+            {"Words": "「a」.", "G-1, NOTE 2026-11-26 12": "55: value"},
+        )
+
     def test_a_field_value_with_a_line_break_is_refused(self):
         row = item_row(fields={"Words": "a\n### T-9 · task · active"})
         with self.assertRaises(record_items.ItemFault) as raised:

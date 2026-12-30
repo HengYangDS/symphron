@@ -351,13 +351,10 @@ class AdoptRefusals(Base):
         self.assertFalse(self.ledgers.items.exists())
         self.assertFalse(self.ledgers.original.exists())
 
-    def test_adopt_refuses_a_field_label_that_does_not_read_back(self):
+    def test_adopt_accepts_a_colon_label_that_is_not_a_grammar_field(self):
         self.body.write_text("### G-1 · goal · active\n\n- **Foo: bar** — x\n", encoding="utf-8")
-        with self.assertRaises(ItemFault) as raised:
-            adopt(self.ledgers, self.body, NOW)
-        self.assertIn("read back", str(raised.exception))
-        self.assertFalse(self.ledgers.items.exists())
-        self.assertFalse(self.ledgers.original.exists())
+        adopt(self.ledgers, self.body, NOW)
+        self.assertEqual(load(self.ledgers)["G-1"]["fields"], {"Foo: bar": "x"})
 
 
 class PostWriteFault(Base):

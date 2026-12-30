@@ -30,7 +30,7 @@ from ..items import (
 )
 from ..record import LedgerFault, append, committed_entries, conventions, entries, ledger_lock
 from ..state import Reading, reading_entry, reading_key
-from ..view import label_reads_back, parse_body
+from ..view import parse_body
 
 
 def item_key(entry: dict) -> tuple | None:
@@ -279,12 +279,6 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
             if not patterns:
                 raise ItemFault(f"item {item.id} has an empty {applies_label}")
             applies = [normalize_pattern(pattern, anchor) for pattern in patterns]
-        for label in fields:
-            if not label_reads_back(label):
-                raise ItemFault(
-                    f"item {item.id} has a field label that does not read back in the body: "
-                    f"{label!r}"
-                )
         batch.append(
             checked(
                 {

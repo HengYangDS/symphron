@@ -4,6 +4,7 @@ versions and the latest readings, and the comparison that catches a body edited 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -111,11 +112,19 @@ def _item_rules(entry: dict, label: str, fault: type[Exception]) -> None:
         isinstance(k, str) and k and isinstance(v, str) for k, v in fields.items()
     ):
         raise fault(f"{label} has fields that are not label and text pairs")
+    grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
     for k, v in fields.items():
         if any(ch in k for ch in LINE_BREAKS):
             raise fault(f"{label} has a field label with a line break")
         if any(ch in v for ch in LINE_BREAKS):
             raise fault(f"{label} has a field value with a line break")
+        # Read side accepts labels the body cannot read back (existing ledgers have colon
+        # timestamps); only a label the plain-field grammar would read as a grammar field is
+        # refused, since it would render as that field.
+        head = re.split(r"[:：]", k, maxsplit=1)[0]
+        read = re.split(r"\s*[（(]", head)[0].split(" of ")[0].strip()
+        if read in grammar and k not in grammar:
+            raise fault(f"{label} has a field label the body reads as {read!r}: {k!r}")
     if rules["reading_label"] in fields:
         raise fault(f"{label} holds its reading in the item entry")
     if rules.get("applies_label") in fields:
