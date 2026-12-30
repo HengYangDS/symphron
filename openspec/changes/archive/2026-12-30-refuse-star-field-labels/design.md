@@ -8,8 +8,9 @@ containing `*` passes the read-side check, and two doc wordings in the archived 
 **Goals:** refuse `*` in ledger field labels; correct the archived Impact list and design
 wording.
 
-**Non-Goals:** no other change to label handling; `adopt` and `parse_fields` already cannot
-produce starred labels (`parse_body` raises or canonicalises).
+**Non-Goals:** no other change to label handling; `parse_fields` already refuses starred labels
+at write time, and the new refusal also covers `adopt` of a legacy body with a plain starred
+label (`parse_body` accepts `*Words*`, which the old `adopt` stored).
 
 ## Decisions
 

@@ -88,7 +88,7 @@ class SeventhAudit(unittest.TestCase):
         self.assertIn("line break", str(raised.exception))
 
     def test_a_field_label_with_a_star_is_refused(self):
-        for label in ("**Words**", "**Words"):
+        for label in ("**Words**", "**Words", "*Words*", "Note*", "a*b"):
             with self.subTest(label=label):
                 row = item_row(fields={label: "value"})
                 with self.assertRaises(record_items.ItemFault) as raised:
