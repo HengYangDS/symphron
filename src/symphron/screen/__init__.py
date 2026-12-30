@@ -3,22 +3,23 @@
 import errno
 import json
 import os
+import re
 import sys
 import unicodedata
 from dataclasses import dataclass
 
 from .flags import asks_json, parse_flags
-from .layout import Field, display_width, frame, wrap
+from .layout import Field, clean, display_width, frame, wrap
 
 SCHEMA_VERSION = 1
 STATES = ("ok", "waiting", "refused")
 DEFAULT_FIX = "fix the fault named above, then run the command again"
 
 __all__ = [
+    "SCHEMA_VERSION",
     "Field",
     "Problem",
     "Result",
-    "SCHEMA_VERSION",
     "asks_json",
     "display_width",
     "emit",
@@ -105,7 +106,7 @@ def emit(result, *, as_json=False, out=None):
 
 def emit_text(text, out=None):
     out = sys.stdout if out is None else out
-    _write_text(out, text)
+    _write_text(out, clean(text))
 
 
 def refuse(command, problem, *, exit_code=1, as_json=False, out=None):
@@ -141,21 +142,22 @@ def emit_hook(output, out=None):
         pass
 
 
+_SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def _encodable(text):
-    """The text with each lone surrogate and each control character other than newline, tab and a
-    terminal escape sequence written as U+FFFD, so every stream can take it and no value moves the
-    cursor."""
+    """The text with each lone surrogate and each control character other than newline, tab and
+    the frame's own colour sequence written as U+FFFD, so every stream can take it and no value
+    moves the cursor."""
     out, index = [], 0
     while index < len(text):
         char = text[index]
-        if char == "\x1b" and text[index + 1 : index + 2] == "[":
-            end = index + 2
-            while end < len(text) and not "@" <= text[end] <= "~":
-                end += 1
-            stop = min(end + 1, len(text))
-            out.append(text[index:stop])
-            index = stop
-            continue
+        if char == "\x1b":
+            colour = _SGR.match(text, index)
+            if colour:
+                out.append(colour.group(0))
+                index = colour.end()
+                continue
         if 0xD800 <= ord(char) <= 0xDFFF or (
             unicodedata.category(char) == "Cc" and char not in "\n\t"
         ):

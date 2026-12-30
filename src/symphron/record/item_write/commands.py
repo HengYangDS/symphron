@@ -195,7 +195,14 @@ def read(ledgers: Ledgers, body_path: Path, *, id: str, text: str, by: dict, now
             raise ItemFault(f"the reading of {id} is unchanged")
         new_texts = {**texts, id: text}
         versions = _apply(
-            ledgers, body_path, items, new_texts, [], [(id, text)], now, refuse_same=True
+            ledgers,
+            body_path,
+            items,
+            new_texts,
+            [],
+            [(id, text)],
+            now,
+            refuse_same=True,
         )
         return {"entry": id, "version": versions[0], "text": text}
 
@@ -237,7 +244,13 @@ def withdraw(ledgers: Ledgers, body_path: Path, *, id: str, by: dict, now: str) 
 
 
 def split(
-    ledgers: Ledgers, body_path: Path, *, id: str, into: Iterable[str], by: dict, now: str
+    ledgers: Ledgers,
+    body_path: Path,
+    *,
+    id: str,
+    into: Iterable[str],
+    by: dict,
+    now: str,
 ) -> list[dict]:
     with _editing(ledgers, body_path, by) as (items, texts):
         current = _current(items, id, changeable=True)
@@ -258,7 +271,12 @@ def split(
         for child in children:
             # the children inherit the parent's Plan until each is given its own
             _check_defects(
-                child, current["level"], current["state"], copied, body_path, check_plan=False
+                child,
+                current["level"],
+                current["state"],
+                copied,
+                body_path,
+                check_plan=False,
             )
             batch.append(
                 checked(
@@ -325,7 +343,7 @@ def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     trouble = None
     try:
         texts = latest_texts(ledgers)
-    except (ItemFault, LedgerFault, StateFault) as fault:
+    except (ItemFault, LedgerFault, StateFault, OSError) as fault:
         texts, trouble = {}, fault
     text = render({ident: items[ident]}, texts).split("\n\n", 1)[1].rstrip("\n")
     item = next(found for found in items_of(items, texts) if found.id == ident)
@@ -334,7 +352,7 @@ def show_item(ledgers: Ledgers, body_path: Path, ident: str) -> str:
     else:
         try:
             standing = read_record(body_path, ledgers).standing(item)
-        except (StateFault, LedgerFault) as fault:
+        except (StateFault, LedgerFault, OSError) as fault:
             standing = f"How it stands cannot be told: {fault}"
     return f"{text}\n\n{standing}" if standing else text
 
@@ -377,6 +395,9 @@ def start(ledgers: Ledgers, body_path: Path) -> None:
         except OSError:
             replaced = False
         if not replaced:
-            for path in (ledgers.items, ledgers.items.with_name(ledgers.items.name + ".head")):
+            for path in (
+                ledgers.items,
+                ledgers.items.with_name(ledgers.items.name + ".head"),
+            ):
                 path.unlink(missing_ok=True)
         raise

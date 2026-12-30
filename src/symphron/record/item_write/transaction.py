@@ -28,7 +28,14 @@ from ..items import (
     repository_root,
     require_ledger,
 )
-from ..record import LedgerFault, append, committed_entries, conventions, entries, ledger_lock
+from ..record import (
+    LedgerFault,
+    append,
+    committed_entries,
+    conventions,
+    entries,
+    ledger_lock,
+)
 from ..state import Reading, reading_entry, reading_key
 from ..view import parse_body
 
@@ -249,15 +256,9 @@ def _keep_replaced(ledgers: Ledgers, body_path: Path, generated: bytes) -> Path 
     return kept
 
 
-def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
-    """Read an existing body into version 1 of each item, keep its original bytes read-only, and
-    write the generated body. One path for `record init` and `record import`."""
-    if ledgers.items.exists():
-        raise ItemFault(f"{ledgers.items} already exists; the body is already imported")
-    if ledgers.original.exists():
-        raise ItemFault(
-            f"{ledgers.original} already exists; move it away before importing the body"
-        )
+def prepare_adoption(body_path: Path, now: str) -> tuple[list[dict], list[tuple[str, str]]]:
+    """The item entries and reading pairs adopting `body_path` would write, or the fault that
+    refuses the body; nothing is written."""
     try:
         data = body_path.read_bytes()
     except OSError as error:
@@ -298,6 +299,28 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
         )
         if item.reading:
             readings_pairs.append((item.id, item.reading))
+    return batch, readings_pairs
+
+
+def prepare_new(body_path: Path) -> None:
+    """Whether an empty body can be staged beside `body_path`; the scratch is removed."""
+    _stage_body(body_path, {}, {})[2].unlink(missing_ok=True)
+
+
+def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
+    """Read an existing body into version 1 of each item, keep its original bytes read-only, and
+    write the generated body. One path for `record init` and `record import`."""
+    if ledgers.items.exists():
+        raise ItemFault(f"{ledgers.items} already exists; the body is already imported")
+    if ledgers.original.exists():
+        raise ItemFault(
+            f"{ledgers.original} already exists; move it away before importing the body"
+        )
+    try:
+        data = body_path.read_bytes()
+    except OSError as error:
+        raise ItemFault(f"the body {body_path} cannot be read ({error})") from None
+    batch, readings_pairs = prepare_adoption(body_path, now)
     ledgers.folder.mkdir(parents=True, exist_ok=True)
     with ledger_lock(ledgers):
         if ledgers.items.exists():
@@ -343,7 +366,16 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
             raise
         os.close(descriptor)
         try:
-            _apply(ledgers, body_path, items, texts, batch, readings_pairs, now, staged=staged)
+            _apply(
+                ledgers,
+                body_path,
+                items,
+                texts,
+                batch,
+                readings_pairs,
+                now,
+                staged=staged,
+            )
         except BaseException:
             _discard_before_commit(ledgers, original, body_path, data)
             raise

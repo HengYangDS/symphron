@@ -71,7 +71,9 @@ def _handle_standard(
         return None
     if event == each.start:
         session_state.forget(home, agent, session)
-    projects = event in each.prompts or (event == each.start and source in PROJECTED_STARTS)
+    projects = event in each.prompts or (
+        event == each.start and source in PROJECTED_STARTS and source in each.start_sources
+    )
     day = date.fromisoformat(today) if today else date.today()
     found = served(home, session, day, payload.get("cwd"), conversation_of())
     if found.fault is not None:

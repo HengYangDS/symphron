@@ -65,11 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:2] in HOOKS:
         return _hook(argv[1])
     as_json = "--json" in argv
-    if argv.count("--json") > 1:
-        return screen.refuse_usage("symphron", argv, USAGE, as_json=True, out=sys.stdout)
     leading = argv[:1] == ["--json"]
     words = list(argv[1:]) if leading else list(argv)
     plain = [argument for argument in words if argument != "--json"]
+    if plain in (["--version"], ["convention"]) and len(words) - len(plain) > 1:
+        return screen.refuse_usage("symphron", argv, USAGE, as_json=True, out=sys.stdout)
     if plain == ["--version"]:
         return _version(as_json)
     if plain == ["convention"]:
@@ -90,7 +90,16 @@ def main(argv: list[str] | None = None) -> int:
         return item_command(tail, _home(), out=sys.stdout)
     if words[:1] == ["entry"]:
         return entry_command(tail, _home(), out=sys.stdout)
-    known = ("--version", "convention", "hook", "install", "record", "destination", "entry", "item")
+    known = (
+        "--version",
+        "convention",
+        "hook",
+        "install",
+        "record",
+        "destination",
+        "entry",
+        "item",
+    )
     if not words:
         title = "no command is named"
         evidence = "(no arguments)"
@@ -102,6 +111,21 @@ def main(argv: list[str] | None = None) -> int:
         evidence = " ".join(words)
     problem = Problem(title=title, evidence=evidence, impact="nothing changed", fix=USAGE)
     return screen.refuse("symphron", problem, exit_code=2, as_json=as_json, out=sys.stdout)
+
+
+def _events_of_file():
+    """The event table read from its file when the delivery package cannot be imported."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parent / "delivery" / "events.py"
+    spec = importlib.util.spec_from_file_location("_symphron_delivery_events", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(spec.name, None)
+    return module.EVENTS
 
 
 def _hook(which: str) -> int:
@@ -120,16 +144,17 @@ def _hook(which: str) -> int:
             output = handle(payload, _home())
     except Exception as error:
         # never block the turn; where the client shows the output, show the failure to the agent
+        event = payload.get("hook_event_name") if isinstance(payload, dict) else None
         try:
             from symphron.delivery import EVENTS
         except Exception:
-            return 0
-
+            try:
+                EVENTS = _events_of_file()
+            except Exception:
+                return 0
         agent = which if which in EVENTS else "claude-code"
         each = EVENTS[agent]
-        event = payload.get("hook_event_name") if isinstance(payload, dict) else None
-        shown = event in each.prompts or (each.start is not None and event == each.start)
-        if not shown:
+        if not (event in each.prompts or (each.start is not None and event == each.start)):
             return 0
         failure = (
             f"symphron hook failed ({type(error).__name__}: {error}); "
@@ -138,7 +163,12 @@ def _hook(which: str) -> int:
         if which == "hermes":
             output = {"context": failure}
         else:
-            output = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": failure}}
+            output = {
+                "hookSpecificOutput": {
+                    "hookEventName": event,
+                    "additionalContext": failure,
+                }
+            }
     screen.emit_hook(output, out=sys.stdout)
     return 0
 
@@ -213,7 +243,12 @@ def _record(argv: list[str]) -> int:
         )
 
         rest = [argument for argument in argv[1:] if argument != "--json"]
-        if len(rest) != 2 or rest[0] != "--record" or rest[1].startswith("-"):
+        if (
+            len(rest) != 2
+            or rest[0] != "--record"
+            or rest[1].startswith("-")
+            or len(argv[1:]) - len(rest) > 1
+        ):
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
         try:
             record = in_force(_home(), rest[1])
@@ -249,11 +284,16 @@ def _record(argv: list[str]) -> int:
             OSError,
         ) as fault:
             return screen.refuse_fault(
-                name, fault, "the record was not changed", as_json=as_json, out=sys.stdout
+                name,
+                fault,
+                "the record was not changed",
+                as_json=as_json,
+                out=sys.stdout,
             )
         return screen.emit(result, as_json=as_json, out=sys.stdout)
     if sub == "status":
-        if [argument for argument in argv[1:] if argument != "--json"]:
+        rest = [argument for argument in argv[1:] if argument != "--json"]
+        if rest or len(argv[1:]) - len(rest) > 1:
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
         try:
             found = states(_home())
@@ -278,7 +318,11 @@ def _record(argv: list[str]) -> int:
             record = extend(_home(), name=fields.get("--name"), until=fields.get("--until"))
         except (RecordFault, BodyFault) as fault:
             return screen.refuse_fault(
-                name, fault, "the record was not changed", as_json=as_json, out=sys.stdout
+                name,
+                fault,
+                "the record was not changed",
+                as_json=as_json,
+                out=sys.stdout,
             )
         return screen.emit(
             _status_result([record], name, single=True), as_json=as_json, out=sys.stdout

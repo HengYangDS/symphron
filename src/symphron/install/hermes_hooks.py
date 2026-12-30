@@ -139,7 +139,13 @@ def _event_area(lines: list[str], begin: int, end: int, key: int) -> tuple[int, 
 
 
 def _items(
-    lines: list[str], first: int, stop: int, path: Path, event: str, *, strict: bool = True
+    lines: list[str],
+    first: int,
+    stop: int,
+    path: Path,
+    event: str,
+    *,
+    strict: bool = True,
 ) -> list[tuple[int, int]]:
     """The half-open line spans of one event's list items. Strictly, any content line that is
     neither an item at the list's indent nor a continuation indented deeper is refused; a lenient
@@ -176,7 +182,13 @@ def _items(
 
 
 def _item_fields(
-    lines: list[str], first: int, last: int, path: Path, event: str, *, strict: bool = True
+    lines: list[str],
+    first: int,
+    last: int,
+    path: Path,
+    event: str,
+    *,
+    strict: bool = True,
 ) -> list[str]:
     """The top-level fields of one list item: the text after the dash, and the lines at the column
     of its first field, indented deeper to continue it. A flow-style item is refused: this editor
@@ -284,7 +296,12 @@ def _fields_of(fields: list[str], path: Path, event: str) -> dict[str, str | Non
 
 
 def _span_fields(
-    lines: list[str], span: tuple[int, int], path: Path, event: str, *, strict: bool = True
+    lines: list[str],
+    span: tuple[int, int],
+    path: Path,
+    event: str,
+    *,
+    strict: bool = True,
 ) -> dict[str, str | None]:
     fields = _item_fields(lines, *span, path, event, strict=strict)
     if not fields:
@@ -298,7 +315,12 @@ def _span_fields(
 
 
 def _span_command(
-    lines: list[str], span: tuple[int, int], path: Path, event: str, *, strict: bool = True
+    lines: list[str],
+    span: tuple[int, int],
+    path: Path,
+    event: str,
+    *,
+    strict: bool = True,
 ) -> str | None:
     return _span_fields(lines, span, path, event, strict=strict).get("command")
 
@@ -389,7 +411,10 @@ def with_entries(
     if not added:
         return (text, [], [], False)
     lines = _lines_of(text, path)
-    entry = [f"{ITEM_INDENT}- command: '{command}'", f"{ITEM_INDENT}  timeout: {timeout}"]
+    entry = [
+        f"{ITEM_INDENT}- command: '{command}'",
+        f"{ITEM_INDENT}  timeout: {timeout}",
+    ]
     begin, end = _hooks_block(lines, path)
     if begin < 0:
         block = ["hooks:"]
@@ -449,7 +474,9 @@ def without_entries(
         for start, last in reversed(own[:1]):
             removed += last - start
             del lines[start:last]
-        if event in created and not any(line.strip() for line in lines[first : stop - removed]):
+        if event in created and not any(
+            not _ignorable(line) for line in lines[first : stop - removed]
+        ):
             lines.pop(key)
     if block:
         begin, end = _hooks_block(lines, path)
@@ -481,7 +508,14 @@ def auto_accept(text: str, path: Path) -> bool:
         bare = line.lstrip("'\"")
         if line[:1] in ("", " ", "\t", "#", "-") or not bare.startswith(AUTO_ACCEPT):
             continue
-        if bare[len(AUTO_ACCEPT) : len(AUTO_ACCEPT) + 1] not in ("", ":", "'", '"', " ", "\t"):
+        if bare[len(AUTO_ACCEPT) : len(AUTO_ACCEPT) + 1] not in (
+            "",
+            ":",
+            "'",
+            '"',
+            " ",
+            "\t",
+        ):
             continue
         match = AUTO_ACCEPT_LINE.fullmatch(line)
         if match is None:

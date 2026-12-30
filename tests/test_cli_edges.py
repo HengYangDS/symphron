@@ -121,13 +121,16 @@ class HookOutput(RunCase, unittest.TestCase):
 
     def test_a_broken_delivery_package_exits_zero(self):
         self.assertEqual(
-            self.hook("UserPromptSubmit", stdout=None, modules={"symphron.delivery": None}), 0
+            self.hook("UserPromptSubmit", stdout=None, modules={"symphron.delivery": None}),
+            0,
         )
         printed = io.StringIO()
         self.assertEqual(
-            self.hook("UserPromptSubmit", stdout=printed, modules={"symphron.delivery": None}), 0
+            self.hook("UserPromptSubmit", stdout=printed, modules={"symphron.delivery": None}),
+            0,
         )
-        self.assertEqual(printed.getvalue(), "")
+        written = json.loads(printed.getvalue())
+        self.assertIn("symphron hook failed", written["hookSpecificOutput"]["additionalContext"])
 
 
 class HookStdinFailure(RunCase, unittest.TestCase):
@@ -284,7 +287,15 @@ class JsonAsValue(RunCase, unittest.TestCase):
 
     def test_an_invalid_invocation_with_json_as_a_value_is_refused_as_text(self):
         code, out = self.run_cli(
-            "item", "read", "--record", "invented", "--id", "G-1", "--text", "--json", "--bogus"
+            "item",
+            "read",
+            "--record",
+            "invented",
+            "--id",
+            "G-1",
+            "--text",
+            "--json",
+            "--bogus",
         )
         self.assertEqual(code, 2)
         self.assertFalse(out.startswith("{"), out)

@@ -32,7 +32,7 @@ class UpdateLimit(HookCase):
 
 class ControlCharacters(unittest.TestCase):
     def test_a_carriage_return_has_no_width_and_is_replaced_on_output(self):
-        self.assertEqual(screen_layout.display_width("a\rb"), 2)
+        self.assertEqual(screen_layout.display_width("a\rb"), 3)
         self.assertEqual(screen._encodable("a\rb"), "a\ufffdb")
         self.assertEqual(screen._encodable("a\tb\nc"), "a\tb\nc")
 

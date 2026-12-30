@@ -36,9 +36,20 @@ from .inspect import (
     states,
 )
 from .install_run import Run, prune_created
-from .report import ApplyAgent, ApplyReport, FileReport, PlanAgent, PlanReport, UninstallReport
+from .report import (
+    ApplyAgent,
+    ApplyReport,
+    FileReport,
+    PlanAgent,
+    PlanReport,
+    UninstallReport,
+)
 
-_PLAN_SKILL_STATES = {"matching": "present", "different": "would replace", "absent": "would write"}
+_PLAN_SKILL_STATES = {
+    "matching": "present",
+    "different": "would replace",
+    "absent": "would write",
+}
 _TARGETS = (
     *(Path(spec["file"]) for spec in ENTRIES.values()),
     *(Path(relative) for relative in BLOCKS.values()),
@@ -110,7 +121,11 @@ def _plan_agents(home: Path, reply_form: Path | None, body: str | None = None) -
     for agent in ENTRIES:
         each = inspect.agent(agent)
         if not each.present:
-            status, entries, skills = "absent", each.entries, {name: "absent" for name in SKILLS}
+            status, entries, skills = (
+                "absent",
+                each.entries,
+                {name: "absent" for name in SKILLS},
+            )
         elif each.fault is not None:
             status = "refused"
             entries = {event: "unknown" for event in ENTRIES[agent]["events"]}
@@ -256,7 +271,11 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                     if not written:
                         run.forget(path)
                     results.append(
-                        {"name": "skill", "file": str(path), "status": f"refused: {fault}"}
+                        {
+                            "name": "skill",
+                            "file": str(path),
+                            "status": f"refused: {fault}",
+                        }
                     )
                     continue
                 run.wrote(path, wanted.encode("utf-8"))
@@ -265,7 +284,14 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
             for carrier, relative in BLOCKS.items():
                 path = home / relative
                 try:
-                    data = _read_bytes(path) if path.exists() else None
+                    try:
+                        os.stat(path)
+                    except FileNotFoundError:
+                        data = None
+                    except OSError as error:
+                        raise InstallFault(f"{path} cannot be read ({error})") from None
+                    else:
+                        data = _read_bytes(path)
                     text = _text_of(path, data) if data is not None else ""
                     updated = _with_block(text, body)
                 except InstallFault as fault:
@@ -282,7 +308,14 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                     continue
                 base = path.resolve()
                 folders = [base.parent] if not base.parent.exists() else []
-                run.record(path, kind="block", agent=carrier, added=[], folders=folders, data=data)
+                run.record(
+                    path,
+                    kind="block",
+                    agent=carrier,
+                    added=[],
+                    folders=folders,
+                    data=data,
+                )
                 atomic_text(path, updated)
                 run.wrote(path, updated.encode("utf-8"))
                 results.append({"name": carrier, "file": str(path), "status": "written"})
@@ -368,7 +401,13 @@ def uninstall(state: Path, home: Path) -> UninstallReport:
             files.append(FileReport(**result))
             if result["status"] == "mismatch":
                 drift = True
-        prune_created([item for item in manifest["items"] if isinstance(item, dict)])
+        prune_created(
+            [
+                item
+                for item in manifest["items"]
+                if isinstance(item, dict) and target_home(item.get("file")) == home
+            ]
+        )
         if not drift and run.exists():
             try:
                 shutil.rmtree(run)

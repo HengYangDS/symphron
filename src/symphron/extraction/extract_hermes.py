@@ -131,6 +131,7 @@ def _user_event(row: sqlite3.Row, session: dict, criteria: dict) -> tuple[str | 
         msg = f"display kind {kind!r} is not in the criteria for {agent}"
         raise UnknownFormat(msg)
     message_id = _uid(row)
+    timestamp = _when(row, message_id)
     reasons = {
         "delegate session": session["delegated"],
         f"display kind {kind}": kind in generated,
@@ -154,7 +155,7 @@ def _user_event(row: sqlite3.Row, session: dict, criteria: dict) -> tuple[str | 
         "question": None,
         "content": stored,
         "steer": steered,
-        "timestamp": _when(row, message_id),
+        "timestamp": timestamp,
         "source": "pending",
         "standing": bool(row["active"] or row["compacted"]),
         "extra": {},
@@ -221,7 +222,10 @@ def _events(
         }
         if any(client_marks.values()):
             _left_out(
-                result, row, next(reason for reason, holds in client_marks.items() if holds), fresh
+                result,
+                row,
+                next(reason for reason, holds in client_marks.items() if holds),
+                fresh,
             )
             continue
         try:
@@ -452,11 +456,13 @@ def _rows_until(db: sqlite3.Connection, session: str, through: int, deadline: fl
     message's copies are decided together, and it takes at least one message, so that every read
     moves."""
     total = db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ? AND id > ?", (session, through)
+        "SELECT COUNT(*) FROM messages WHERE session_id = ? AND id > ?",
+        (session, through),
     ).fetchone()[0]
     rows, last = [], None
     for row in db.execute(
-        "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id", (session, through)
+        "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id",
+        (session, through),
     ):
         if rows and row["message_uid"] != last and deadline is not None:
             if time.monotonic() >= deadline:
@@ -490,9 +496,18 @@ def read_hermes(
         _columns(db, "messages", criteria["message_columns"], criteria["agent"])
         _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
         sessions = _sessions(db, criteria)
-        rows, left_over = (
-            _rows_until(db, session, through, deadline) if session in sessions else ([], 0)
-        )
+        if session in sessions:
+            rows, left_over = _rows_until(db, session, through, deadline)
+        else:
+            orphan = db.execute(
+                "SELECT 1 FROM messages WHERE session_id = ? AND id > ? LIMIT 1",
+                (session, through),
+            ).fetchone()
+            if orphan is not None:
+                raise UnknownFormat(
+                    f"a message row names session {session!r}, which is not in the store"
+                )
+            rows, left_over = [], 0
         _known_roles(rows, criteria)
         chain = _chain(sessions, session) if session in sessions else []
         uids = sorted(

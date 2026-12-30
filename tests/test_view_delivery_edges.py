@@ -169,9 +169,17 @@ class CutItem(unittest.TestCase):
         self.body.write_text(BODY, encoding="utf-8")
         adopt(self.ledgers, self.body, at(0))
 
-    def test_the_projection_names_the_items_it_kept_and_a_change_does_not_name_a_cut_one(self):
+    def test_the_projection_names_the_items_it_kept_and_a_change_does_not_name_a_cut_one(
+        self,
+    ):
         found = read_record(self.body, self.ledgers)
-        shown = project(self.body, self.ledgers, budget=760, record=found)
+        full = len(project(self.body, self.ledgers, budget=10**6, record=found).text)
+        budget = next(
+            b
+            for b in range(full, 0, -1)
+            if project(self.body, self.ledgers, budget=b, record=found).cut
+        )
+        shown = project(self.body, self.ledgers, budget=budget, record=found)
         self.assertEqual(shown.cut, 1)
         self.assertEqual(shown.shown, frozenset({"T-1"}))
         line = next(line for line in shown.text.splitlines() if line.startswith("- T-1"))

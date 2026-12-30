@@ -28,34 +28,71 @@ def _scanner() -> str | None:
     return shutil.which(_redaction()["scanner"])
 
 
+def _tokens(text: str, before: str, after: str) -> list[str | None]:
+    """The literal pieces of `text` in order, each redaction mark standing as None."""
+    pieces, end, pos = [], 0, 0
+    while (start := text.find(before, pos)) >= 0:
+        stop = text.find(after, start + len(before) + 1)
+        if stop < 0:
+            break  # no later start can find a closing after either
+        pieces.append(text[end:start])
+        pieces.append(None)
+        end = pos = stop + len(after)
+    pieces.append(text[end:])
+    out: list[str | None] = []
+    for piece in pieces:
+        if piece is None:
+            if not out or out[-1] is not None:
+                out.append(None)
+        elif piece:
+            out.append(piece)
+    return out
+
+
+def _compatible(a: list[str | None], b: list[str | None]) -> bool:
+    """Whether one text is matched by both lists of literals and wildcards."""
+    stack, seen = [(0, 0, 0, 0)], set()
+    while stack:
+        i, p, j, q = stack.pop()
+        if (i, p, j, q) in seen:
+            continue
+        seen.add((i, p, j, q))
+        if i == len(a) and j == len(b):
+            if p == 0 and q == 0:
+                return True
+            continue
+        if i < len(a) and a[i] is None:
+            stack.append((i + 1, 0, j, q))
+            if j < len(b):
+                if b[j] is None:
+                    stack.append((i, 0, j + 1, 0))
+                elif q < len(b[j]):
+                    stack.append((i, 0, *((j + 1, 0) if q + 1 == len(b[j]) else (j, q + 1))))
+            continue
+        if j < len(b) and b[j] is None:
+            stack.append((i, p, j + 1, 0))
+            if i < len(a) and p < len(a[i]):
+                stack.append((*((i + 1, 0) if p + 1 == len(a[i]) else (i, p + 1)), j, 0))
+            continue
+        if i == len(a) or j == len(b) or a[i][p] != b[j][q]:
+            continue
+        p, q = p + 1, q + 1
+        if p == len(a[i]):
+            i, p = i + 1, 0
+        if q == len(b[j]):
+            j, q = j + 1, 0
+        stack.append((i, p, j, q))
+    return False
+
+
 def redacted_matches(stored: str, raw: str) -> bool:
-    """Whether `raw` is `stored` with each redaction mark standing for any text. The literal
-    pieces between the marks are found in order, so the cost stays linear in the text."""
+    """Whether some text matches both `stored` and `raw`, with each redaction mark in either text
+    standing for any text. The literal pieces of both are matched in order with a small search over
+    their positions."""
     before, found, after = _redaction()["mark"].partition("{rule}")
     if not found:
         return stored == raw
-    pieces, end, pos = [], 0, 0
-    while (start := stored.find(before, pos)) >= 0:
-        stop = stored.find(after, start + len(before) + 1)
-        if stop < 0:
-            break  # no later start can find a closing after either
-        pieces.append(stored[end:start])
-        end = pos = stop + len(after)
-    if not pieces:
-        return stored == raw
-    pieces.append(stored[end:])
-    first, last = pieces[0], pieces[-1]
-    if len(raw) < len(first) + len(last):
-        return False
-    if not (raw.startswith(first) and raw.endswith(last)):
-        return False
-    pos, stop = len(first), len(raw) - len(last)
-    for piece in pieces[1:-1]:
-        at = raw.find(piece, pos, stop)
-        if at < 0:
-            return False
-        pos = at + len(piece)
-    return True
+    return _compatible(_tokens(stored, before, after), _tokens(raw, before, after))
 
 
 def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[str, int]]:

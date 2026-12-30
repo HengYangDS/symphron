@@ -61,7 +61,9 @@ def typed_user_turn(record: dict, criteria: dict, reminder: re.Pattern) -> str |
     """The typed text of a user-role record that starts a turn, or None when it is not one: the
     person's own or pending text, the client's reminders taken out, no tool result, not a
     generated record and not a mark the client writes."""
-    if record.get("turnOrigin") in set(criteria["generated_turn_origins"]):
+    if record.get("isSidechain") or record.get("turnOrigin") in set(
+        criteria["generated_turn_origins"]
+    ):
         return None
     queued = record.get("attachment") if record.get("type") == "attachment" else None
     if isinstance(queued, dict) and queued.get("type") == criteria["queued_attachment"]:

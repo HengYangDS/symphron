@@ -16,6 +16,7 @@ from .config import NAME, ConfigFault, _day, path_of, records
 from .config import extend as config_extend
 from .destinations import DestinationFault, counts
 from .item_write import adopt, start
+from .item_write.transaction import prepare_adoption, prepare_new
 from .items import ItemFault, compare, latest_texts, load, render, require_ledger
 from .ledgers import Ledgers
 from .paths import real
@@ -132,7 +133,11 @@ def _unresolved(ledgers: Ledgers) -> dict:
         return {"fault": str(fault)}
     return {
         "items": [
-            {"message_id": item.message_id, "text": item.text, "entries": list(item.entries)}
+            {
+                "message_id": item.message_id,
+                "text": item.text,
+                "entries": list(item.entries),
+            }
             for item in states.unresolved
         ]
     }
@@ -403,6 +408,13 @@ def declare(
         raise RecordFault(
             f"the ledger folder {ledgers} already holds items; choose another `--name`"
         )
+    try:
+        if new:
+            prepare_new(path)
+        else:
+            prepare_adoption(path, reading.now_stamp())
+    except (ItemFault, OSError, LedgerFault) as error:
+        raise RecordFault(f"the body {path} cannot be used ({error})") from None
     try:
         ledgers.folder.mkdir(parents=True, exist_ok=True)
         reading.replace_file(config, encoded)

@@ -121,7 +121,7 @@ def context_of(
                 shown = sorted((set(shown) | named) & read.ids)
         said = _said(trouble, waiting, news)
         # the budget is the items'; the rest is short and has nothing to fall back on
-        fits = _units(_said(news)) <= budget and _units(said) <= most - _units(frame) - 1
+        fits = len(_said(news)) <= budget and _units(said) <= most - _units(frame) - 1
         if before is None or not fits:
             if asked and not every_turn:
                 frame += " This replaces any earlier projection."

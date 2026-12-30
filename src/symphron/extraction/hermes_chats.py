@@ -105,7 +105,8 @@ def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
     found: dict[str, list] = {}
     for copies in _groups(events, sessions).values():
         holder = min(
-            (copy["session"] for copy in copies), key=lambda sid: _lineage(sessions, sid)[1]
+            (copy["session"] for copy in copies),
+            key=lambda sid: _lineage(sessions, sid)[1],
         )
         row = chat_rows[holder]
         if not (
@@ -116,10 +117,11 @@ def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
         ):
             continue
         key = f"{row['source']}:{row['chat_id']}"
-        latest = max(copy["row"] for copy in copies)
+        latest_copy = max(copies, key=lambda copy: copy["row"])
         entry = found.setdefault(key, [0, False, -1])
         entry[0] += 1
-        if latest > entry[2]:
-            entry[2] = latest
-            entry[1] = bool(row["chat_id"] == row["user_id"])
+        if latest_copy["row"] > entry[2]:
+            entry[2] = latest_copy["row"]
+            latest_row = chat_rows[latest_copy["session"]]
+            entry[1] = bool(latest_row["chat_id"] == latest_row["user_id"])
     return [(chat, entry[0], entry[1]) for chat, entry in sorted(found.items())]

@@ -35,7 +35,13 @@ class Offered:
     @classmethod
     def from_value(cls, kept: list) -> Offered:
         tool, question, labels, call, timestamp = kept
-        return cls(tool, question, None if labels is None else frozenset(labels), call, timestamp)
+        return cls(
+            tool,
+            question,
+            None if labels is None else frozenset(labels),
+            call,
+            timestamp,
+        )
 
     def value(self) -> list:
         labels = None if self.labels is None else sorted(self.labels)
@@ -51,7 +57,7 @@ class ClaudeCodeRecord:
         criteria, rules = primitives.criteria("claude-code"), conventions()
         tags = "|".join(re.escape(tag) for tag in criteria["reminder_tags"])
         self.criteria, self.result, self.log = criteria, result, log
-        self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.S)
+        self.reminder = re.compile(rf"\s*<({tags})>.*</\1>\s*", re.DOTALL)
         self.controls = {c["tool"]: c for c in criteria["control"]}
         self.generated = set(criteria["generated_turn_origins"])
         self.prefixes = tuple(criteria["other_prefixes"])
@@ -331,6 +337,9 @@ class ClaudeCodeRecord:
                 f"record {record.get('uuid')!r} holds content that is neither "
                 "text nor a list of blocks"
             )
+        if record.get("isSidechain"):
+            primitives.leave_out(result, "a sub-agent thread")
+            return None
         text, tool_result, others = typed_text(content, self.reminder)
         if tool_result and text.strip():
             raise UnknownFormat(
@@ -450,7 +459,8 @@ class ClaudeCodeRecord:
 
         if source == "other" or text.lstrip().startswith(self.prefixes):
             primitives.leave_out(
-                result, evidence if source == "other" else "starts with a prefix the client writes"
+                result,
+                evidence if source == "other" else "starts with a prefix the client writes",
             )
             return None
         if text.strip() in self.marks:

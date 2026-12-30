@@ -108,13 +108,13 @@ def parse_body(text: str) -> list[Item]:
     for number, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
-        marker = re.match(r"^(`{3,}|~{3,})", stripped)
         if fence is not None:
-            if marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence):
+            closed = re.match(r"^ {0,3}(`{3,}|~{3,})[ \t]*$", line)
+            if closed and closed.group(1)[0] == fence[0] and len(closed.group(1)) >= len(fence):
                 fence, opened = None, None
             continue
-        if marker:
-            fence, opened = marker.group(1), None
+        if opener := re.match(r"^ {0,3}(`{3,}|~{3,})", line):
+            fence, opened = opener.group(1), None
             continue
         if item_line.match(line):
             opened = None
@@ -152,13 +152,17 @@ def parse_body(text: str) -> list[Item]:
                 bold_fields = bold_any.match(stripped)
                 label = _cut_label(re.split(r"[（(]", bold_fields.group(1))[0].strip())
                 value = bold_fields.group(2)
+                if not label_reads_back(label):
+                    raise BodyFault(f"line {number} cannot read back the label {label!r}")
             else:
-                colon = re.match(r"^- ([^:：]+)[:：](.*)$", stripped)
+                colon = re.match(r"^- ([^:：]*)[:：](.*)$", stripped)
                 if colon is None:
                     opened = None
                     continue
                 label = _cut_label(colon.group(1))
                 value = colon.group(2).lstrip()
+            if not label:
+                raise BodyFault(f"line {number} has a field without a label: {line!r}")
             if "\x00" in label or "\x00" in value:
                 raise BodyFault(f"line {number} has a NUL byte in a field")
             if label in current.fields:
@@ -301,7 +305,9 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
         depth = max(raw.rfind(char) for char in "([{<")
         if depth >= 0:
             raw = raw[depth + 1 :]
-        token = raw.lstrip(opening).rstrip(closing)
+        token = raw.lstrip(opening)
+        while token and token[-1] in closing and not token.endswith(".."):
+            token = token[:-1]
         if "/" not in token or "://" in token:
             continue
         token = re.sub(r"(?::\d+){1,2}$", "", token)  # `file:line` and `file:line:column`
@@ -561,6 +567,11 @@ def project(
             total -= len(lines[item.id]) - len(short)
             lines[item.id] = short
             bare.add(item.id)
+    users: dict[str, list[Item]] = {}
+    for item in keep:
+        for target in (*item.serves, *item.limited_by):
+            users.setdefault(target, []).append(item)
+    left = {item.id for item in keep}
     for item in reversed(keep):
         if size() <= budget:
             break
@@ -569,13 +580,13 @@ def project(
             held[item.level] -= 1
             bare.discard(item.id)
             cut.add(item.id)
-    # an item that was left out is no longer named on the others' lines, which only shortens them
-    left = {item.id for item in keep} - cut
-    for item in keep:
-        if cut and item.id in left and (item.serves or item.limited_by):
-            total -= len(lines[item.id])
-            lines[item.id] = record.line(item, item.id not in bare, beside=left)
-            total += len(lines[item.id])
+            left.discard(item.id)
+            # an item left out is no longer named on the others' lines, which only shortens them
+            for other in users.get(item.id, ()):
+                if other.id in left:
+                    total -= len(lines[other.id])
+                    lines[other.id] = record.line(other, other.id not in bare, beside=left)
+                    total += len(lines[other.id])
     exceeded = size() > budget
     text = [header(exceeded)]
     for level in order:

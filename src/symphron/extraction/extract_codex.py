@@ -12,7 +12,11 @@ from symphron import reading
 from . import primitives
 from .extraction import Extraction, Message, Read, UnknownFormat
 
-_UNDERSTOOD = {"session_meta", "event_msg", "response_item"}  # the record types this reads
+_UNDERSTOOD = {
+    "session_meta",
+    "event_msg",
+    "response_item",
+}  # the record types this reads
 
 
 def _codex_thread_source(source, criteria: dict) -> str:
@@ -96,7 +100,11 @@ def _completed_items(completed: dict) -> dict:
                 sha = _fingerprint(text) if isinstance(text, str) else None
             if isinstance(sha, str):
                 reduced.append(
-                    {"id": item.get("id"), "timestamp": item.get("timestamp"), "sha256": sha}
+                    {
+                        "id": item.get("id"),
+                        "timestamp": item.get("timestamp"),
+                        "sha256": sha,
+                    }
                 )
         if reduced:
             kept[turn] = reduced
@@ -238,6 +246,7 @@ class _CodexWalk:
             if payload.get("thread_id", self.thread) != self.thread:
                 raise UnknownFormat(f"user message {found!r} names another thread")
             if isinstance(kinds, list) and kinds and set(kinds) <= self.injected:
+                self.last_said = found
                 primitives.leave_out(self.result, "injected content")
                 return
             if not (
@@ -485,5 +494,9 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
             offset += len(line)
             last_length, last_sha256 = len(line), hashlib.sha256(line).hexdigest()
     messages = walk.finish(whole=False)
-    kept = {"offset": offset, "last_length": last_length, "last_sha256": last_sha256} | walk.state()
+    kept = {
+        "offset": offset,
+        "last_length": last_length,
+        "last_sha256": last_sha256,
+    } | walk.state()
     return Read(messages, result.unreadable_lines, kept, reached_end, max(0, size - offset))

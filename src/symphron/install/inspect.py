@@ -300,13 +300,27 @@ class Inspect:
         skills = skill_states(self.home, name) if present else {s: "absent" for s in SKILLS}
         block = self._read_block(BLOCKS[name]) if name in BLOCKS else None
         return Agent(
-            name, path, present, text, document, entries, other, style, skills, fault, block
+            name,
+            path,
+            present,
+            text,
+            document,
+            entries,
+            other,
+            style,
+            skills,
+            fault,
+            block,
         )
 
     def _read_block(self, relative: str) -> Block:
         path = self.home / relative
-        if not path.exists():
+        try:
+            os.stat(path)
+        except FileNotFoundError:
             return Block(path, False, "absent", "", None)
+        except OSError:
+            return Block(path, True, "unreadable", "", None)
         try:
             text = read_text(path)
         except InstallFault:

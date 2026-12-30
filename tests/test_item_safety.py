@@ -47,7 +47,13 @@ class Base(unittest.TestCase):
         self.ledgers.items.write_text("", encoding="utf-8")
 
     def add(self, ident="T-1", **kw):
-        args = {"id": ident, "level": "task", "fields": list(FIELDS), "by": BY, "now": NOW}
+        args = {
+            "id": ident,
+            "level": "task",
+            "fields": list(FIELDS),
+            "by": BY,
+            "now": NOW,
+        }
         args.update(kw)
         return add(self.ledgers, self.body, **args)
 
@@ -107,7 +113,13 @@ class ReadingForm(Base):
         self.assertIn("- Reading: ship the change\n", self.body.read_text(encoding="utf-8"))
 
     def test_field_values_are_stored_stripped(self):
-        self.add(fields=["Words=「do it」", "Carrier=  notes/plan.md  ", "Plan=none (no plan)"])
+        self.add(
+            fields=[
+                "Words=「do it」",
+                "Carrier=  notes/plan.md  ",
+                "Plan=none (no plan)",
+            ]
+        )
         self.assertEqual(load(self.ledgers)["T-1"]["fields"]["Carrier"], "notes/plan.md")
 
 
@@ -263,7 +275,8 @@ class Cli(Base):
         self.assertEqual(sorted(load(self.ledgers)), ["G-1", "G-2", "G-3"])
         code, out = self.run_cli("item", "withdraw", "--record", "record", "--id", "G-2")
         self.assertEqual(
-            (code, out), (0, "symphron item withdraw: ok\nitem  G-2 v2 withdraw (withdrawn)\n")
+            (code, out),
+            (0, "symphron item withdraw: ok\nitem  G-2 v2 withdraw (withdrawn)\n"),
         )
 
     def test_split_refuses_a_single_identifier_and_missing_into(self):
@@ -351,10 +364,12 @@ class AdoptRefusals(Base):
         self.assertFalse(self.ledgers.items.exists())
         self.assertFalse(self.ledgers.original.exists())
 
-    def test_adopt_accepts_a_colon_label_that_is_not_a_grammar_field(self):
+    def test_adopt_refuses_a_bold_label_that_does_not_read_back(self):
+        from symphron.record import BodyFault
+
         self.body.write_text("### G-1 · goal · active\n\n- **Foo: bar** — x\n", encoding="utf-8")
-        adopt(self.ledgers, self.body, NOW)
-        self.assertEqual(load(self.ledgers)["G-1"]["fields"], {"Foo: bar": "x"})
+        with self.assertRaises(BodyFault):
+            adopt(self.ledgers, self.body, NOW)
 
 
 class PostWriteFault(Base):

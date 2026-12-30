@@ -5,6 +5,7 @@ every record in force, and each reply-form block against its source."""
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import sqlite3
 from dataclasses import replace
@@ -37,6 +38,17 @@ from .report import (
 )
 
 
+def _missing(path: Path) -> bool:
+    """Whether the path is absent; a path that cannot be looked at is not missing."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _source(path: Path | None) -> str | None:
     """A file named as a source, or None when it is absent or cannot be read: a source this run
     cannot read makes a comparison "not verified", never a failed check."""
@@ -60,9 +72,14 @@ def _source_fix(source_file: Path | None) -> str:
             "name the file with `--reply-form` and, for an output style, "
             "`--output-style PATH`; nothing else compares it"
         )
-    if not source_file.exists():
+    if _missing(source_file):
         return f"the file {source_file} does not exist; name an existing file with `--reply-form`"
     return f"the file {source_file} cannot be read; compare the block with it by hand"
+
+
+def _normal(text: str) -> str:
+    """The text with host line endings folded and its ends trimmed."""
+    return text.replace("\r\n", "\n").strip()
 
 
 def _compared(
@@ -95,12 +112,12 @@ def _compared(
             block=_digest(""),
             fix=f"the block is not installed in {file}; run `symphron install --apply`",
         )
-    same = block.strip() == source.strip()
+    same = _normal(block) == _normal(source)
     return ReplyFormVerdict(
         state="matching" if same else "different",
         file=str(file),
-        source=_digest(source.strip()),
-        block=_digest(block.strip()),
+        source=_digest(_normal(source)),
+        block=_digest(_normal(block)),
     )
 
 
@@ -169,7 +186,7 @@ def check(
         )
     elif (style := _source(output_style)) is not None:
         claude_verdict = _compared(style, expected, output_style, reply_form)
-    elif not output_style.exists():
+    elif _missing(output_style):
         claude_verdict = ReplyFormVerdict(
             state="not verified",
             file=str(output_style),

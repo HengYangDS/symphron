@@ -174,7 +174,9 @@ def store_readings(path: Path, readings: Iterable[Reading]) -> tuple[int, int]:
     return append(path, [reading_entry(reading) for reading in readings], key=reading_key)
 
 
-def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, list[datetime]]]:
+def _by_place(
+    rows: list[dict],
+) -> tuple[dict[tuple, list[dict]], dict[tuple, list[datetime]]]:
     """Rows, already in time order, grouped by (agent, session), with their times beside them."""
     grouped: dict[tuple, list[dict]] = defaultdict(list)
     for row in rows:
@@ -185,10 +187,18 @@ def _by_place(rows: list[dict]) -> tuple[dict[tuple, list[dict]], dict[tuple, li
 def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None) -> States:
     rules = conventions()
     agreement = rules["agreement"]
-    marker, approval_marker = re.compile(rules["marker"]), re.compile(rules["approval_marker"])
+    marker, approval_marker = (
+        re.compile(rules["marker"]),
+        re.compile(rules["approval_marker"]),
+    )
     confirm, reject, no_change, approve = (
         {answer_text(text) for text in agreement[name]}
-        for name in ("confirm_answers", "reject_answers", "no_change_answers", "approve_answers")
+        for name in (
+            "confirm_answers",
+            "reject_answers",
+            "no_change_answers",
+            "approve_answers",
+        )
     )
     form_pairs, form_agents = form_controls()
     live = live if live is not None else ledgers.live()
@@ -212,11 +222,17 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
         stored.add((row["entry"], row["version"]))
         readings.append(row | {"_at": at})
 
+    def number(m: re.Match) -> int:
+        try:
+            return int(m["version"])
+        except ValueError:
+            raise StateFault(
+                f"the marker {m.group(0)!r} names a version that is not a number"
+            ) from None
+
     def named(text: str) -> set[tuple[str, int]]:
         """The versions of readings a text names, apart from approval markers."""
-        return {
-            (m["entry"], int(m["version"])) for m in marker.finditer(approval_marker.sub("", text))
-        }
+        return {(m["entry"], number(m)) for m in marker.finditer(approval_marker.sub("", text))}
 
     for item in shown:
         found = named(item["text"])
@@ -335,7 +351,10 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
                 latest_restatement[key] = item
     for key, item in latest.items():
         states[key].state = "awaiting answer"
-        states[key].evidence = {"shown": item["message_id"], "shown_at": item["timestamp"]}
+        states[key].evidence = {
+            "shown": item["message_id"],
+            "shown_at": item["timestamp"],
+        }
 
     # Every answer that binds a version is a candidate; the latest decides (see below).
     candidates: dict[tuple[str, int], list[tuple[datetime, str, dict, str]]] = defaultdict(list)
@@ -379,9 +398,7 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
         if choice and any(s["kind"] == "question" and "control" not in s for s in turn_of(answer)):
             report(map(bound, turn_of(answer)), answer)
             continue
-        approvals = {
-            (m["entry"], int(m["version"])) for m in approval_marker.finditer(question["text"])
-        }
+        approvals = {(m["entry"], number(m)) for m in approval_marker.finditer(question["text"])}
         if approvals:
             key = next(iter(approvals))
             if (
