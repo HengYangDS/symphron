@@ -50,38 +50,52 @@ def _tokens(text: str, before: str, after: str) -> list[str | None]:
 
 
 def _compatible(a: list[str | None], b: list[str | None]) -> bool:
-    """Whether one text is matched by both lists of literals and wildcards."""
+    """Whether one text is matched by both lists of literals and wildcards. Each wildcard jumps
+    to the occurrences of the other side's next literal with `str.find`, so long runs cost their
+    length rather than the product of both lengths."""
     stack, seen = [(0, 0, 0, 0)], set()
     while stack:
         i, p, j, q = stack.pop()
+        while i < len(a) and a[i] is not None and p == len(a[i]):
+            i, p = i + 1, 0
+        while j < len(b) and b[j] is not None and q == len(b[j]):
+            j, q = j + 1, 0
         if (i, p, j, q) in seen:
             continue
         seen.add((i, p, j, q))
-        if i == len(a) and j == len(b):
-            if p == 0 and q == 0:
+        if i == len(a) or j == len(b):
+            rest = b[j:] if i == len(a) else a[i:]
+            if all(token is None for token in rest):
                 return True
             continue
-        if i < len(a) and a[i] is None:
+        ai, bj = a[i], b[j]
+        if ai is None and bj is None:
+            stack.append((i + 1, 0, j, 0))
+            stack.append((i, 0, j + 1, 0))
+        elif ai is None:
+            if i + 1 == len(a):
+                return True  # a trailing wildcard matches whatever follows
+            nxt = a[i + 1]
             stack.append((i + 1, 0, j, q))
-            if j < len(b):
-                if b[j] is None:
-                    stack.append((i, 0, j + 1, 0))
-                elif q < len(b[j]):
-                    stack.append((i, 0, *((j + 1, 0) if q + 1 == len(b[j]) else (j, q + 1))))
-            continue
-        if j < len(b) and b[j] is None:
+            stack.append((i, 0, j + 1, 0))
+            at = bj.find(nxt, q)
+            while at >= 0:
+                stack.append((i + 1, 0, j, at))
+                at = bj.find(nxt, at + 1)
+        elif bj is None:
+            if j + 1 == len(b):
+                return True
+            nxt = b[j + 1]
             stack.append((i, p, j + 1, 0))
-            if i < len(a) and p < len(a[i]):
-                stack.append((*((i + 1, 0) if p + 1 == len(a[i]) else (i, p + 1)), j, 0))
-            continue
-        if i == len(a) or j == len(b) or a[i][p] != b[j][q]:
-            continue
-        p, q = p + 1, q + 1
-        if p == len(a[i]):
-            i, p = i + 1, 0
-        if q == len(b[j]):
-            j, q = j + 1, 0
-        stack.append((i, p, j, q))
+            stack.append((i + 1, 0, j, 0))
+            at = ai.find(nxt, p)
+            while at >= 0:
+                stack.append((i, at, j + 1, 0))
+                at = ai.find(nxt, at + 1)
+        else:
+            span = min(len(ai) - p, len(bj) - q)
+            if ai[p : p + span] == bj[q : q + span]:
+                stack.append((i, p + span, j, q + span))
     return False
 
 

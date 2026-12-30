@@ -35,6 +35,10 @@ generated_turn_origins = ["scheduled", "auto_continuation", "host_synthetic", "t
 # Blocks the client puts in front of a typed message.
 reminder_tags = ["system-reminder"]
 
+# Flags of a user-role record the person never typed: the client wrote it inside a sub-agent's
+# thread, so it is not the person's message and does not start or finish a turn.
+user_unshown_flags = ["isSidechain"]
+
 # Text that begins with one of these is a command or its output, whoever started it.
 other_prefixes = ["<bash-input>", "<bash-stdout>", "<bash-stderr>", "<command-name>", "<command-message>", "<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>", "<task-notification>"]
 # What the client writes as a message of its own when a turn is interrupted: the whole text, because a

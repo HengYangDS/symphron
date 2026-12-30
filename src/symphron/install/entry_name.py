@@ -97,8 +97,8 @@ OPTION_FLAGS = {
     "nohup": set(),
 }
 OPERAND_WORDS = frozenset({"cd", "pushd", "popd", "source", ".", "timeout"})
-REDIRECT = re.compile(r"^(?:\d+|\{\w+\})?(?:>>|<<<|<<-|<<|<>|<&|>&|>\||&>>|&>|<|>)")
-REDIRECT_OPERANDS = frozenset({"<", ">", ">>", "<>", ">|", "&>", "&>>"})
+REDIRECT = re.compile(r"^(?:\d+|\{\w+\})?(>>|<<<|<<-|<<|<>|<&|>&|>\||&>>|&>|<|>)")
+REDIRECT_OPERANDS = frozenset({"<", ">", ">>", "<>", ">|", "&>", "&>>", "<<", "<<<", "<<-"})
 PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
 
 
@@ -145,8 +145,9 @@ def program(command: str) -> str:
         if token.startswith("-"):
             index += 1
             continue
-        if REDIRECT.match(token):
-            index += 2 if token in REDIRECT_OPERANDS else 1
+        if (redirect := REDIRECT.match(token)) is not None:
+            separate = redirect.group(1) in REDIRECT_OPERANDS and redirect.end() == len(token)
+            index += 2 if separate else 1
             continue
         head = token.strip("'\"")
         before, equals, _ = head.partition("=")

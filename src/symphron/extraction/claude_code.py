@@ -337,7 +337,7 @@ class ClaudeCodeRecord:
                 f"record {record.get('uuid')!r} holds content that is neither "
                 "text nor a list of blocks"
             )
-        if record.get("isSidechain"):
+        if any(record.get(flag) for flag in criteria["user_unshown_flags"]):
             primitives.leave_out(result, "a sub-agent thread")
             return None
         text, tool_result, others = typed_text(content, self.reminder)

@@ -15,9 +15,9 @@ finding's stated fix.
 
 ## Decisions
 
-- Shared label reading: `parse_body`, `label_reads_back` and `items._item_rules` read a plain
-  label through one helper; a bold label must read back, while existing plain colon labels
-  keep the read-side leniency.
+- Label reading: `parse_body` and `label_reads_back` share the plain reading, and a bold label
+  must read back; `items._item_rules` keeps its grammar-collision and star checks for existing
+  ledgers, which the read side still accepts.
 - Redaction matching splits both sides on the mark pattern and matches token sequences so a
   wildcard on either side absorbs the next literal of the other.
 - `record init` prepares the adoption (parse, `Applies to` patterns, item checks) before

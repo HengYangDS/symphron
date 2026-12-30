@@ -95,6 +95,9 @@ class Redirection(InstallCase):
     def test_a_redirection_before_the_program_is_skipped(self):
         self.assertEqual(entry_name.program("2>/dev/null curl https://example"), "curl")
         self.assertEqual(entry_name.program(">/tmp/log tool"), "tool")
+        self.assertEqual(entry_name.program("2> /tmp/log curl https://example"), "curl")
+        self.assertEqual(entry_name.program("2>> out cmd"), "cmd")
+        self.assertEqual(entry_name.program("<< EOF cat"), "cat")
 
 
 if __name__ == "__main__":

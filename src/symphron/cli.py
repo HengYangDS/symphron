@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     leading = argv[:1] == ["--json"]
     words = list(argv[1:]) if leading else list(argv)
     plain = [argument for argument in words if argument != "--json"]
-    if plain in (["--version"], ["convention"]) and len(words) - len(plain) > 1:
+    if plain in (["--version"], ["convention"], []) and argv.count("--json") > 1:
         return screen.refuse_usage("symphron", argv, USAGE, as_json=True, out=sys.stdout)
     if plain == ["--version"]:
         return _version(as_json)
