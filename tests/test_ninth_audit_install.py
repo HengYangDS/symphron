@@ -54,6 +54,24 @@ class SymlinkIntroducedAfterApply(InstallCase):
         self.assertTrue(path.is_symlink())
         self.assertEqual(outside.read_bytes(), installed)
 
+    def test_a_manifest_written_before_the_link_key_keeps_following_the_link(self):
+        apply(self.home, self.state)
+        path = self.home / CODEX_HOOKS
+        outside = self.home.parent / "outside-hooks.json"
+        installed = path.read_bytes()
+        outside.write_bytes(installed)
+        path.unlink()
+        path.symlink_to(outside)
+        manifest = self.state / "install" / self.runs()[0] / "manifest.json"
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        for item in document["items"]:
+            item.pop("link", None)
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        report = uninstall(self.state, self.home)
+        item = next(f for f in report.files if f.file == str(path))
+        self.assertEqual(item.status, "restored")
+        self.assertTrue(path.is_symlink())
+
 
 class LoneSurrogate(InstallCase):
     def test_a_hooks_file_with_an_escaped_lone_surrogate_applies(self):

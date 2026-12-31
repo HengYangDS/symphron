@@ -49,6 +49,9 @@ class PromptEllipsis(unittest.TestCase):
         self.assertEqual(view._prompt_paths("see ../..", self.root), [])
         self.assertEqual(view._prompt_paths("see src/..", self.root), [self.root])
 
+    def test_a_directory_followed_by_an_ellipsis_names_the_directory(self):
+        self.assertEqual(view._prompt_paths("see src/...", self.root), [self.root / "src"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -66,6 +66,28 @@ class TwoVersionRejection(unittest.TestCase):
         self.assertEqual(states[("D-1", 1)].state, "awaiting answer")
         self.assertEqual(states[("D-2", 1)].state, "awaiting answer")
 
+    def test_a_typed_rejection_still_blocks_a_bound_version_beside_an_unbound_restatement(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：Keep one. [D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                    position=0,
+                ),
+                shown("我这样理解：unrelated", 2, "rec-r1", kind="restatement", position=1),
+            ],
+            words=[
+                said("不认可", 3, "rec-t1"),
+                *[said(f"another {n}", 4 + n, f"rec-x{n}") for n in range(6)],
+            ],
+        )
+        states = self.ledgers.state()
+        self.assertEqual(states[("D-1", 1)].state, "awaiting answer")
+
 
 class BackupSynced(unittest.TestCase):
     def setUp(self):

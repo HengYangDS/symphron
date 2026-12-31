@@ -454,7 +454,7 @@ def _json_text(document: object) -> str:
 
 
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
-    if path.is_symlink() and not item.get("link"):
+    if path.is_symlink() and item.get("link") is False:
         return {
             "file": str(path),
             "status": "mismatch",

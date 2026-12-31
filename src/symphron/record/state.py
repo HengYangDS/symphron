@@ -461,13 +461,13 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
             continue  # another message at the same moment: which came first cannot be shown
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
-        keys = {bound(s) for s in restated}
-        if not restated or None in keys:
+        if not restated:
             continue
+        keys = {bound(s) for s in restated}
         if text in reject:
             # only block each version when this is the first own message after its *latest*
             # restatement, and a turn may restate several versions
-            for key in keys:
+            for key in keys - {None}:
                 latest_one = latest_restatement.get(key)
                 if latest_one is not None and any(
                     bound(s) == key
@@ -477,7 +477,7 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
                 ):
                     typed_rejections.add(key)
             continue
-        if len(keys) != 1:
+        if None in keys or len(keys) != 1:
             continue
         key = next(iter(keys))
         if any(s["kind"] == "question" for s in turn):

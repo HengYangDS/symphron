@@ -309,9 +309,10 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
             raw = raw[depth + 1 :]
         token = raw.lstrip(opening)
         while token and token[-1] in closing:
-            if token.endswith("..") and (len(token) == 2 or token[-3] == "/"):
+            keep = token.endswith("..") and not token.endswith("...")
+            if keep and (len(token) == 2 or token[-3] == "/"):
                 break
-            token = token[:-1]
+            token = token[:-3] if token.endswith("...") else token[:-1]
         if "/" not in token or "://" in token:
             continue
         token = re.sub(r"(?::\d+){1,2}$", "", token)  # `file:line` and `file:line:column`
