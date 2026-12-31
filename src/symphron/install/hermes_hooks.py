@@ -15,6 +15,12 @@ EVENT_INDENT = "  "
 ITEM_INDENT = "    "
 
 
+def _is_item(line: str) -> bool:
+    """Whether a line is a YAML block-sequence item (`- value` or a bare `-`)."""
+    body = line.lstrip(" ")
+    return body.startswith("- ") or body.rstrip() == "-"
+
+
 def _lines_of(text: str, path: Path) -> list[str]:
     if text.startswith("\ufeff"):
         raise InstallFault(f"{path} starts with a byte-order mark")
@@ -64,7 +70,11 @@ def _check_block(block: list[str], path: Path) -> None:
             raise InstallFault(f"{path}'s `hooks:` block is indented with tabs")
         indent = len(line) - len(body)
         if indent == len(EVENT_INDENT):
-            if body[0] == "-" or ":" not in body or not body.partition(":")[0].strip():
+            if body[0] == "-":
+                if not seen_key:
+                    raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
+                continue
+            if ":" not in body or not body.partition(":")[0].strip():
                 raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
             seen_key = True
         elif indent > len(EVENT_INDENT) and seen_key:
@@ -125,14 +135,16 @@ def _hook_spots(
 
 def _event_area(lines: list[str], begin: int, end: int, key: int) -> tuple[int, int]:
     """The half-open range of the lines under one event key, up to the next line of content at the
-    event key's indent or above. Comments and blank lines at any indent are scanned past."""
+    event key's indent or above; a block-sequence item at that indent belongs to the key. Comments
+    and blank lines at any indent are scanned past."""
     stop = key + 1
     while stop < end:
         line = lines[stop]
         if _ignorable(line):
             stop += 1
             continue
-        if len(line) - len(line.lstrip(" ")) <= len(EVENT_INDENT):
+        indent = len(line) - len(line.lstrip(" "))
+        if indent < len(EVENT_INDENT) or (indent == len(EVENT_INDENT) and not _is_item(line)):
             break
         stop += 1
     return (key + 1, stop)
@@ -151,20 +163,25 @@ def _items(
     neither an item at the list's indent nor a continuation indented deeper is refused; a lenient
     scan names the other programs in an event this editor does not write and skips other lines."""
     spans: list[tuple[int, int]] = []
+    item: int | None = None
     for index in range(first, stop):
         line = lines[index]
         body = line.lstrip(" ")
         if not body.strip() or body.startswith("#"):
             continue
         indent = len(line) - len(body)
-        if indent > len(ITEM_INDENT):
-            if not spans:
+        if item is None:
+            if indent not in (len(EVENT_INDENT), len(ITEM_INDENT)) or not _is_item(line):
                 if strict:
                     raise InstallFault(f"{path}'s `{event}` is not a block list")
                 continue
+            item = indent
+            spans.append((index, index + 1))
+            continue
+        if indent > item:
             spans[-1] = (spans[-1][0], index + 1)
             continue
-        if indent == len(ITEM_INDENT) and (body.startswith("- ") or body.rstrip() == "-"):
+        if indent == item and _is_item(line):
             spans.append((index, index + 1))
             continue
         if strict:
@@ -174,7 +191,7 @@ def _items(
         while (
             last < limit
             and lines[last].lstrip(" ").startswith("#")
-            and len(lines[last]) - len(lines[last].lstrip(" ")) > len(ITEM_INDENT)
+            and len(lines[last]) - len(lines[last].lstrip(" ")) > (item or 0)
         ):
             last += 1
         spans[position] = (start, last)
@@ -194,14 +211,15 @@ def _item_fields(
     of its first field, indented deeper to continue it. A flow-style item is refused: this editor
     reads only block mappings; a lenient scan skips it, since it names another program in an event
     this editor does not write."""
-    rest = lines[first][len(ITEM_INDENT) + 1 :]
+    indent = len(lines[first]) - len(lines[first].lstrip(" "))
+    rest = lines[first][indent + 1 :]
     inline = rest.strip()
     if inline[:1] in ("{", "["):
         if not strict:
             return []
         raise InstallFault(f"{path}'s `{event}` holds a flow-style item this editor cannot read")
     fields = [inline] if inline and not inline.startswith("#") else []
-    column = len(ITEM_INDENT) + 1 + len(rest) - len(rest.lstrip(" ")) if fields else None
+    column = indent + 1 + len(rest) - len(rest.lstrip(" ")) if fields else None
     for line in lines[first + 1 : last]:
         stripped = line.lstrip(" ")
         if not stripped.strip() or stripped.startswith("#"):
@@ -325,6 +343,18 @@ def _span_command(
     return _span_fields(lines, span, path, event, strict=strict).get("command")
 
 
+def _item_indent(lines: list[str], first: int, stop: int) -> str:
+    """The indentation of an event's existing items, so a new one joins the same list."""
+    for line in lines[first:stop]:
+        body = line.lstrip(" ")
+        if body.strip() and not body.startswith("#") and _is_item(line):
+            indent = len(line) - len(body)
+            if indent in (len(EVENT_INDENT), len(ITEM_INDENT)):
+                return " " * indent
+            break
+    return ITEM_INDENT
+
+
 def _own_spans(
     lines: list[str],
     begin: int,
@@ -429,16 +459,18 @@ def with_entries(
         spots = _hook_spots(lines, begin, end, path, events)
         if event in spots:
             _, first, stop, own = _own_spans(lines, begin, end, path, spots, event, command)
+            indent = _item_indent(lines, first, stop)
+            item = [f"{indent}- command: '{command}'", f"{indent}  timeout: {timeout}"]
             if own:
                 at = own[0][0]
                 for start, last in reversed(own):
                     del lines[start:last]
-                lines[at:at] = entry
+                lines[at:at] = item
                 continue
             at = stop
             while at > first and _ignorable(lines[at - 1]):
                 at -= 1
-            lines[at:at] = entry
+            lines[at:at] = item
         else:
             at = end
             while at < len(lines) and _ignorable(lines[at]) and lines[at].startswith(ITEM_INDENT):

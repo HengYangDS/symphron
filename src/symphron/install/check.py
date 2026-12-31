@@ -108,7 +108,7 @@ def _compared(
         return ReplyFormVerdict(
             state="absent",
             file=str(file),
-            source=_digest(source.strip()),
+            source=_digest(_normal(source)),
             block=_digest(""),
             fix=f"the block is not installed in {file}; run `symphron install --apply`",
         )

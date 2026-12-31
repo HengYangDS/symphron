@@ -86,6 +86,7 @@ class Run:
             "before_exists": exists,
             "before_sha256": sha256(data) if data is not None else None,
             "mode": (path.stat().st_mode & 0o7777) if exists else None,
+            "link": path.is_symlink(),
             "before": None,
             "after_sha256": None,
         }

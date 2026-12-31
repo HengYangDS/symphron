@@ -193,15 +193,19 @@ class ClaudeCodeRecord:
             )
         blocks = message["content"]
         kinds = {block.get("type") for block in blocks}
-        if kinds - self.shown - self.unshown:
+        unknown = kinds - self.shown - self.unshown
+        if unknown:
             raise UnknownFormat(
                 f"assistant record {record.get('uuid')!r} holds block type(s) "
-                f"{sorted(kinds - self.shown - self.unshown)}, which the criteria for "
+                f"{sorted(map(str, unknown))}, which the criteria for "
                 f"{self.criteria['agent']} do not know"
             )
         if any(record.get(flag) for flag in self.unshown_flags) or (
             message.get("model") in self.unshown_models
         ):
+            if self._judged(record, blocks, None):
+                primitives.leave_out(self.result, "written again")
+                return True
             self.log.counts["not shown"] += 1
             return None  # never shown to the person: no offer it makes reaches them
         calls = [
@@ -319,11 +323,7 @@ class ClaudeCodeRecord:
                     f"which the criteria for {criteria['agent']} do not know"
                 )
             return None
-        if (
-            record.get("type") in self.carriers["read"]
-            and record.get("type") == "user"
-            and message.get("role") != "user"
-        ):
+        if record.get("type") in self.carriers["read"] and message.get("role") != "user":
             raise UnknownFormat(
                 f"record {record.get('uuid')!r} is a user record whose message role is "
                 f"{message.get('role')!r}, not the user's"
@@ -337,6 +337,14 @@ class ClaudeCodeRecord:
                 f"record {record.get('uuid')!r} holds content that is neither "
                 "text nor a list of blocks"
             )
+        answers = (
+            (record.get("toolUseResult") or {}).get("answers")
+            if isinstance(record.get("toolUseResult"), dict)
+            else None
+        )
+        if self._judged(record, [content, answers] if answers is not None else content, None):
+            primitives.leave_out(result, "written again")
+            return True
         if any(record.get(flag) for flag in criteria["user_unshown_flags"]):
             primitives.leave_out(result, "a sub-agent thread")
             return None
@@ -345,11 +353,6 @@ class ClaudeCodeRecord:
             raise UnknownFormat(
                 f"record {record.get('uuid')!r} holds typed text beside a tool result"
             )
-        answers = (
-            (record.get("toolUseResult") or {}).get("answers")
-            if isinstance(record.get("toolUseResult"), dict)
-            else None
-        )
         named_form = isinstance(content, list) and any(
             isinstance(block, dict)
             and block.get("type") == "tool_result"
@@ -376,9 +379,6 @@ class ClaudeCodeRecord:
                 result, "tool result"
             )  # part of the agent's own turn: an offer made in it stays open
             return None
-        if self._judged(record, [content, answers] if answers is not None else content, None):
-            primitives.leave_out(result, "written again")
-            return True
         live, self.offered = (
             self.offered,
             None,
@@ -419,6 +419,7 @@ class ClaudeCodeRecord:
                         f"{type(answer).__name__}, not text"
                     )
             answers = {question: answer for question, answer in answers.items() if answer.strip()}
+            given = bool(answers)
             if known_questions is not None:
                 answers = {
                     question: answer
@@ -429,7 +430,7 @@ class ClaudeCodeRecord:
                 primitives.leave_out(
                     result,
                     "form returned with no answer"
-                    if tool
+                    if tool and not given
                     else "answers whose question is not in this record",
                 )
             for index, (question, answer) in enumerate(answers.items() if tool else ()):

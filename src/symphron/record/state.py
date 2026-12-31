@@ -462,20 +462,24 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
         turn = turn_of(answer)
         restated = [s for s in turn if s["kind"] == "restatement"]
         keys = {bound(s) for s in restated}
-        if not restated or len(keys) != 1 or None in keys:
-            continue
-        key = bound(restated[0])
-        if key is None:
+        if not restated or None in keys:
             continue
         if text in reject:
-            # only block when this is the first own message after the *latest* restatement
-            latest_one = latest_restatement.get(key)
-            if latest_one is not None and (
-                latest_one["message_id"],
-                latest_one.get("position"),
-            ) == (restated[-1]["message_id"], restated[-1].get("position")):
-                typed_rejections.add(key)
+            # only block each version when this is the first own message after its *latest*
+            # restatement, and a turn may restate several versions
+            for key in keys:
+                latest_one = latest_restatement.get(key)
+                if latest_one is not None and any(
+                    bound(s) == key
+                    and (latest_one["message_id"], latest_one.get("position"))
+                    == (s["message_id"], s.get("position"))
+                    for s in restated
+                ):
+                    typed_rejections.add(key)
             continue
+        if len(keys) != 1:
+            continue
+        key = next(iter(keys))
         if any(s["kind"] == "question" for s in turn):
             continue
         candidates[key].append(

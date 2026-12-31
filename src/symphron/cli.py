@@ -79,7 +79,10 @@ def main(argv: list[str] | None = None) -> int:
         leading = True
     tail = words[1:]
     if leading:
-        tail = tail[:1] + ["--json"] + tail[1:]
+        if words[:1] in (["record"], ["destination"], ["item"], ["entry"]):
+            tail = tail[:1] + ["--json"] + tail[1:]
+        else:
+            tail = ["--json", *tail]
     if words[:1] == ["install"]:
         return _install(tail)
     if words[:1] == ["record"]:

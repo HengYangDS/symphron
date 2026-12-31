@@ -83,7 +83,7 @@ def _inline_record(text: str) -> bool:
             continue
         if stripped.startswith("["):
             return False
-        if re.match(r"^record\s*=", stripped):
+        if re.match(r"""^(?:record|"record"|'record')\s*=""", stripped):
             return True
     return False
 
@@ -289,8 +289,12 @@ def _serves(record: dict, session: str, cwd, today: dt.date, conversation: str |
     return folder is not None and covers(record, folder)
 
 
-_END_LINE = re.compile(r"^(?P<lead>\s*until\s*=\s*)(?P<value>.+?)(?P<trail>\s*(?:#.*)?)$")
-_TABLE_HEAD = re.compile(r"^\s*\[\[?\s*record\s*\]\]?\s*(?:#.*)?$")
+_KEY = r"""(?:record|"record"|'record')"""
+_END_LINE = re.compile(
+    r"""^(?P<lead>\s*(?:until|"until"|'until')\s*=\s*)(?P<value>.+?)(?P<trail>\s*(?:#.*)?)$"""
+)
+_TABLE_HEAD = re.compile(rf"^\s*\[\[?\s*{_KEY}\s*\]\]?\s*(?:#.*)?$")
+_NAME_LINE = re.compile(r"""^\s*(?:name|"name"|'name')\s*=\s*(?P<value>.+?)\s*(?:#.*)?$""")
 
 
 def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
@@ -309,7 +313,7 @@ def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
             continue
         if not inside:
             continue
-        key = re.match(r"^\s*name\s*=\s*(?P<value>.+?)\s*(?:#.*)?$", line)
+        key = _NAME_LINE.match(line)
         if key:
             matched = key.group("value").strip("'\"") == name
             continue

@@ -20,7 +20,8 @@ def _digest(value: object) -> str:
 def _mark(record: RecordRead, item: Item) -> list[str]:
     """What a session is told of an item, whole and not as excerpts, and where the item applies."""
     state = record.latest.get(item.id)
-    near = [[i for i in idents if i in record.ids] for idents in (item.serves, item.limited_by)]
+    in_force = {shown.id for shown in record.in_force}
+    near = [[i for i in idents if i in in_force] for idents in (item.serves, item.limited_by)]
     told = [
         [item.level, item.state],
         [(quote, bool(record.verified[(item.id, quote)])) for quote in item.quotes],
@@ -67,6 +68,7 @@ def changes(
             changed.append(in_force[ident])
         now[ident] = mark
     now |= {ident: held[ident] for ident in list(left)[NAMED:]}
+    beside = None if beside is None else set(beside) & record.ids
     lines = [record.line(item, level=True, beside=beside) for item in changed]
     gone = _named("No longer in force here", [f"{ident} ({why})" for ident, why in left.items()])
     known = [item.id for item in changed if item.id in held]

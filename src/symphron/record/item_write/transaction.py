@@ -354,6 +354,7 @@ def adopt(ledgers: Ledgers, body_path: Path, now: str) -> int:
             remaining = data
             while remaining:
                 remaining = remaining[os.write(descriptor, remaining) :]
+            os.fsync(descriptor)
         except OSError as error:
             os.close(descriptor)
             original.unlink(missing_ok=True)

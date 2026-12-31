@@ -236,7 +236,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                 results.append({"name": agent, "file": str(path), "status": f"refused: {fault}"})
                 continue
             run.record(path, kind="hooks", agent=agent, added=added, data=data)
-            written = json.dumps(wanted, indent=2, ensure_ascii=False) + "\n"
+            written = _json_text(wanted)
             atomic_text(path, written)
             run.wrote(path, written.encode("utf-8"))
             results.append({"name": agent, "file": str(path), "status": "written"})
@@ -442,7 +442,25 @@ def _before_event_keys(run: Path, item: dict) -> tuple[str, ...]:
     return tuple(hooks) if isinstance(hooks, dict) else ()
 
 
+def _json_text(document: object) -> str:
+    """JSON text for a hooks file another tool owns; a kept value holding a lone surrogate, which
+    UTF-8 cannot encode, is written with its escape so the document stays whole."""
+    text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(document, indent=2, ensure_ascii=True) + "\n"
+    return text
+
+
 def _remove_item(run: Path, item: dict, path: Path) -> dict:
+    if path.is_symlink() and not item.get("link"):
+        return {
+            "file": str(path),
+            "status": "mismatch",
+            "before_sha256": item["before_sha256"],
+            "now_sha256": sha256(path.read_bytes()) if path.exists() else None,
+        }
     if not path.exists():
         if item["before_exists"]:
             atomic_bytes(path, (run / _backup_name(item)).read_bytes(), item["mode"])
@@ -488,7 +506,7 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
                 "before_sha256": item["before_sha256"],
                 "now_sha256": current,
             }
-        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
+        text = _json_text(document)
     elif kind == "hooks-yaml":
         original = read_text(path)
         text = hermes_hooks.without_entries(

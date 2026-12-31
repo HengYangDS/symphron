@@ -99,7 +99,7 @@ def parse_body(text: str) -> list[Item]:
     heading = re.compile(rules["heading"])
     labelled, bold_grammar = _grammar(rules)
     bold_any = re.compile(r"^- \*\*([^*]+?)\*\*\s*[—:：]\s*(.*)$")
-    item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(\s|$)")
+    item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(?!#)")
     items: list[Item] = []
     ids: set[str] = set()
     current: Item | None = None
@@ -276,7 +276,9 @@ def _excerpt(quotes: list[str], limit: int) -> str:
 def _sentence(text: str, limit: int) -> str:
     """The first sentence; a cut, at the sentence end or at the limit, is marked."""
     stripped = text.strip()
-    end = re.search(r"[。！？!?]+[」』）)\]】》〉”’\"']*|(?<=\.)\s+", stripped)
+    end = re.search(
+        r"[。！？!?]+[」』）)\]】》〉”’\"']*|(?<=\.)\s+(?=[A-Z0-9「『（(\"'])", stripped
+    )
     cut = None
     if end is not None:
         cut = end.start() if end.group(0)[0].isspace() else end.end()
@@ -296,7 +298,7 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     place beside it and tells none."""
     above = real(str(cwd)).parents if cwd is not None else ()
     opening = "\"'`“‘([{<「『（【《*—–"
-    closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–"
+    closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–…"
     paths: list[Path] = []
     seen: set[Path] = set()
     for raw in dict.fromkeys(re.split(r"[\s,;，；、]+", prompt)):
@@ -306,7 +308,9 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
         if depth >= 0:
             raw = raw[depth + 1 :]
         token = raw.lstrip(opening)
-        while token and token[-1] in closing and not token.endswith(".."):
+        while token and token[-1] in closing:
+            if token.endswith("..") and (len(token) == 2 or token[-3] == "/"):
+                break
             token = token[:-1]
         if "/" not in token or "://" in token:
             continue

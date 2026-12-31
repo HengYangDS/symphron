@@ -121,12 +121,18 @@ def _when(row: sqlite3.Row, message_id: str) -> str:
         raise UnknownFormat(msg) from error
 
 
+def _display_kinds(criteria: dict) -> tuple[set[str | None], set[str | None]]:
+    """The display kinds the criteria state the client generated, and the ones a person typed."""
+    generated = set(criteria["generated_display_kinds"])
+    typed = {None, criteria["steer_display_kind"], criteria["refused_display_kind"]}
+    return generated, typed
+
+
 def _user_event(row: sqlite3.Row, session: dict, criteria: dict) -> tuple[str | None, dict | None]:
     """Whether a user-role row is a message the read returns: the reason it is left out, or the
     fields of its event. A display kind or a message uid the criteria do not know stops the run."""
     agent, kind = criteria["agent"], row["display_kind"]
-    generated = set(criteria["generated_display_kinds"])
-    typed = {None, criteria["steer_display_kind"], criteria["refused_display_kind"]}
+    generated, typed = _display_kinds(criteria)
     if kind not in typed and kind not in generated:
         msg = f"display kind {kind!r} is not in the criteria for {agent}"
         raise UnknownFormat(msg)
@@ -180,9 +186,8 @@ def _events(
     the question control is returned with its question. Only rows in `fresh` are counted as left
     out; None counts every row."""
     agent = criteria["agent"]
-    generated = set(criteria["generated_display_kinds"])
+    generated, typed = _display_kinds(criteria)
     sources = set(criteria["session_sources"])
-    typed = {None, criteria["steer_display_kind"], criteria["refused_display_kind"]}
     controls = {control["tool"]: control for control in criteria.get("control", [])}
     events: list[dict] = []
     for row in rows:

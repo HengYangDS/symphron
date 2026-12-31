@@ -420,16 +420,6 @@ class _CodexWalk:
                     f"turn {turn}: completed user message {done[0]['id']} matches no "
                     "message handed to the model as the user's text"
                 )
-        by_record: dict[str, list[Message]] = {}
-        for message in self.result.messages:
-            by_record.setdefault(message.message_id, []).append(message)
-        for message in self.result.messages:
-            others = by_record.get(message.completed_id or "", [])
-            if any(other is not message for other in others):
-                raise UnknownFormat(
-                    f"{message.completed_id!r} is one message's record id and another's "
-                    "completed item id, so what the log says of it is not known"
-                )
         return self.result.messages
 
 
