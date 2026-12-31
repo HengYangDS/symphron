@@ -88,6 +88,25 @@ class TwoVersionRejection(unittest.TestCase):
         states = self.ledgers.state()
         self.assertEqual(states[("D-1", 1)].state, "awaiting answer")
 
+    def test_a_typed_confirmation_beside_an_unbound_restatement_confirms_no_version(self):
+        self.ledgers.add(
+            questions=[
+                shown(
+                    "我这样理解：Keep one. [D-1 v1]",
+                    2,
+                    "rec-r1",
+                    kind="restatement",
+                    entry="D-1",
+                    version=1,
+                    position=0,
+                ),
+                shown("我这样理解：unrelated", 2, "rec-r1", kind="restatement", position=1),
+            ],
+            words=[said("认可", 3, "rec-t1")],
+        )
+        states = self.ledgers.state()
+        self.assertEqual(states[("D-1", 1)].state, "awaiting answer")
+
 
 class BackupSynced(unittest.TestCase):
     def setUp(self):
