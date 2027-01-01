@@ -402,6 +402,19 @@ class Destinations(unittest.TestCase):
         )
         self.assertEqual(self.section(), ([], []))
 
+    def test_a_message_of_another_agent_in_the_same_session_is_not_listed(self):
+        destinations.mark(self.dir)
+        self.ledgers.add(
+            words=[
+                word("m-codex", "typed in codex", agent="codex", session=SESSION),
+                word("m-cc", "typed in claude", agent="claude-code", session=SESSION),
+            ]
+        )
+        lines, known = self.section()
+        self.assertEqual(known, ["m-cc"])
+        self.assertTrue(any("typed in claude" in line for line in lines), lines)
+        self.assertFalse(any("typed in codex" in line for line in lines), lines)
+
     def test_a_rule_destination_hides_the_message(self):
         destinations.mark(self.dir)
         self.ledgers.add(words=[said("继续", 5, "rec-2")])

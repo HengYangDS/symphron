@@ -67,6 +67,7 @@ class SymlinkIntroducedAfterApply(InstallCase):
         document = json.loads(manifest.read_text(encoding="utf-8"))
         for item in document["items"]:
             item.pop("link", None)
+            item.pop("real", None)
         manifest.write_text(json.dumps(document), encoding="utf-8")
         report = uninstall(self.state, self.home)
         item = next(f for f in report.files if f.file == str(path))
@@ -86,6 +87,7 @@ class SymlinkIntroducedAfterApply(InstallCase):
         document = json.loads(manifest.read_text(encoding="utf-8"))
         for item in document["items"]:
             item.pop("link", None)
+            item.pop("real", None)
         manifest.write_text(json.dumps(document), encoding="utf-8")
         report = uninstall(self.state, self.home)
         item = next(f for f in report.files if f.file == str(path))

@@ -1,5 +1,6 @@
 """What a prompt brings once its session has received the record; invented records only."""
 
+import hashlib
 import json
 from unittest import mock
 
@@ -8,6 +9,7 @@ from test_hook import SESSION, HookCase
 
 from symphron.delivery import handle, handle_codex
 from symphron.record import add, change, destinations, read, set_state
+from symphron.record import append as append_words
 
 
 class LaterPromptCase(HookCase):
@@ -46,7 +48,25 @@ class LaterPromptCase(HookCase):
     def edit(self, command, ident, **more):
         command(self.ledgers, self.body, id=ident, by={"person": True}, now=self.stamp(), **more)
 
-    def type_message(self, text, ident, session=SESSION):
+    def type_message(self, text, ident, session=SESSION, agent="claude-code"):
+        if agent != "claude-code":
+            append_words(
+                self.ledgers / "words.jsonl",
+                [
+                    {
+                        "kind": "words",
+                        "message_id": f"m-{ident}",
+                        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                        "text": text,
+                        "source": "own",
+                        "agent": agent,
+                        "session": session,
+                        "timestamp": "2031-01-02T03:04:05.000Z",
+                        "evidence": "invented",
+                    }
+                ],
+            )
+            return
         record = claude_code.user(text, ident, origin={"kind": "human"}, promptSource="typed")
         self.write_transcript([record | {"sessionId": session}])
         self.end_turn(session)
@@ -239,5 +259,5 @@ class LaterPrompt(LaterPromptCase):
         self.assertIsNone(self.ask(handler=handle_codex))
         self.edit(change, "T-1", fields=["Words=「finish the other thing」"])
         self.assertIn("finish the other thing", self.ask(handler=handle_codex))
-        self.type_message("A request typed here.", "u-3")
+        self.type_message("A request typed here.", "u-3", agent="codex")
         self.assertIn(f"--agent codex --session {SESSION} ", self.ask(handler=handle_codex))

@@ -35,7 +35,7 @@ def section(
     told of some, only its other messages are listed; otherwise the rest of the record's count.
     `indexed` are the live words rows with their ledger indexes, already read."""
     fresh, others = awaiting(ledgers, indexed=indexed)
-    mine = [word for word in fresh if word.get("session") == session]
+    mine = [word for word in fresh if word.get("session") == session and word.get("agent") == agent]
     if told is None:
         others += len(fresh) - len(mine)
     else:

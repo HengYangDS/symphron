@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from symphron.cli import main
-from symphron.record import Ledgers
+from symphron.record import Ledgers, items
 
 BODY = """### D-1 · decision · active
 
@@ -70,7 +70,7 @@ class Note(unittest.TestCase):
             code, out = self.init()
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith("symphron record init: refused\n"), out)
-        self.assertIn("impact  the record is declared", out)
+        self.assertIn("impact  the ledger holds the new version", out)
         self.assertNotIn("the record was not changed", out)
         self.assertIn("record", (self.home / "config.toml").read_text(encoding="utf-8"))
 
@@ -276,6 +276,15 @@ class Note(unittest.TestCase):
         self.assertIn("impact  the record is declared", out)
         self.assertNotIn("Traceback", out)
         self.assertIn("record", (self.home / "config.toml").read_text(encoding="utf-8"))
+
+    def test_an_init_that_fails_while_adopting_keeps_the_inner_impact(self):
+        inner = "the item was changed; its reading was not recorded"
+        with mock.patch(
+            "symphron.record.registry.adopt", side_effect=items.ItemFault("disk full", impact=inner)
+        ):
+            code, out = self.init()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"impact  {inner}", out)
 
     def test_init_stores_the_resolved_body_path_of_a_symlink(self):
         from symphron.record import paths

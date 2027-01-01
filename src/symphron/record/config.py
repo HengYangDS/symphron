@@ -75,15 +75,61 @@ def _day(value, name: str) -> dt.date:
     )
 
 
+def _structural_lines(text: str) -> list[bool]:
+    """For each line, whether it begins outside a TOML multi-line string and outside brackets,
+    so a scanner sees only lines that can hold a table header or a top-level key."""
+    structural: list[bool] = []
+    string: str | None = None
+    depth = 0
+    for line in text.splitlines():
+        structural.append(string is None and depth == 0)
+        index = 0
+        while index < len(line):
+            char = line[index]
+            if string is not None:
+                if string == '"""' and char == "\\":
+                    index += 2
+                elif line.startswith(string, index):
+                    string, index = None, index + 3
+                else:
+                    index += 1
+                continue
+            if char == "#":
+                break
+            if line.startswith(('"""', "'''"), index):
+                string, index = line[index : index + 3], index + 3
+            elif char in "\"'":
+                end = index + 1
+                while end < len(line):
+                    if char == '"' and line[end] == "\\":
+                        end += 2
+                        continue
+                    if line[end] == char:
+                        end += 1
+                        break
+                    end += 1
+                index = end
+            else:
+                if char == "[":
+                    depth += 1
+                elif char == "]":
+                    depth = max(0, depth - 1)
+                index += 1
+    return structural
+
+
 def _inline_record(text: str) -> bool:
     """Whether the text declares `record` as an inline array instead of [[record]] tables."""
-    for line in text.splitlines():
+    top = True
+    for line, structural in zip(text.splitlines(), _structural_lines(text), strict=True):
+        if not structural:
+            continue
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         if stripped.startswith("["):
-            return False
-        if re.match(r"""^(?:record|"record"|'record')\s*=""", stripped):
+            top = False
+        elif top and re.match(r"""^(?:record|"record"|'record')\s*=""", stripped):
             return True
     return False
 
@@ -302,7 +348,11 @@ def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
     None when no name line or no `until` line of that table can be rewritten as it stands. The
     two may come in either order, so the name decides the table only when the table ends."""
     inside, matched, found = False, None, None
-    for index, line in enumerate(text.splitlines()):
+    for index, (line, structural) in enumerate(
+        zip(text.splitlines(), _structural_lines(text), strict=True)
+    ):
+        if not structural:
+            continue
         head = _TABLE_HEAD.match(line)
         if inside and (head or re.match(r"^\s*\[", line)):
             if matched and found is not None:

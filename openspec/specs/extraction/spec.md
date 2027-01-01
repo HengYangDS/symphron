@@ -768,8 +768,9 @@ reads. For a store it SHALL hold the last row read of the session.
 
 - **WHEN** a Codex completed item was carried in the place, and a later read holds the message it
   completes
-- **THEN** the message is returned with the item's id and time, and the place holds the item's id,
-  time and a fingerprint of its text, never the text
+- **THEN** the message is returned with its message record's id and time and the completed item's
+  id as `completed_id`, and the place holds the item's id, time and a fingerprint of its text,
+  never the text
 
 #### Scenario: A Codex message waiting for its completed item
 

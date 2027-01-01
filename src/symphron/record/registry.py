@@ -434,6 +434,7 @@ def declare(
         UnicodeEncodeError,
     ) as error:
         raise RecordFault(
-            f"the record is declared, but {error}", impact="the record is declared"
+            f"the record is declared, but {error}",
+            impact=getattr(error, "impact", None) or "the record is declared",
         ) from None
     return _report(added, today)

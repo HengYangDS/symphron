@@ -140,6 +140,7 @@ class _CodexWalk:
         self.last_said = kept.get("last_said")
         self.seen = dict(kept.get("seen") or {})
         self.said: list[dict] = []
+        self.unmatched: list[tuple[object, str]] = []
 
     def state(self) -> dict:
         """What a later read needs to continue this one."""
@@ -240,24 +241,6 @@ class _CodexWalk:
             if found in self.item_ids:
                 raise UnknownFormat(f"user message {found!r} has the id of a completed item")
             self.message_ids.add(found)
-            if copied:
-                primitives.leave_out(self.result, "copied from the forked thread")
-                return
-            if payload.get("thread_id", self.thread) != self.thread:
-                raise UnknownFormat(f"user message {found!r} names another thread")
-            if isinstance(kinds, list) and kinds and set(kinds) <= self.injected:
-                self.last_said = found
-                primitives.leave_out(self.result, "injected content")
-                return
-            if not (
-                isinstance(kinds, list)
-                and len(kinds) == 1
-                and kinds[0] in self.paired | self.unpaired
-            ):
-                raise UnknownFormat(
-                    f"user message {found!r} states content kinds {kinds!r}, "
-                    f"which the criteria for {agent} do not know"
-                )
             parts = payload.get("content")
             problems = {
                 "names no turn": not turn,
@@ -265,6 +248,27 @@ class _CodexWalk:
             }
             for problem in (problem for problem, holds in problems.items() if holds):
                 raise UnknownFormat(f"user message {found!r} {problem}")
+            unknown_kinds = not (
+                isinstance(kinds, list)
+                and (
+                    (kinds and set(kinds) <= self.injected)
+                    or (len(kinds) == 1 and kinds[0] in self.paired | self.unpaired)
+                )
+            )
+            if unknown_kinds:
+                raise UnknownFormat(
+                    f"user message {found!r} states content kinds {kinds!r}, "
+                    f"which the criteria for {agent} do not know"
+                )
+            if copied:
+                primitives.leave_out(self.result, "copied from the forked thread")
+                return
+            if payload.get("thread_id", self.thread) != self.thread:
+                raise UnknownFormat(f"user message {found!r} names another thread")
+            if set(kinds) <= self.injected:
+                self.last_said = found
+                primitives.leave_out(self.result, "injected content")
+                return
             not_text = sum(
                 1
                 for part in parts
@@ -299,12 +303,7 @@ class _CodexWalk:
             text = primitives.joined_text(parts)
             sha = _fingerprint(text)
             waiting = self.awaiting.get(turn)
-            if waiting:
-                if sha not in waiting:
-                    raise UnknownFormat(
-                        f"turn {turn}: completed user message {found} matches no message "
-                        "handed to the model as the user's text"
-                    )
+            if waiting and sha in waiting:
                 waiting.remove(sha)
                 if not waiting:
                     del self.awaiting[turn]
@@ -317,6 +316,8 @@ class _CodexWalk:
                         "sha256": sha,
                     }
                 )
+                if waiting:
+                    self.unmatched.append((turn, found))
 
     def finish(self, *, whole: bool) -> list[Message]:
         """Return the messages of the lines this read took in, pairing each message of the user's
@@ -420,6 +421,14 @@ class _CodexWalk:
                     f"turn {turn}: completed user message {done[0]['id']} matches no "
                     "message handed to the model as the user's text"
                 )
+        for turn, found in self.unmatched:
+            left = self.completed.get(turn, [])
+            if any(item["id"] == found for item in left):
+                raise UnknownFormat(
+                    f"turn {turn}: completed user message {found} matches no message "
+                    "handed to the model as the user's text"
+                )
+        self.unmatched = []
         return self.result.messages
 
 

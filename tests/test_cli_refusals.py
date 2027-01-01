@@ -67,6 +67,15 @@ class RefusedFlags(CliCase, unittest.TestCase):
         self.assertIn("usage:", out)
         self.assertEqual((self.home / "config.toml").read_bytes(), before)
 
+    def test_record_import_and_render_refuse_json_as_the_value_of_record(self):
+        before = self.body.read_bytes()
+        for sub in ("import", "render"):
+            with self.subTest(sub=sub):
+                code, out = self.run_cli("record", sub, "--record", "--json", "invented")
+                self.assertEqual(code, 2, out)
+                self.assertIn("usage:", out)
+        self.assertEqual(self.body.read_bytes(), before)
+
     def test_record_refuses_a_missing_or_unknown_subcommand_and_stray_arguments(self):
         before = (self.home / "config.toml").read_bytes()
         scope = str(self.inside)

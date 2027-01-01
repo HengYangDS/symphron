@@ -68,7 +68,8 @@ def changes(
             changed.append(in_force[ident])
         now[ident] = mark
     now |= {ident: held[ident] for ident in list(left)[NAMED:]}
-    beside = None if beside is None else set(beside) & record.ids
+    if beside is not None:
+        beside = (set(beside) | {item.id for item in changed}) & record.ids
     lines = [record.line(item, level=True, beside=beside) for item in changed]
     gone = _named("No longer in force here", [f"{ident} ({why})" for ident, why in left.items()])
     known = [item.id for item in changed if item.id in held]

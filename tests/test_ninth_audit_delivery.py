@@ -97,5 +97,48 @@ class DirectorySwitch(LaterPromptCase):
         self.assertIn("serves G-1", news)
 
 
+class ChangedRelation(LaterPromptCase):
+    def setUp(self):
+        super().setUp()
+        self.edit(
+            add,
+            "G-1",
+            level="goal",
+            fields=["Words=「goal words」", "Carrier=a", "Plan=none (no plan file)"],
+            applies=["src"],
+        )
+        read(
+            self.ledgers,
+            self.body,
+            id="G-1",
+            text="goal reading",
+            by={"person": True},
+            now=self.stamp(),
+        )
+        self.edit(
+            add,
+            "T-2",
+            level="task",
+            fields=[
+                "Words=「task words」",
+                "Carrier=a",
+                "Plan=none (no plan file)",
+                "Relations=serves G-1",
+            ],
+        )
+        first = self.ask()
+        self.assertIn("T-2", first)
+        self.assertNotIn("G-1", first)
+        self.settle()
+
+    def test_a_changed_item_names_a_goal_shown_in_the_same_changes_block(self):
+        self.edit(change, "T-2", fields=["Words=「new task words」"])
+        self.edit(change, "G-1", applies=[])
+        news = self.ask()
+        self.assertIn("G-1", news)
+        self.assertIn("new task words", news)
+        self.assertIn("serves G-1", news)
+
+
 if __name__ == "__main__":
     unittest.main()

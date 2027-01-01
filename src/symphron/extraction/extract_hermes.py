@@ -138,6 +138,12 @@ def _user_event(row: sqlite3.Row, session: dict, criteria: dict) -> tuple[str | 
         raise UnknownFormat(msg)
     message_id = _uid(row)
     timestamp = _when(row, message_id)
+    stored = row["content"] or ""
+    steered = kind == criteria["steer_display_kind"]
+    if steered:
+        text = _steered(stored, message_id, criteria["steer_open"], criteria["steer_close"])
+    else:
+        text, _ = _text(stored, criteria["content_json_prefix"], message_id)
     reasons = {
         "delegate session": session["delegated"],
         f"display kind {kind}": kind in generated,
@@ -146,12 +152,6 @@ def _user_event(row: sqlite3.Row, session: dict, criteria: dict) -> tuple[str | 
     }
     if any(reasons.values()):
         return next(reason for reason, holds in reasons.items() if holds), None
-    stored = row["content"] or ""
-    steered = kind == criteria["steer_display_kind"]
-    if steered:
-        text = _steered(stored, message_id, criteria["steer_open"], criteria["steer_close"])
-    else:
-        text, _ = _text(stored, criteria["content_json_prefix"], message_id)
     if not text.strip():
         return "no text", None
     return None, {
@@ -255,7 +255,7 @@ def _events(
             raise UnknownFormat(msg)
         if not responses:
             continue  # a known outcome with no responses states nothing
-        for response in responses:
+        for position, response in enumerate(responses):
             if not isinstance(response, dict):
                 msg = f"question control row {message_id!r} holds a response that is not an object"
                 raise UnknownFormat(msg)
@@ -298,7 +298,8 @@ def _events(
                     "standing": True,
                     "evidence": f"question control={control['tool']}; outcome={outcome}; "
                     f"session source={source}",
-                    "extra": {"control": control["tool"], "question": question},
+                    "index": position,
+                    "extra": {"control": control["tool"], "question": question, "index": position},
                 }
             )
     return events
@@ -313,7 +314,9 @@ def _groups(events: list[dict], sessions: dict) -> dict[tuple, list[dict]]:
         if sid not in lineage:
             lineage[sid] = _lineage(sessions, sid)
         root, _ = lineage[sid]
-        said.setdefault((root, event["uid"], event["question"]), []).append(event)
+        said.setdefault((root, event["uid"], event["question"], event.get("index")), []).append(
+            event
+        )
     return said
 
 

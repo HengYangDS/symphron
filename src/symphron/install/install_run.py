@@ -87,6 +87,7 @@ class Run:
             "before_sha256": sha256(data) if data is not None else None,
             "mode": (path.stat().st_mode & 0o7777) if exists else None,
             "link": path.is_symlink(),
+            "real": str(path.resolve()),
             "before": None,
             "after_sha256": None,
         }
@@ -121,8 +122,12 @@ class Run:
     def finish(self) -> None:
         self._persist()
 
-    def restore(self, item: dict) -> None:
+    def restore(self, item: dict) -> bool:
+        """Put the item back as it was before the run; False, touching nothing, when the path no
+        longer leads where the run wrote it."""
         path = Path(item["file"])
+        if "real" in item and str(path.resolve()) != item["real"]:
+            return False
         if item["before_exists"]:
             name = item.get("before")
             if not isinstance(name, str) or not name or Path(name).name != name:
@@ -130,6 +135,7 @@ class Run:
             atomic_bytes(path, (self.root / name).read_bytes(), item["mode"])
         else:
             remove_created(path)
+        return True
 
     def rollback(self) -> None:
         errors = []
@@ -143,8 +149,9 @@ class Run:
                 )
                 if unchanged:
                     continue
-                self.restore(item)
-                if item["before_exists"] and sha256(path.read_bytes()) != item["before_sha256"]:
+                if not self.restore(item):
+                    errors.append(str(path))
+                elif item["before_exists"] and sha256(path.read_bytes()) != item["before_sha256"]:
                     errors.append(str(path))
             except OSError as error:
                 errors.append(f"{item['file']} ({error})")

@@ -343,7 +343,7 @@ class Held(LaterPromptCase):
         for text in turns:
             self.assertIn("- T-1 ", text)
         self.assertNotIn("stored yet", turns[0])
-        self.type_message("A request typed here.", "u-3")
+        self.type_message("A request typed here.", "u-3", agent="hermes")
         for _ in "ab":
             again = handle_hermes(payload, self.home, today="2031-01-02")["context"]
             self.assertIn("A request typed here.", again)

@@ -216,7 +216,7 @@ def _item_fields(
     inline = rest.strip()
     if inline[:1] in ("{", "["):
         if not strict:
-            return []
+            return _flow_fields(inline) if inline[:1] == "{" else []
         raise InstallFault(f"{path}'s `{event}` holds a flow-style item this editor cannot read")
     fields = [inline] if inline and not inline.startswith("#") else []
     column = indent + 1 + len(rest) - len(rest.lstrip(" ")) if fields else None
@@ -240,6 +240,16 @@ def _item_fields(
         else:
             fields.append(stripped if indent > column else line[column:])
     return fields
+
+
+FLOW_COMMAND = re.compile(r"""(?:^\{|,)\s*command\s*:\s*('[^']*'|"(?:[^"\\]|\\.)*"|[^,}]*)""")
+
+
+def _flow_fields(inline: str) -> list[str]:
+    """The `command` field of a single-line flow mapping, for a lenient scan of another tool's
+    entry; other fields and other forms are left out."""
+    found = FLOW_COMMAND.search(inline)
+    return [f"command: {found.group(1).strip()}"] if found and found.group(1).strip() else []
 
 
 def _scalar(text: str, where: str) -> str | None:

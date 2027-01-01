@@ -59,9 +59,9 @@ def _grammar(rules: dict) -> tuple[re.Pattern, re.Pattern]:
     grammar = (rules["words_label"], rules["reading_label"], rules["relations_label"])
     names = "|".join(map(re.escape, grammar))
     labelled = re.compile(
-        rf"^- (?:({names}):|\*\*({names})(?:\s*[（(][^）)]*[）)])?\*\*\s*[—:：])\s*(.*)$"
+        rf"^- +(?:({names}):|\*\*({names})(?:\s*[（(][^）)]*[）)])?\*\*\s*[—:：])\s*(.*)$"
     )
-    bold_grammar = re.compile(rf"^- \*\*({names})\b")
+    bold_grammar = re.compile(rf"^- +\*\*({names})\b")
     return labelled, bold_grammar
 
 
@@ -98,7 +98,7 @@ def parse_body(text: str) -> list[Item]:
     rules = conventions()["body"]
     heading = re.compile(rules["heading"])
     labelled, bold_grammar = _grammar(rules)
-    bold_any = re.compile(r"^- \*\*([^*]+?)\*\*\s*[—:：]\s*(.*)$")
+    bold_any = re.compile(r"^- +\*\*([^*]+?)\*\*\s*[—:：]\s*(.*)$")
     item_line = re.compile(rf"^\s{{0,3}}{re.escape(rules['item_prefix'].rstrip())}(?!#)")
     items: list[Item] = []
     ids: set[str] = set()
@@ -136,7 +136,8 @@ def parse_body(text: str) -> list[Item]:
             current, opened = None, None
         elif current is not None and indent < 4 and stripped.startswith("- "):
             found = labelled.match(stripped)
-            if indent > 0 and opened is not None and found is None:
+            plain = found is None and not bold_grammar.match(stripped)
+            if indent > 0 and opened is not None and plain:
                 # an indented list under an open field continues that field's value, as text
                 current.fields[opened] = (
                     f"{current.fields[opened].rstrip()} {stripped.strip()}".strip()
@@ -221,22 +222,19 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
             value = item.fields.get(label)
             if value is None or not value.strip():
                 found.append(f"{item.id} ({item.level}) lacks {label}")
-            elif label != plan or not check_plan or value.strip().lower().startswith("none"):
-                continue
-            else:
-                first = value.split()[0]
-                if first.startswith("/") or "\x00" in first or not first.endswith(".md"):
-                    found.append(f"{item.id} ({item.level}) Plan {value[:30]} names no .md file")
-                    continue
-                try:
-                    text = (root / first).read_text(encoding="utf-8")
-                except ValueError, OSError, UnicodeError:
-                    text = ""
-                if not re.search(
-                    r"(?<![0-9A-Za-z_-])" + re.escape(item.id) + r"(?![0-9A-Za-z_-])",
-                    text,
-                ):
-                    found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
+        value = item.fields.get(plan) if plan and check_plan else None
+        if value is None or not value.strip() or value.strip().lower().startswith("none"):
+            continue
+        first = value.split()[0]
+        if first.startswith("/") or "\x00" in first or not first.endswith(".md"):
+            found.append(f"{item.id} ({item.level}) Plan {value[:30]} names no .md file")
+            continue
+        try:
+            text = (root / first).read_text(encoding="utf-8")
+        except ValueError, OSError, UnicodeError:
+            text = ""
+        if not re.search(rf"(?<![0-9A-Za-z_-]){re.escape(item.id)}(?![0-9A-Za-z_-])", text):
+            found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
     return found
 
 
@@ -270,18 +268,19 @@ def verify_quotes(
 
 def _excerpt(quotes: list[str], limit: int) -> str:
     text = "」「".join(quotes)
-    return "「" + (text if len(text) <= limit else text[: limit - 3] + "[…]") + "」"
+    cut = text if len(text) <= limit else text[: limit - 3]
+    trimmed = cut[:-1] if cut is not text and cut.endswith(("「", "」")) else cut
+    return "「" + trimmed + ("[…]" if cut is not text else "") + "」"
 
 
 def _sentence(text: str, limit: int) -> str:
     """The first sentence; a cut, at the sentence end or at the limit, is marked."""
     stripped = text.strip()
     end = re.search(
-        r"[。！？!?]+[」』）)\]】》〉”’\"']*|(?<=\.)\s+(?=[A-Z0-9「『（(\"'])", stripped
+        r"""[。！？!?]+[」』）)\]】》〉”’"']*|\.[」』）)\]】》〉”’"']*(?=\s+[A-Z0-9「『（("'])""",
+        stripped,
     )
-    cut = None
-    if end is not None:
-        cut = end.start() if end.group(0)[0].isspace() else end.end()
+    cut = end.end() if end is not None else None
     first = stripped if cut is None else stripped[:cut]
     more = cut is not None and bool(stripped[cut:].strip())
     room = limit - (4 if more else 3)
@@ -304,9 +303,8 @@ def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     for raw in dict.fromkeys(re.split(r"[\s,;，；、]+", prompt)):
         if not raw:
             continue
-        depth = max(raw.rfind(char) for char in "([{<")
-        if depth >= 0:
-            raw = raw[depth + 1 :]
+        if (at := raw.rfind("](")) >= 0:
+            raw = raw[at + 2 :]
         token = raw.lstrip(opening)
         while token and token[-1] in closing:
             keep = token.endswith("..") and not token.endswith("...")

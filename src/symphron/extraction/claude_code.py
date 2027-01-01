@@ -187,6 +187,8 @@ class ClaudeCodeRecord:
 
     def _assistant(self, record: dict) -> bool | None:
         message = record.get("message")
+        if isinstance(message, dict) and message.get("role") == "user":
+            raise UnknownFormat(f"a user-role record of type {record.get('type')!r} is not known")
         if not isinstance(message, dict) or not isinstance(message.get("content"), list):
             raise UnknownFormat(
                 f"assistant record {record.get('uuid')!r} holds no list of content blocks"
@@ -255,7 +257,9 @@ class ClaudeCodeRecord:
                 f"assistant record {record.get('uuid')!r} lacks an id, a session or a time, "
                 "so what it showed cannot be cited"
             )
-        if self._judged(record, [block.get("id") for _, block in calls] if calls else None, items):
+        words = [block.get("text") for block in blocks if block.get("type") == "text"]
+        words += [block.get("id") for _, block in calls]
+        if self._judged(record, words or None, items):
             return True
         for control, block in calls:
             asks = block.get("input") or {}

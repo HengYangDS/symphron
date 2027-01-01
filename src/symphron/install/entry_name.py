@@ -107,9 +107,15 @@ PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
 def _after_keyword(tokens: list[str], index: int, token: str) -> int | None:
     """The index after a keyword's options and its operand word; None when an option's value
     cannot be told apart from a program name, so no program is named."""
+    if token in ("set", "export", "trap", "exit", "true", "false"):
+        return None
     operands, flags = OPTION_OPERANDS.get(token, set()), OPTION_FLAGS.get(token, set())
     while index < len(tokens):
         word = tokens[index]
+        if token == "env" and (
+            word in ("-S", "--split-string") or word.startswith("--split-string=")
+        ):
+            return None
         if not word.startswith("-") or word == "-":
             break
         if word in operands:

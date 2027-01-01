@@ -245,16 +245,11 @@ def _record(argv: list[str]) -> int:
             render_body,
         )
 
-        rest = [argument for argument in argv[1:] if argument != "--json"]
-        if (
-            len(rest) != 2
-            or rest[0] != "--record"
-            or rest[1].startswith("-")
-            or len(argv[1:]) - len(rest) > 1
-        ):
+        parsed = parse_flags(argv[1:], flags=("--record",), switches=("--json",))
+        if parsed is None or set(parsed[0]) != {"--record"}:
             return screen.refuse_usage(name, argv, usage, as_json=as_json, out=sys.stdout)
         try:
-            record = in_force(_home(), rest[1])
+            record = in_force(_home(), parsed[0]["--record"])
             if sub == "import":
                 count = adopt(record["ledgers"], record["body"], reading.now_stamp())
                 result = Result(

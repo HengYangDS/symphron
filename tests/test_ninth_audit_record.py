@@ -199,6 +199,47 @@ class QuotedConfigKeys(unittest.TestCase):
         self.assertNotIn("2099-12-31", text)
         self.assertIn('until = "2100-06-30"', text)
 
+    def test_extend_ignores_an_until_line_inside_a_multiline_string(self):
+        config.path_of(self.home).write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.scope}"]\nuntil = "2099-12-31"\n'
+            f'note = """\nuntil = "2000-01-01"\n"""\n',
+            encoding="utf-8",
+        )
+        registry.extend(self.home, name="invented", until="2100-06-30")
+        text = config.path_of(self.home).read_text(encoding="utf-8")
+        self.assertNotIn("2099-12-31", text)
+        self.assertIn('until = "2100-06-30"', text)
+        self.assertIn('until = "2000-01-01"', text)
+
+    def test_extend_finds_until_after_a_nested_array(self):
+        config.path_of(self.home).write_text(
+            f'[[record]]\nname = "invented"\nbody = "{self.body}"\n'
+            f'scope = ["{self.scope}"]\nmatrix = [\n  [1, 2],\n]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        registry.extend(self.home, name="invented", until="2100-06-30")
+        text = config.path_of(self.home).read_text(encoding="utf-8")
+        self.assertIn('until = "2100-06-30"', text)
+
+    def test_an_inline_record_after_a_nested_array_is_refused(self):
+        config.path_of(self.home).write_text(
+            f'matrix = [\n  [1, 2],\n]\nrecord = [{{name = "invented", body = "{self.body}", '
+            f'scope = ["{self.scope}"], until = "2099-12-31"}}]\n',
+            encoding="utf-8",
+        )
+        with self.assertRaises(config.ConfigFault):
+            config.records(self.home, dt.date(2026, 12, 31))
+
+    def test_a_record_key_inside_a_multiline_string_is_not_an_inline_record(self):
+        config.path_of(self.home).write_text(
+            f'note = """\nrecord = "x"\n"""\n[[record]]\nname = "invented"\n'
+            f'body = "{self.body}"\nscope = ["{self.scope}"]\nuntil = "2099-12-31"\n',
+            encoding="utf-8",
+        )
+        found = config.records(self.home, dt.date(2026, 12, 31))
+        self.assertEqual([item["name"] for item in found], ["invented"])
+
 
 if __name__ == "__main__":
     unittest.main()
