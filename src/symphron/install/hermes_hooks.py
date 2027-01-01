@@ -41,6 +41,9 @@ def _hooks_key(lines: list[str], path: Path) -> int:
     """The line of the file's top-level `hooks:` key, or -1 when it has none."""
     found = []
     for index, line in enumerate(lines):
+        lead = line[: len(line) - len(line.lstrip(" \t"))]
+        if "\t" in lead and line.lstrip().partition(":")[0].strip().strip("'\"") == "hooks":
+            raise InstallFault(f"{path}'s `hooks:` block is indented with tabs")
         if not line or line[0] in " \t#-":
             continue
         head, colon, _ = line.partition(":")
@@ -56,6 +59,18 @@ def _hooks_key(lines: list[str], path: Path) -> int:
     if tail.strip() and not tail.strip().startswith("#"):
         raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
     return found[0]
+
+
+def _block_key(body: str) -> bool:
+    """Whether a line at the event indent starts a block-mapping key: a quoted key closed before
+    its colon, or a plain key whose colon is followed by a space, a tab or the end."""
+    if body[:1] in "{[":
+        return False
+    end = body.find(body[0], 1) if body[:1] in "'\"" else -1
+    if end >= 0:
+        return body[end + 1 :].lstrip(" \t").startswith(":")
+    head, colon, tail = body.partition(":")
+    return bool(colon and head.strip()) and tail[:1] in ("", " ", "\t")
 
 
 def _check_block(block: list[str], path: Path) -> None:
@@ -74,7 +89,7 @@ def _check_block(block: list[str], path: Path) -> None:
                 if not seen_key:
                     raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
                 continue
-            if ":" not in body or not body.partition(":")[0].strip():
+            if not _block_key(body):
                 raise InstallFault(f"{path}'s `hooks:` value is not a block mapping")
             seen_key = True
         elif indent > len(EVENT_INDENT) and seen_key:

@@ -206,11 +206,10 @@ class BatchDuplicates(unittest.TestCase):
         )
         self.assertEqual(store_words(self.path, [message, message]), (1, 1))
 
-    def test_a_stored_non_words_row_under_the_same_prefix_is_a_rewrite(self):
+    def test_a_stored_non_words_row_under_the_same_prefix_is_skipped(self):
         other = dict(word(), kind="question")
         append(self.path, [other])
-        with self.assertRaises(RewrittenWords):
-            append(self.path, [word()], kind=words_kind)
+        self.assertEqual(append(self.path, [word()], kind=words_kind), (1, 0))
 
 
 if __name__ == "__main__":

@@ -139,6 +139,20 @@ def context_of(
         else:
             context = _said(frame, said) if said else None
     except Exception as error:  # shown to the agent in place of the projection
+        if asked:
+            session_state.hold(
+                home,
+                agent,
+                session,
+                session_state.Told(
+                    record=name,
+                    items=told.items if told else None,
+                    unread=told.unread if told else "",
+                    waiting=told.waiting if told else None,
+                    shown=told.shown if told else None,
+                    prompt=now,
+                ),
+            )
         return (
             f"{frame}\nsymphron: the projection failed ({type(error).__name__}: {error}); "
             f"read the record body at {record['body']} before acting."

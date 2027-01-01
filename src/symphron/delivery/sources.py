@@ -68,7 +68,7 @@ def served(
     session, and the fault that stops either from being known. The hook never raises for any of
     them, and it never guesses. A conversation id the client handed to a hook process it started
     names the session only when no record names the conversation for another session."""
-    cwd = cwd if isinstance(cwd, str) else None
+    cwd = cwd if isinstance(cwd, str) and cwd else None
     try:
         declared = records(home, day)
         if (
@@ -160,9 +160,12 @@ class ClaudeCodeSource:
             ):
                 return 0, held(cursor)  # unchanged since it was read
             if deadline <= time.monotonic():
-                return size - (cursor.offset if cursor and cursor.offset <= size else 0), held(
-                    cursor
+                start = (
+                    cursor.offset
+                    if cursor and cursor.offset <= size and still_there(file, cursor, size)
+                    else 0
                 )
+                return size - start, held(cursor)
             if cursor is None:
                 # the client may kill this hook while it reads; a cursor at the start leaves the
                 # record for the next update of the record to read, and claims nothing stored

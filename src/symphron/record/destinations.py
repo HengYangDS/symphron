@@ -87,7 +87,7 @@ def _own_words(
         except StateFault as error:
             raise DestinationFault(f"the words ledger cannot be read ({error})") from None
     for index, word in indexed:
-        if not needs_destination(word):
+        if word.get("kind") not in (None, "words") or not needs_destination(word):
             continue
         pair = _identity(word)
         if pair is None:
@@ -343,10 +343,10 @@ def set_destination(
         raise DestinationFault(f"no message {message!r} is in the words ledger")
     if not own:
         raise DestinationFault(f"message {message!r} is not one of the person's own typed messages")
-    if len({word.get("sha256") for word in own}) > 1:
-        raise DestinationFault(f"message {message!r} has more than one text in the words ledger")
-    if not isinstance(own[0].get("sha256"), str):
+    if not all(isinstance(word.get("sha256"), str) and word["sha256"] for word in own):
         raise DestinationFault(f"message {message!r} has no text hash in the words ledger")
+    if len({word["sha256"] for word in own}) > 1:
+        raise DestinationFault(f"message {message!r} has more than one text in the words ledger")
     if item is not None:
         try:
             require_ledger(ledgers)

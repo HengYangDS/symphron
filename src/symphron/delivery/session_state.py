@@ -14,7 +14,17 @@ from pathlib import Path
 
 from symphron import reading
 
-from ..record.registry import local_time
+from ..record.registry import STAMP, local_time
+
+
+def _stamped(value: object) -> bool:
+    """Whether a time is one the hook stamped: a UTC stamp that reads back unchanged."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return datetime.strptime(value, STAMP).strftime(STAMP) == value
+    except ValueError:
+        return False
 
 
 def status_path(record: dict, session: str) -> Path:
@@ -241,7 +251,7 @@ def trouble(
         said = f"The ledger update started at {when} has not finished."
         return said, was
     updated, unread = status.get("updated_at"), reach(status).strip()
-    late = not isinstance(updated, str) or (isinstance(asked, str) and updated < asked)
+    late = not _stamped(updated) or (isinstance(asked, str) and updated < asked)
     if asked and late and ended is not False:
         if isinstance(updated, str):
             since = f" since {local_time(updated)}: what was said after it"

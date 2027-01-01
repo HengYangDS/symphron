@@ -75,13 +75,23 @@ def _day(value, name: str) -> dt.date:
     )
 
 
+def _keepends(text: str) -> list[str]:
+    """Lines split only at `\n`, each keeping its line break, so TOML's other line-break code
+    points inside strings and comments stay in their line."""
+    return re.findall(r"[^\n]*\n|[^\n]+", text)
+
+
+def _lines(text: str) -> list[str]:
+    return [line[:-1].removesuffix("\r") for line in _keepends(text)]
+
+
 def _structural_lines(text: str) -> list[bool]:
     """For each line, whether it begins outside a TOML multi-line string and outside brackets,
     so a scanner sees only lines that can hold a table header or a top-level key."""
     structural: list[bool] = []
     string: str | None = None
     depth = 0
-    for line in text.splitlines():
+    for line in _lines(text):
         structural.append(string is None and depth == 0)
         index = 0
         while index < len(line):
@@ -121,7 +131,7 @@ def _structural_lines(text: str) -> list[bool]:
 def _inline_record(text: str) -> bool:
     """Whether the text declares `record` as an inline array instead of [[record]] tables."""
     top = True
-    for line, structural in zip(text.splitlines(), _structural_lines(text), strict=True):
+    for line, structural in zip(_lines(text), _structural_lines(text), strict=True):
         if not structural:
             continue
         stripped = line.strip()
@@ -349,7 +359,7 @@ def _end_line(text: str, name: str) -> tuple[int, re.Match[str]] | None:
     two may come in either order, so the name decides the table only when the table ends."""
     inside, matched, found = False, None, None
     for index, (line, structural) in enumerate(
-        zip(text.splitlines(), _structural_lines(text), strict=True)
+        zip(_lines(text), _structural_lines(text), strict=True)
     ):
         if not structural:
             continue
@@ -394,7 +404,7 @@ def extend(home: Path, name: str, until: str, today: dt.date) -> None:
     if located is None:
         raise ConfigFault(f"no record is named {name!r} in {path}")
     index, match = located
-    lines = text.splitlines(keepends=True)
+    lines = _keepends(text)
     lines[index] = f'{match.group("lead")}"{end.isoformat()}"{match.group("trail")}'
     if not lines[index].endswith("\n"):
         lines[index] += "\n"

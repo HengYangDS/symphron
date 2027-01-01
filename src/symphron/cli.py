@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not words:
         title = "no command is named"
-        evidence = "(no arguments)"
+        evidence = " ".join(argv) or "(no arguments)"
     elif words[0] in known:
         title = "invalid arguments"
         evidence = " ".join(words)

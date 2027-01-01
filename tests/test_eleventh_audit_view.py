@@ -1,0 +1,51 @@
+"""Eleventh audit: record view fixes — prompt paths wrapped in marks or punctuation, and field
+continuation stopped by list starts."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from symphron.record import view
+
+
+class PromptPathsAround(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name).resolve()
+        (self.root / "src").mkdir()
+        (self.root / "docs").mkdir()
+
+    def test_a_prompt_path_wrapped_in_marks_or_punctuation_is_read(self):
+        for prompt in (
+            "看`src/app.py`里的",
+            "看**src/app.py**",
+            "见（src/app.py）",
+            "见(src/app.py)",
+            "看「src/app.py」",
+            "修改。src/app.py",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(view._prompt_paths(prompt, self.root), [self.root / "src/app.py"])
+
+    def test_two_adjacent_markdown_links_both_name_their_paths(self):
+        self.assertEqual(
+            view._prompt_paths("[x](src/a.py)[y](docs/b.md)", self.root),
+            [self.root / "src/a.py", self.root / "docs/b.md"],
+        )
+
+    def test_a_path_holding_parentheses_is_kept_whole(self):
+        self.assertEqual(
+            view._prompt_paths("see src/app/(main)/page.tsx", self.root),
+            [self.root / "src/app/(main)/page.tsx"],
+        )
+
+
+class ContinuationListStarts(unittest.TestCase):
+    def test_a_field_does_not_continue_into_a_list_start(self):
+        for line in ("* note", "+ note", "1. note", "10) note"):
+            with self.subTest(line=line):
+                text = f"### T-1 · task · active\n\n- Words: 「w」.\n{line}\n- Carrier: x\n"
+                item = view.parse_body(text)[0]
+                self.assertEqual(item.fields["Words"], "「w」.")
+                self.assertEqual(item.fields["Carrier"], "x")

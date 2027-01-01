@@ -20,9 +20,15 @@ suite and `mise run check` green.
   first body character, require a quoted key to close before `:`, and require a plain key's
   colon to be followed by a space, a tab or the end of the line.
 - `hermes_chats` catches `UnknownFormat` only around the two `_columns` calls, so a store
-  without the criteria columns yields no chats while a later parse fault stays a chats fault.
-- Rows of another kind in the words/questions ledgers are skipped like the readings and items
-  ledgers do; a row without a kind stays a fault.
+  without the criteria columns yields no chats, as the install spec's "without a store or its
+  columns it says nothing of chats" states, while a later parse fault stays a chats fault; this
+  supersedes the sixth-audit review fix that had `hermes_chats` raise on a missing column.
+- The question log keeps stopping on a row of another kind as its spec requires; the words
+  ledger skips such a row, so a stored non-words row under the same prefix no longer refuses a
+  word as a rewrite.
+- Rows of another kind in the words ledger are skipped like the readings and items ledgers do;
+  the question log keeps stopping on a row of another kind as its spec requires, and a row
+  without a kind stays a fault.
 
 ## Risks / Trade-offs
 

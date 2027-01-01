@@ -274,6 +274,14 @@ def _quoted(value: str) -> str:
     return '"' + "".join(out) + '"'
 
 
+def _whole(text: str) -> int:
+    """The number a digit string names, or 0 when this host cannot convert it."""
+    try:
+        return int(text)
+    except ValueError:
+        return 0
+
+
 def declare(
     home: Path,
     *,
@@ -336,7 +344,7 @@ def declare(
                 f"a session or conversation id must be letters, digits, '.', '_' or '-' "
                 f"(found {given!r})"
             )
-    if budget is not None and not (budget.isascii() and budget.isdigit() and int(budget) > 0):
+    if budget is not None and not (budget.isascii() and budget.isdigit() and _whole(budget) > 0):
         raise RecordFault(f"`--budget` must be a positive number of characters (found {budget!r})")
     roots = []
     for root in scope:

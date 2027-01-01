@@ -203,7 +203,11 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
     form_pairs, form_agents = form_controls()
     live = live if live is not None else ledgers.live()
     words = sorted(
-        checked_rows(live.rows("words", words), WORDS_ROW, StateFault),
+        checked_rows(
+            [row for row in live.rows("words", words) if row.get("kind") in (None, "words")],
+            WORDS_ROW,
+            StateFault,
+        ),
         key=lambda w: w["_at"],
     )
     shown = sorted(

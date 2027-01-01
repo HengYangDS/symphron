@@ -82,8 +82,11 @@ def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
             sqlite3.connect(f"{store.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
         ) as db:
             db.row_factory = sqlite3.Row
-            _columns(db, "messages", criteria["message_columns"], criteria["agent"])
-            _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
+            try:
+                _columns(db, "messages", criteria["message_columns"], criteria["agent"])
+                _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
+            except UnknownFormat:
+                return []
             sessions = _sessions(db, criteria)
             rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
             chat_rows = {
@@ -123,5 +126,7 @@ def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
         if latest_copy["row"] > entry[2]:
             entry[2] = latest_copy["row"]
             latest_row = chat_rows[latest_copy["session"]]
-            entry[1] = bool(latest_row["chat_id"] == latest_row["user_id"])
+            entry[1] = bool(
+                latest_row["chat_id"] and latest_row["chat_id"] == latest_row["user_id"]
+            )
     return [(chat, entry[0], entry[1]) for chat, entry in sorted(found.items())]

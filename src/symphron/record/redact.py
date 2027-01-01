@@ -174,7 +174,12 @@ def redact_texts(texts: list[str], deadline: float | None = None) -> list[tuple[
         raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
     except OSError as error:
         raise RedactionUnavailable(f"{rules['scanner']} did not run: {error}") from None
-    found = tuple(int(n) for n in re.findall(r"\d+", version.stdout)[:3])
+    try:
+        found = tuple(int(n) for n in re.findall(r"\d+", version.stdout)[:3])
+    except ValueError:
+        raise RedactionUnavailable(
+            f"{rules['scanner']} gave a version this host cannot read"
+        ) from None
     if version.returncode != 0 or found < tuple(
         int(n) for n in rules["minimum_version"].split(".")
     ):

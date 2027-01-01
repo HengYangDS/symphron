@@ -296,8 +296,9 @@ class _Committed:
         kind = self.kind
         try:
             identity = kind.key(entry)
-            if identity is not None:
-                self.by_key[identity] = entry
+            if identity is None:
+                return
+            self.by_key[identity] = entry
             if kind.prefix is not None:
                 self.by_prefix.setdefault(kind.prefix(entry), []).append(entry)
             if kind.alias:
@@ -344,6 +345,17 @@ class _Committed:
         return False
 
 
+def _own_row(entry: dict, kind: EntryKind) -> bool:
+    """Whether a committed row is of the ledger's own kind; a row naming another kind is skipped,
+    while a row without a kind stays to be checked."""
+    if entry.get("kind") is None:
+        return True
+    try:
+        return kind.key(entry) is not None
+    except KeyError, TypeError:
+        return True
+
+
 def _store(
     path: Path,
     entries: list[dict],
@@ -367,7 +379,9 @@ def _store(
     already_present = 0
     if entries:
         checked_rows(entries, kind.rules, StateFault)
-        checked_rows([entry for _, entry in committed[0]], kind.rules, StateFault)
+        checked_rows(
+            [row for _, row in committed[0] if _own_row(row, kind)], kind.rules, StateFault
+        )
         index = _Committed(path, committed[0], kind)
         for entry, alias in zip(entries, aliases, strict=True):
             if index.settle(entry, alias, refuse=False):

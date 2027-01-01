@@ -173,15 +173,14 @@ class HermesChatCounts(unittest.TestCase):
         )
         self.assertEqual(hermes_chats(path), [("weixin:peer-1", 1, True)])
 
-    def test_a_store_missing_a_message_column_stops_the_read(self):
+    def test_a_store_missing_a_message_column_has_no_chats(self):
         path = store(
             self.folder,
             [self.chat_session()],
             [{"content": "Typed."}],
             drop_column="observed",
         )
-        with self.assertRaises(UnknownFormat):
-            hermes_chats(path)
+        self.assertEqual(hermes_chats(path), [])
 
     def test_the_user_role_comes_from_the_criteria(self):
         changed = dict(primitives.criteria("hermes")) | {"user_role": "person"}

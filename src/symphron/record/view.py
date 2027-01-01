@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from .items import BodyFault, latest_texts, load, repository_root, require_ledger
 from .paths import local_minute, real
+from .paths import prompt_paths as _prompt_paths
 from .record import conventions
 from .rows import moment, text_hash
 from .state import State, StateFault, collapse
@@ -71,7 +72,7 @@ def _cut_label(label: str) -> str:
 
 
 # Markdown lines that start a block of their own; a field's value does not continue into them
-BLOCK_START = re.compile(r"^(?:#{1,6}(?:\s|$)|>|\||(?:[-*_][ \t]*){3,}$|```|~~~)")
+BLOCK_START = re.compile(r"^(?:#{1,6}(?:\s|$)|>|\||(?:[-*_][ \t]*){3,}$|```|~~~|[*+]\s|\d+[.)]\s)")
 
 
 def label_reads_back(label: str) -> bool:
@@ -249,7 +250,7 @@ def verify_quotes(
     live = live if live is not None else ledgers.live()
     said = []
     for w in live.rows("words", words):
-        if w.get("source") not in ("own", "control"):
+        if w.get("kind") not in (None, "words") or w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
             raise StateFault(
@@ -288,49 +289,6 @@ def _sentence(text: str, limit: int) -> str:
         first = first[: max(room, 0)] + "[…]"
         more = False
     return first + " […]" if more else first
-
-
-def _prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
-    """The paths named in the prompt: tokens holding `/` and no `://`, with surrounding punctuation
-    and a trailing line and column number dropped, a relative one resolved against the session's
-    directory (skipped without one). One above the session's directory is not named: it holds every
-    place beside it and tells none."""
-    above = real(str(cwd)).parents if cwd is not None else ()
-    opening = "\"'`“‘([{<「『（【《*—–"
-    closing = "\"'`”’)]}>.,;:!?。，、；：！？）】》」』*—–…"
-    paths: list[Path] = []
-    seen: set[Path] = set()
-    for raw in dict.fromkeys(re.split(r"[\s,;，；、]+", prompt)):
-        if not raw:
-            continue
-        if (at := raw.rfind("](")) >= 0:
-            raw = raw[at + 2 :]
-        token = raw.lstrip(opening)
-        while token and token[-1] in closing:
-            keep = token.endswith("..") and not token.endswith("...")
-            if keep and (len(token) == 2 or token[-3] == "/"):
-                break
-            token = token[:-3] if token.endswith("...") else token[:-1]
-        if "/" not in token or "://" in token:
-            continue
-        token = re.sub(r"(?::\d+){1,2}$", "", token)  # `file:line` and `file:line:column`
-        if "\x00" in token:
-            continue  # a byte a path cannot hold names no place
-        path = Path(token)
-        if not path.is_absolute():
-            if cwd is None:
-                continue
-            path = Path(cwd) / path
-        try:
-            resolved = real(str(path))
-        except ValueError, OSError:
-            continue
-        # the filesystem root covers every absolute path, so it is never a named path
-        if resolved == resolved.parent or resolved in above or resolved in seen:
-            continue
-        seen.add(resolved)
-        paths.append(resolved)
-    return paths
 
 
 def _covers(pattern: Path, path: Path) -> bool:

@@ -227,6 +227,8 @@ class _CodexWalk:
                 payload.get("turn_id"),
                 (payload.get("turn_attribution") or {}).get("turn_trigger"),
             )
+            if not (isinstance(turn, str) and turn):
+                raise UnknownFormat(f"a task_started record names turn {turn!r}, not a text")
             if self.triggers.setdefault(turn, trigger) != trigger:
                 raise UnknownFormat(f"turn {turn} starts twice with different triggers")
         elif message:
@@ -236,7 +238,7 @@ class _CodexWalk:
                 payload.get("id"),
                 passed.get("turn_id"),
             )
-            if not found or found in self.message_ids:
+            if not (isinstance(found, str) and found) or found in self.message_ids:
                 raise UnknownFormat(f"user message {found!r} has no id or repeats one")
             if found in self.item_ids:
                 raise UnknownFormat(f"user message {found!r} has the id of a completed item")
@@ -244,6 +246,7 @@ class _CodexWalk:
             parts = payload.get("content")
             problems = {
                 "names no turn": not turn,
+                "has a turn id that is not a text": not isinstance(turn, str),
                 "holds no list of content parts": not isinstance(parts, list),
             }
             for problem in (problem for problem, holds in problems.items() if holds):
@@ -286,20 +289,21 @@ class _CodexWalk:
                 }
             )
         else:
-            found, parts = item.get("id"), item.get("content")
+            found, parts, turn = item.get("id"), item.get("content"), payload.get("turn_id")
             problems = {
                 "sits in another envelope": record.get("type") != "event_msg",
                 "is marked as copied": copied,
                 "does not name this thread": payload.get("thread_id") != self.thread,
-                "has no id or repeats one": not found or found in self.item_ids,
+                "has no id or repeats one": not (isinstance(found, str) and found)
+                or found in self.item_ids,
                 "has the id of a user message": found in self.message_ids,
+                "has a turn id that is not a text": not isinstance(turn, str),
                 "holds a content part that is not an object": not isinstance(parts, list)
                 or not all(isinstance(part, dict) for part in parts),
             }
             for problem in (problem for problem, holds in problems.items() if holds):
                 raise UnknownFormat(f"completed user message {found!r} {problem}")
             self.item_ids.add(found)
-            turn = payload.get("turn_id")
             text = primitives.joined_text(parts)
             sha = _fingerprint(text)
             waiting = self.awaiting.get(turn)
