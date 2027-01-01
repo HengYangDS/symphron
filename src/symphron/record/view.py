@@ -269,7 +269,7 @@ def verify_quotes(
 def _excerpt(quotes: list[str], limit: int) -> str:
     text = "」「".join(quotes)
     cut = text if len(text) <= limit else text[: limit - 3]
-    trimmed = cut[:-1] if cut is not text and cut.endswith(("「", "」")) else cut
+    trimmed = cut.rstrip("「」") if cut is not text else cut
     return "「" + trimmed + ("[…]" if cut is not text else "") + "」"
 
 

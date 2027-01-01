@@ -112,10 +112,12 @@ def _after_keyword(tokens: list[str], index: int, token: str) -> int | None:
     operands, flags = OPTION_OPERANDS.get(token, set()), OPTION_FLAGS.get(token, set())
     while index < len(tokens):
         word = tokens[index]
-        if token == "env" and (
-            word in ("-S", "--split-string") or word.startswith("--split-string=")
-        ):
-            return None
+        if token == "env":
+            if word in ("-S", "--split-string") or word.startswith("--split-string="):
+                return None
+            if "=" in word and word.split("=", 1)[0].isidentifier():
+                index += 1
+                continue
         if not word.startswith("-") or word == "-":
             break
         if word in operands:

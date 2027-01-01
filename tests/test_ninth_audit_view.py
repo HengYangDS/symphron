@@ -53,10 +53,6 @@ class PromptEllipsis(unittest.TestCase):
         self.assertEqual(view._prompt_paths("see src/...", self.root), [self.root / "src"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class IndentedBoldGrammarField(unittest.TestCase):
     def test_an_indented_bold_grammar_field_stops_the_read(self):
         for line in ("  - **Words:** 「b」", "  - **Reading:** x"):
@@ -129,3 +125,12 @@ class ExcerptQuotes(unittest.TestCase):
         text = view._excerpt(["a" * 56, "b" * 20], 60)
         self.assertEqual(text, "「" + "a" * 56 + "[…]」")
         self.assertEqual(text.count("「"), text.count("」"))
+
+    def test_a_cut_on_a_separator_bracket_drops_both_brackets(self):
+        text = view._excerpt(["a" * 55, "b" * 20], 60)
+        self.assertEqual(text, "「" + "a" * 55 + "[…]」")
+        self.assertEqual(text.count("「"), text.count("」"))
+
+
+if __name__ == "__main__":
+    unittest.main()

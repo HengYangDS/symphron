@@ -67,6 +67,7 @@ class EntryProgram(unittest.TestCase):
     def test_options_and_keywords_whose_next_word_is_an_operand_name_no_program(self):
         for command in (
             "env -S 'run-hook --token' s3cr3tvalue",
+            "env FOO=1 -S hunter2",
             "env --split-string='run-hook' hunter2",
             "set -- hunter2",
             "trap 'hunter2' EXIT",
