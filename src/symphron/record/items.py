@@ -244,6 +244,7 @@ def latest_readings(rows: Iterable[dict]) -> dict[str, tuple[int, str]]:
     """The latest reading of each item among `rows`; a reading entry that lacks its identifier,
     version or text is refused rather than silently skipped."""
     found: dict[str, tuple[int, str]] = {}
+    versions: dict[str, set[int]] = {}
     for entry in rows:
         if not is_reading_row(entry):
             # a row naming reading fields without its kind is a malformed reading; a row with
@@ -259,6 +260,9 @@ def latest_readings(rows: Iterable[dict]) -> dict[str, tuple[int, str]]:
                 f"a readings entry lacks its entry or version (or its text): {sorted(entry)}"
             )
         check_row(entry, f"a readings entry for {ident!r} v{version}", READING_ROW, ItemFault)
+        if version in versions.get(ident, ()):
+            raise ItemFault(f"a readings entry for {ident!r} v{version} is stored a second time")
+        versions.setdefault(ident, set()).add(version)
         if ident not in found or version > found[ident][0]:
             found[ident] = (version, text)
     return found

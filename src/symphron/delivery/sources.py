@@ -160,11 +160,12 @@ class ClaudeCodeSource:
             ):
                 return 0, held(cursor)  # unchanged since it was read
             if deadline <= time.monotonic():
-                start = (
-                    cursor.offset
-                    if cursor and cursor.offset <= size and still_there(file, cursor, size)
-                    else 0
-                )
+                if cursor and cursor.replay and cursor.progress <= size:
+                    start = cursor.progress
+                elif cursor and cursor.offset <= size and still_there(file, cursor, size):
+                    start = cursor.offset
+                else:
+                    start = 0
                 return size - start, held(cursor)
             if cursor is None:
                 # the client may kill this hook while it reads; a cursor at the start leaves the
@@ -172,7 +173,10 @@ class ClaudeCodeSource:
                 session_state.write_json(
                     ledgers.cursor(file), {"path": str(file)} | Cursor().as_dict()
                 )
-            found = read_claude_code(file, cursor, deadline=_read_deadline(deadline))
+            seen_path = ledgers.cursor(file).with_suffix(".seen")
+            found = read_claude_code(
+                file, cursor, deadline=_read_deadline(deadline), seen_path=seen_path
+            )
             if found.unreadable_lines:
                 raise UnknownFormat(f"{found.unreadable_lines} lines are not readable JSON")
             try:
@@ -186,6 +190,11 @@ class ClaudeCodeSource:
                     )
             except Unfinished:
                 return size - found.began, held(cursor)  # the cursor stays; the next update rereads
+            if found.seen_added:
+                seen_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(seen_path, "a", encoding="utf-8") as handle:
+                    for key, mark in found.seen_added.items():
+                        handle.write(f"{key} {mark}\n")
             session_state.write_json(
                 ledgers.cursor(file), {"path": str(file)} | found.cursor.as_dict()
             )

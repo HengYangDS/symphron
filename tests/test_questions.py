@@ -105,7 +105,6 @@ class QuestionLog(unittest.TestCase):
         self.assertEqual(
             [(q.kind, q.entry, q.version) for q in log.questions], [("restatement", "C-19", 4)]
         )
-        self.assertEqual(log.unmarked_restatements, [])
 
     def test_two_markers_in_one_text(self):
         log = self.read(
@@ -116,10 +115,6 @@ class QuestionLog(unittest.TestCase):
     def test_a_restatement_phrase_without_a_marker(self):
         log = self.read(assistant("a-1", text("我这样理解：先查同名公司再给名字。")))
         self.assertEqual([(q.kind, q.entry) for q in log.questions], [("restatement", None)])
-        self.assertEqual(
-            [(place.message_id, place.position) for place in log.unmarked_restatements],
-            [("a-1", 0)],
-        )
 
     def test_a_question_in_the_reply_text(self):
         log = self.read(assistant("a-1", text("Shall I rename it now? [D-14 v4]")))
@@ -142,7 +137,6 @@ class QuestionLog(unittest.TestCase):
             [(q.text, q.entry) for q in log.questions],
             [("I read this as A. [D-1 v1]", "D-1"), ("I read this as B.", None)],
         )
-        self.assertEqual(len(log.unmarked_restatements), 1)
 
     def test_two_versions_named_in_one_question_is_ambiguous(self):
         form = {"questions": [{"question": "Compare [D-1 v1] with [D-1 v2] and approve v2?"}]}
@@ -312,7 +306,6 @@ class QuestionLog(unittest.TestCase):
             [(q.kind, q.entry, q.version) for q in log.questions],
             [("restatement", None, None)],
         )
-        self.assertEqual(len(log.unmarked_restatements), 1)
 
     def test_a_marker_right_after_the_restatement_phrase_names_it(self):
         log = self.read(assistant("a-1", text("我这样理解：[C-19 v4] 先查同名公司再给名字。")))

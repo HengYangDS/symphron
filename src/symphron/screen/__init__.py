@@ -5,7 +5,6 @@ import json
 import os
 import re
 import sys
-import unicodedata
 from dataclasses import dataclass
 
 from .flags import asks_json, parse_flags
@@ -145,27 +144,15 @@ def emit_hook(output, out=None):
 _SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 
+_SGR_SPLIT = re.compile(r"(\x1b\[[0-9;]*m)")
+
+
 def _encodable(text):
     """The text with each lone surrogate and each control character other than newline, tab and
     the frame's own colour sequence written as U+FFFD, so every stream can take it and no value
     moves the cursor."""
-    out, index = [], 0
-    while index < len(text):
-        char = text[index]
-        if char == "\x1b":
-            colour = _SGR.match(text, index)
-            if colour:
-                out.append(colour.group(0))
-                index = colour.end()
-                continue
-        if 0xD800 <= ord(char) <= 0xDFFF or (
-            unicodedata.category(char) == "Cc" and char not in "\n\t"
-        ):
-            out.append("\ufffd")
-        else:
-            out.append(char)
-        index += 1
-    return "".join(out)
+    parts = _SGR_SPLIT.split(text)
+    return "".join(part if index % 2 else clean(part) for index, part in enumerate(parts))
 
 
 def _write_text(out, text):

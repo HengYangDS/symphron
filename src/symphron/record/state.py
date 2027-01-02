@@ -239,8 +239,11 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
         """The versions of readings a text names, apart from approval markers."""
         return {(m["entry"], number(m)) for m in marker.finditer(approval_marker.sub("", text))}
 
+    def approvals(text: str) -> set[tuple[str, int]]:
+        return {(m["entry"], number(m)) for m in approval_marker.finditer(text)}
+
     for item in shown:
-        found = named(item["text"])
+        found = named(item["text"]) | approvals(item["text"])
         if (
             "entry" in item
             and "version" in item

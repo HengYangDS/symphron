@@ -120,7 +120,8 @@ class Resume:
 @dataclass
 class SessionRead:
     """What one read found: the messages and questions of the lines it read, the byte it began at,
-    the cursor after them, whether it reached the record's end, and how many bytes it left."""
+    the cursor after them, whether it reached the record's end, and how many bytes it left. When a
+    companion file holds the judged records, `seen_added` are the marks to append to it."""
 
     messages: list[Message]
     questions: list[Shown]
@@ -129,6 +130,21 @@ class SessionRead:
     cursor: Cursor
     reached_end: bool
     remaining: int
+    seen_added: dict[str, str] = field(default_factory=dict)
+
+
+def read_seen(path: Path) -> dict[str, str]:
+    """The record marks an append-only companion file holds, one `key mark` per line."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    found: dict[str, str] = {}
+    for line in text.splitlines():
+        key, _, mark = line.partition(" ")
+        if key and mark:
+            found[key] = mark
+    return found
 
 
 def claude_code_conversation(environ=os.environ) -> str | None:
@@ -207,7 +223,11 @@ def still_there(path: Path, cursor: Cursor, size: int) -> bool:
 
 @primitives.stops_on_an_unexpected_shape
 def read_claude_code(
-    path: Path, cursor: Cursor | None = None, *, deadline: float | None = None
+    path: Path,
+    cursor: Cursor | None = None,
+    *,
+    deadline: float | None = None,
+    seen_path: Path | None = None,
 ) -> SessionRead:
     """Read a Claude Code session record from where `cursor` stopped, or from its start when the
     record was rewritten or replaced since, until its end or `deadline` (a `time.monotonic()`
@@ -218,12 +238,17 @@ def read_claude_code(
     plan = (cursor or Cursor()).resume(path, size)
     stored_end = plan.boundary
     extraction, log = Extraction(), QuestionLog()
+    shared = read_seen(seen_path) if seen_path is not None else None
     walk = ClaudeCodeRecord.from_state(extraction, log, plan.state)
+    if shared:
+        walk.seen.update(shared)
     replay = (
         ClaudeCodeRecord.from_state(Extraction(), QuestionLog(), plan.replay_state)
         if stored_end
         else None
     )
+    if replay is not None and shared:
+        replay.seen.update(shared)
 
     def finish_replay() -> None:
         nonlocal walk, replay
@@ -262,10 +287,16 @@ def read_claude_code(
             if stored_end and position >= stored_end:
                 finish_replay()
                 stored_end = 0
+    added: dict[str, str] = {}
     if stored_end:
         after = plan.unfinished(position, replay.state())
+        kept = replay
     else:
         after = plan.finished(position, last_line, walk.state())
+        kept = walk
+    if shared is not None:
+        added = {key: mark for key, mark in kept.seen.items() if shared.get(key) != mark}
+        after.state["seen"] = True
     return SessionRead(
         extraction.messages,
         log.questions,
@@ -274,4 +305,5 @@ def read_claude_code(
         after,
         reached_end,
         max(0, size - (after.progress if after.replay else after.offset)),
+        added,
     )

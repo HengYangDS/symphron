@@ -163,6 +163,8 @@ class RecordReport:
     expiry: str | None = None
     current: str | None = None
     chats: tuple = ()
+    scope: tuple = ()
+    sessions: tuple = ()
 
     def to_dict(self) -> dict:
         return self.raw
@@ -339,12 +341,12 @@ def check_result(report: CheckReport) -> Result:
             waiting = True
             fields.append(Field(label, record.fault))
             continue
-        fields.append(
-            Field(
-                label,
-                f"{record.total} items; {record.expiry}; body {record.current or '—'}",
-            )
-        )
+        parts = [f"{record.total} items", record.expiry or "", f"body {record.current or '—'}"]
+        if record.scope:
+            parts.append("scope " + ", ".join(record.scope))
+        if record.sessions:
+            parts.append("sessions " + ", ".join(record.sessions))
+        fields.append(Field(label, "; ".join(part for part in parts if part)))
     if report.chats_fault:
         waiting = True
         fields.append(Field("Hermes chats", f"cannot be read ({report.chats_fault})"))

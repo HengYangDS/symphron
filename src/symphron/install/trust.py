@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from .. import reading
-from . import hermes_hooks
+from . import hermes_hooks, inspect
 from .faults import InstallFault
 
 DEADLINE = 20  # seconds for the whole exchange with Codex's app-server
@@ -51,9 +51,9 @@ def fix(agent: str, states: dict[str, str]) -> str | None:
 
 def codex(home: Path, executable: str | None, events: list[str], command: str) -> dict[str, str]:
     """Codex's trust state for Symphron's entry under each event, as Codex itself lists it."""
-    source = home / ".codex" / "hooks.json"
+    source = inspect.entry_path(home, "codex")
     try:
-        reply = _hooks_list(executable, home / ".codex")
+        reply = _hooks_list(executable, inspect.agent_home(home, "codex"))
         return _codex_states(reply, source, events, command)
     except Unread as reason:
         return {event: f"unread: {reason}" for event in events}
@@ -216,7 +216,7 @@ def _signal(group: int, number: int) -> None:
 
 def hermes(home: Path, text: str, path: Path, events: list[str], command: str) -> dict:
     """Hermes's consent for Symphron's entry under each event, read as Hermes reads it."""
-    allowlist = home / ".hermes" / "shell-hooks-allowlist.json"
+    allowlist = inspect.agent_home(home, "hermes") / "shell-hooks-allowlist.json"
     approved, readable = _approvals(allowlist)
     unread = ""
     try:

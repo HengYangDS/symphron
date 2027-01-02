@@ -83,15 +83,23 @@ class HermesChats(unittest.TestCase):
     def test_a_new_session_of_the_chat_is_served(self):
         self.assertIn("- D-1 ", self.turn(chat(session_id="another"), ident="another"))
 
-    def test_the_items_of_a_project_are_counted_and_not_shown(self):
-        for message in ("hello", "", None, 5):
+    def test_the_items_of_a_project_follow_the_directory_and_the_prompt(self):
+        text = self.turn(chat(), message="hello")
+        self.assertIn("- D-1 ", text)
+        self.assertNotIn("Ship the project", text)
+        self.assertIn("1 item not selected", text)
+        for message in ("", None, 5):
             with self.subTest(message=message):
                 text = self.turn(chat(), message=message)
                 self.assertIn("- D-1 ", text)
-                self.assertNotIn("Ship the project", text)
-                self.assertIn("1 more applies elsewhere", text)
-        for path in (f"{self.root}/work/app", f"{self.root}/", str(self.root)[1:] + "/work"):
-            self.assertNotIn("Ship the project", self.turn(chat(), message=f"look into {path}"))
+                self.assertIn("Ship the project", text)
+                self.assertNotIn("not selected", text)
+        for path in (f"{self.root}/work/app", f"{self.root}/"):
+            with self.subTest(path=path):
+                text = self.turn(chat(), message=f"look into {path}")
+                self.assertIn("Ship the project", text)
+        text = self.turn(chat(), message=f"look into {str(self.root)[1:]}/work")
+        self.assertNotIn("Ship the project", text)
 
     def test_nobody_else_is_served(self):
         for row in (

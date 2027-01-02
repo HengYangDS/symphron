@@ -350,6 +350,7 @@ class ClaudeCodeRecord:
             primitives.leave_out(result, "written again")
             return True
         if any(record.get(flag) for flag in criteria["user_unshown_flags"]):
+            self.offered = None  # an offer is answered only by the user-role record that follows it
             primitives.leave_out(result, "a sub-agent thread")
             return None
         text, tool_result, others = typed_text(content, self.reminder)

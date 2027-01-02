@@ -69,6 +69,7 @@ class Run:
         block: bool = False,
         folders: list[Path] | None = None,
         data: bytes | None = _NOT_GIVEN,
+        extra: dict | None = None,
     ) -> bytes | None:
         if any(item["file"] == str(path) for item in self.items):
             return data if data is not _NOT_GIVEN else None
@@ -90,7 +91,7 @@ class Run:
             "real": str(path.resolve()),
             "before": None,
             "after_sha256": None,
-        }
+        } | (extra or {})
         if data is not None:
             name = f"before-{len(self.items)}"
             self._start()

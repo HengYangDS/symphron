@@ -16,7 +16,6 @@ from .incremental import (
     still_there,
 )
 from .questions import (
-    Place,
     QuestionLog,
     Shown,
     conventions,
@@ -26,7 +25,6 @@ __all__ = [
     "Cursor",
     "Extraction",
     "Message",
-    "Place",
     "QuestionLog",
     "Read",
     "SessionRead",

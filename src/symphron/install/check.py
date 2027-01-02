@@ -24,6 +24,7 @@ from .inspect import (
     ENTRIES,
     Inspect,
     agent_entry,
+    agent_home,
     block_body,
     command,
     skill_path,
@@ -217,11 +218,13 @@ def check(
             expiry=record.get("expiry"),
             current=record.get("current"),
             chats=tuple(record.get("chats", ())),
+            scope=tuple(record.get("scope", ())),
+            sessions=tuple(record.get("sessions", ())),
         )
         for record in record_dicts
     )
     served = {chat for record in records if record.expiry == "in force" for chat in record.chats}
-    store, chats, chats_fault = home / ".hermes" / "state.db", [], None
+    store, chats, chats_fault = agent_home(home, "hermes") / "state.db", [], None
     if record_fault is not None:
         chats_fault = f"the records cannot be read ({record_fault}), so no chat can be checked"
     else:

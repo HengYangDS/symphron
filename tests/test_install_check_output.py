@@ -52,7 +52,7 @@ class CheckOutput(unittest.TestCase):
         digest = hashlib.sha256(self.body.read_bytes()).hexdigest()
         self.assertEqual(
             self.record_line().split("record invented", 1)[1].strip(),
-            f"1 items; in force; body sha256:{digest}",
+            f"1 items; in force; body sha256:{digest}; scope {self.home.resolve()}",
         )
 
     def test_a_record_whose_body_is_gone_prints_its_fault(self):

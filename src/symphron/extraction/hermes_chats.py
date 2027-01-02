@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import primitives
 from .extract_hermes import (
+    _chain,
     _columns,
     _events,
     _groups,
@@ -88,23 +89,40 @@ def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
             except UnknownFormat:
                 return []
             sessions = _sessions(db, criteria)
-            rows = db.execute("SELECT * FROM messages ORDER BY id").fetchall()
             chat_rows = {
                 row["id"]: row
                 for row in db.execute(
                     "SELECT id, source, chat_type, chat_id, user_id, cwd FROM sessions"
                 )
             }
+            channels = set(chat_sources())
+            descendants: dict[str, set[str]] = {}
+            for sid in sessions:
+                for ancestor in _chain(sessions, sid):
+                    descendants.setdefault(ancestor, set()).add(sid)
+            wanted: set[str] = set()
+            for sid, row in chat_rows.items():
+                if (
+                    row["source"] in channels
+                    and row["chat_type"] == "dm"
+                    and row["chat_id"]
+                    and not row["cwd"]
+                ):
+                    wanted.update(descendants.get(sid, {sid}))
+            rows = []
+            if wanted:
+                cursor = db.execute("SELECT * FROM messages ORDER BY id")
+                while batch := cursor.fetchmany(500):
+                    rows.extend(row for row in batch if row["session_id"] in wanted)
     except sqlite3.OperationalError as error:
         name = getattr(error, "sqlite_errorname", None)
         if name == "SQLITE_ERROR" or name == "SQLITE_CANTOPEN" and not store.exists():
             return []
         raise
-    if not sessions:
+    if not sessions or not wanted:
         return []
     _known_roles(rows, criteria)
     events = _events(Extraction(), rows, sessions, criteria)
-    channels = set(chat_sources())
     found: dict[str, list] = {}
     for copies in _groups(events, sessions).values():
         holder = min(

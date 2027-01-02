@@ -216,6 +216,7 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
     plan = rules.get("plan_label")
     root = repository_root(body)
     found: list[str] = []
+    texts: dict[Path, str] = {}
     for item in items:
         if item.state not in rules["projected_states"]:
             continue
@@ -230,10 +231,13 @@ def body_defects(items: list[Item], body: Path, *, check_plan: bool = True) -> l
         if first.startswith("/") or "\x00" in first or not first.endswith(".md"):
             found.append(f"{item.id} ({item.level}) Plan {value[:30]} names no .md file")
             continue
-        try:
-            text = (root / first).read_text(encoding="utf-8")
-        except ValueError, OSError, UnicodeError:
-            text = ""
+        path = root / first
+        if path not in texts:
+            try:
+                texts[path] = path.read_text(encoding="utf-8")
+            except ValueError, OSError, UnicodeError:
+                texts[path] = ""
+        text = texts[path]
         if not re.search(rf"(?<![0-9A-Za-z_-]){re.escape(item.id)}(?![0-9A-Za-z_-])", text):
             found.append(f"{item.id} ({item.level}) Plan {first} does not name it")
     return found
@@ -274,14 +278,29 @@ def _excerpt(quotes: list[str], limit: int) -> str:
     return "「" + trimmed + ("[…]" if cut is not text else "") + "」"
 
 
+ABBREVIATIONS = {"Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St", "No", "Fig", "vs"}
+
+
+def _sentence_end(text: str) -> int | None:
+    """Where the first sentence ends, skipping a period that closes an abbreviation before a
+    capital or a digit."""
+    for match in re.finditer(
+        r"""[。！？!?]+[」』）)\]】》〉”’"']*|\.[」』）)\]】》〉”’"']*(?=\s+[A-Z0-9「『（("'])""",
+        text,
+    ):
+        if not match.group(0).startswith("."):
+            return match.end()
+        word = re.search(r"[A-Za-z.]+$", text[: match.start()])
+        if word and ("." in word.group(0) or word.group(0) in ABBREVIATIONS):
+            continue
+        return match.end()
+    return None
+
+
 def _sentence(text: str, limit: int) -> str:
     """The first sentence; a cut, at the sentence end or at the limit, is marked."""
     stripped = text.strip()
-    end = re.search(
-        r"""[。！？!?]+[」』）)\]】》〉”’"']*|\.[」』）)\]】》〉”’"']*(?=\s+[A-Z0-9「『（("'])""",
-        stripped,
-    )
-    cut = end.end() if end is not None else None
+    cut = _sentence_end(stripped)
     first = stripped if cut is None else stripped[:cut]
     more = cut is not None and bool(stripped[cut:].strip())
     room = limit - (4 if more else 3)
@@ -391,7 +410,10 @@ class RecordRead:
             found_times = [
                 (moment(word.get("timestamp"), "a word", StateFault), word.get("timestamp"))
                 for word in self.rows
-                if word.get("source") in ("own", "control") and wanted in collapse(word["text"])
+                if is_words(word)
+                and word.get("source") in ("own", "control")
+                and isinstance(word.get("text"), str)
+                and wanted in collapse(word["text"])
             ]
             times = [stamp for _, stamp in sorted(found_times, key=lambda pair: pair[0])]
             first, last = local_minute(times[0]), local_minute(times[-1])
@@ -445,8 +467,8 @@ def read_record(
         cwd_path = real(cwd_text) if cwd_text else None
     except ValueError, OSError, RuntimeError:
         cwd_path = None
-    prompt_paths = [] if no_directory else (_prompt_paths(prompt, cwd_path) if prompt else [])
-    scoped = no_directory or cwd_path is not None or bool(prompt and prompt.strip())
+    prompt_paths = _prompt_paths(prompt, cwd_path) if prompt else []
+    scoped = cwd_path is not None or bool(prompt and prompt.strip())
 
     def applies_here(ident: str) -> bool:
         return not scoped or _selects(loaded[ident].get("applies"), anchor, cwd_path, prompt_paths)
@@ -504,7 +526,7 @@ def project(
         elsewhere = len(record.in_force) - len(record.shown)
         if elsewhere:
             first += (
-                f" {elsewhere} more appl{'ies' if elsewhere == 1 else 'y'} elsewhere: "
+                f" {elsewhere} item{'s' if elsewhere > 1 else ''} not selected: "
                 f"`symphron item list --record {name or 'NAME'}`."
             )
         return "\n".join([first, rules["legend"], rules["precedence"]])

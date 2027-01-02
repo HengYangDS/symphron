@@ -14,7 +14,7 @@ def real(value: str) -> Path:
     it, so that two spellings of one place compare and contain alike."""
     resolved = Path(os.path.realpath(Path(value).expanduser()))
     try:
-        handle = os.open(resolved, os.O_RDONLY)
+        handle = os.open(resolved, os.O_RDONLY | os.O_NONBLOCK)
     except OSError:
         return resolved
     try:
@@ -78,7 +78,21 @@ def _path_token(raw: str) -> str:
         index += 1
     if not start:
         return raw
-    end = raw.find(closer, start) if closer else -1
+    end = -1
+    if closer == "**":
+        end = raw.find(closer, start)
+    elif closer:
+        opener = raw[start - 1]
+        depth, index = 1, start
+        while index < len(raw):
+            if raw[index] == opener and opener != closer:
+                depth += 1
+            elif raw[index] == closer:
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+            index += 1
     return raw[start : end if end >= 0 else len(raw)]
 
 

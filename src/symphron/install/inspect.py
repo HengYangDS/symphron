@@ -73,8 +73,31 @@ def skill_text(name: str) -> str:
     return (resources.files("symphron") / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
 
 
+AGENT_HOMES = {"claude-code": ".claude", "codex": ".codex", "hermes": ".hermes"}
+AGENT_HOME_VARIABLES = {"codex": "CODEX_HOME", "hermes": "HERMES_HOME"}
+
+
+def agent_home(home: Path, agent: str) -> Path:
+    """Where an agent keeps its configuration: its own home variable when set, else its folder
+    under home."""
+    variable = AGENT_HOME_VARIABLES.get(agent)
+    if variable and os.environ.get(variable):
+        return Path(os.environ[variable])
+    return home / AGENT_HOMES[agent]
+
+
+def entry_path(home: Path, agent: str) -> Path:
+    """The hooks file an agent reads."""
+    return agent_home(home, agent) / Path(ENTRIES[agent]["file"]).name
+
+
+def block_path(home: Path, agent: str) -> Path:
+    """The reply-form carrier an agent reads."""
+    return agent_home(home, agent) / Path(BLOCKS[agent]).name
+
+
 def skill_path(home: Path, agent: str, name: str) -> Path:
-    return home / SKILL_FOLDERS[agent] / name / "SKILL.md"
+    return agent_home(home, agent) / "skills" / name / "SKILL.md"
 
 
 def skill_states(home: Path, agent: str) -> dict[str, str]:
@@ -206,7 +229,7 @@ def block_body(reply_form: str) -> str:
     from the conventions, separated by a blank line."""
     from .convention import convention_text
 
-    return reply_form.strip() + "\n\n" + convention_text().strip()
+    return reply_form.rstrip("\r\n") + "\n\n" + convention_text().strip()
 
 
 @dataclass(frozen=True)
@@ -266,7 +289,7 @@ class Inspect:
 
     def _read_agent(self, name: str) -> Agent:
         spec = ENTRIES[name]
-        path = self.home / spec["file"]
+        path = entry_path(self.home, name)
         try:
             os.stat(path)
             present, fault = True, None
@@ -279,7 +302,7 @@ class Inspect:
             event: ("unreadable" if fault is not None else "absent") for event in spec["events"]
         }
         other: dict[str, str] = {}
-        style: object = "—"
+        style: object = None
         if present and fault is None:
             try:
                 if spec.get("kind") == "yaml":
@@ -298,7 +321,7 @@ class Inspect:
                 fault = str(error)
                 entries = {event: "unreadable" for event in spec["events"]}
         skills = skill_states(self.home, name) if present else {s: "absent" for s in SKILLS}
-        block = self._read_block(BLOCKS[name]) if name in BLOCKS else None
+        block = self._read_block(name) if name in BLOCKS else None
         return Agent(
             name,
             path,
@@ -313,8 +336,8 @@ class Inspect:
             block,
         )
 
-    def _read_block(self, relative: str) -> Block:
-        path = self.home / relative
+    def _read_block(self, agent: str) -> Block:
+        path = block_path(self.home, agent)
         try:
             os.stat(path)
         except FileNotFoundError:

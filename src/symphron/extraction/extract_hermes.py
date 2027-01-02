@@ -42,9 +42,8 @@ def _config(session: sqlite3.Row) -> dict:
     return config
 
 
-def _delegated(session: sqlite3.Row, criteria: dict) -> bool:
-    """Whether a session is one delegated from another and not a chat's own since."""
-    config = _config(session)
+def _delegated(config: dict, criteria: dict) -> bool:
+    """Whether a session's config is one delegated from another and not a chat's own since."""
     return criteria["delegate_marker"] in config and not any(
         config.get(marker) for marker in criteria["chat_owned_markers"]
     )
@@ -64,7 +63,7 @@ def _sessions(db: sqlite3.Connection, criteria: dict) -> dict[str, dict]:
             )
         found[session["id"]] = {
             "source": session["source"],
-            "delegated": _delegated(session, criteria),
+            "delegated": _delegated(config, criteria),
             "parent": parent,
         }
     for sid, session in found.items():
@@ -295,7 +294,7 @@ def _events(
                     "text": answer,
                     "timestamp": _when(row, message_id),
                     "source": "control",
-                    "standing": True,
+                    "standing": bool(row["active"] or row["compacted"]),
                     "evidence": f"question control={control['tool']}; outcome={outcome}; "
                     f"session source={source}",
                     "index": position,
@@ -372,6 +371,8 @@ def _said(
                 primitives.leave_out(result, "another stored copy of the same message")
         if chosen["source"] == "control":
             text, evidence = chosen["text"], chosen["evidence"]
+            if not standing:
+                evidence += "; taken back (rewind, edit or retry)"
         else:
             steered = any(_is_steer(copy, criteria) for copy in copies)
             if steered:
@@ -503,6 +504,13 @@ def read_hermes(
         db.execute("BEGIN")
         _columns(db, "messages", criteria["message_columns"], criteria["agent"])
         _columns(db, "sessions", criteria["session_columns"], criteria["agent"])
+        if through and isinstance(place.get("last_uid"), str):
+            kept = db.execute(
+                "SELECT message_uid FROM messages WHERE session_id = ? AND id = ?",
+                (session, through),
+            ).fetchone()
+            if kept is None or kept["message_uid"] != place["last_uid"]:
+                through = 0  # the store was replaced or rolled back: read again from its start
         sessions = _sessions(db, criteria)
         if session in sessions:
             rows, left_over = _rows_until(db, session, through, deadline)
@@ -561,5 +569,13 @@ def read_hermes(
         prior=prior,
         fresh=read_rows,
     )
-    place = {"through": max(new, default=through), "said": sorted(prior | returned)}
+    if new:
+        last_uid = {row["id"]: row["message_uid"] for row in rows}[max(new)]
+    else:
+        last_uid = place.get("last_uid") if place is not None else None
+    place = {
+        "through": max(new, default=through),
+        "last_uid": last_uid,
+        "said": sorted(prior | returned),
+    }
     return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)

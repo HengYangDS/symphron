@@ -85,7 +85,7 @@ class Selection(Base):
         self.assertEqual(
             result.text.splitlines()[0],
             "Record invented: 2 items. One in full, with the times of its words: "
-            "`symphron item show --record invented --id ID`. 1 more applies elsewhere: "
+            "`symphron item show --record invented --id ID`. 1 item not selected: "
             "`symphron item list --record invented`.",
         )
 
@@ -93,7 +93,7 @@ class Selection(Base):
         result = self.run_projection()
         self.assertEqual(sorted(shown(result)), ["D-1", "G-1", "T-1"])
         self.assertEqual(result.not_selected, 0)
-        self.assertNotIn("elsewhere", result.text)
+        self.assertNotIn("not selected", result.text)
 
     def test_a_relative_pattern_resolves_against_the_records_repository_root(self):
         nested = self.root / "notes" / "record.md"
@@ -188,7 +188,7 @@ class Selection(Base):
         result = self.run_projection(cwd=self.root / "other")
         self.assertEqual(result.not_selected, 2)
         self.assertIn(
-            " 2 more apply elsewhere: `symphron item list --record invented`.",
+            " 2 items not selected: `symphron item list --record invented`.",
             result.text,
         )
 

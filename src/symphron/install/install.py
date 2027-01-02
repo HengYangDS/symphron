@@ -88,14 +88,14 @@ def _with_block(text: str, body: str) -> str:
     if state == "broken":
         raise InstallFault("the reply-form markers do not pair")
     newline = "\r\n" if "\r\n" in text else "\n"
-    block = newline.join([BEGIN, *body.strip().splitlines(), END])
+    block = newline.join([BEGIN, *body.replace("\r\n", "\n").rstrip("\n").split("\n"), END])
     if state == "present":
         return text[: text.index(BEGIN)] + block + text[text.index(END) + len(END) :]
     base = text.rstrip("\r\n")
     return (base + newline * 2 if base else "") + block + newline
 
 
-def _without_block(text: str) -> str:
+def _without_block(text: str, ending: str | None = None) -> str:
     state = block_state(text)
     if state == "absent":
         return text
@@ -106,6 +106,9 @@ def _without_block(text: str) -> str:
     after = text[end:].lstrip("\r\n")
     newline = "\r\n" if "\r\n" in text[:start] + text[end:] else "\n"
     remainder = f"{before}{newline}{after}" if before else after
+    if ending is not None:
+        body = remainder.rstrip("\r\n")
+        return body + ending if body else ""
     if remainder and not remainder.endswith("\n"):
         remainder += newline
     return remainder
@@ -315,6 +318,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                     added=[],
                     folders=folders,
                     data=data,
+                    extra={"before_ending": text[len(text.rstrip("\r\n")) :]},
                 )
                 atomic_text(path, updated)
                 run.wrote(path, updated.encode("utf-8"))
@@ -524,7 +528,7 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
         )
     elif kind == "block":
         original = read_text(path)
-        text = _without_block(original)
+        text = _without_block(original, item.get("before_ending"))
     else:
         raise InstallFault(
             f"the manifest names an item of a kind this command does not know: {kind!r}"
@@ -539,9 +543,6 @@ def _remove_item(run: Path, item: dict, path: Path) -> dict:
     atomic_text(path, text)
     digest = sha256(path.read_bytes())
     if item["before_exists"] and digest == item["before_sha256"]:
-        return {"file": str(path), "status": "restored"}
-    if not item["before_exists"] and text.strip() == "":
-        remove_created(path)
         return {"file": str(path), "status": "restored"}
     return {
         "file": str(path),

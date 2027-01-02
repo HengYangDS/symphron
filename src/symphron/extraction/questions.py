@@ -31,16 +31,9 @@ class Shown:
         return {name: value for name, value in asdict(self).items() if value is not None}
 
 
-@dataclass(frozen=True)
-class Place:
-    message_id: str
-    position: int
-
-
 @dataclass
 class QuestionLog:
     questions: list[Shown] = field(default_factory=list)
-    unmarked_restatements: list[Place] = field(default_factory=list)
     counts: Counter = field(default_factory=Counter)
     unreadable_lines: int = 0
 
@@ -87,8 +80,6 @@ def log_shown(
         entry, version = _named(log, marker, phrases, kind, text)
         if entry is None and kind == "question":
             log.counts["unmarked questions"] += 1
-        if entry is None and kind == "restatement":
-            log.unmarked_restatements.append(Place(held["uuid"], position))
         log.questions.append(
             Shown(
                 kind,

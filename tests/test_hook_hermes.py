@@ -89,7 +89,7 @@ class HermesHook(unittest.TestCase):
             store=self.store,
         )
         self.assertNotIn("- T-1 ", output["context"])
-        self.assertIn(" 1 more applies elsewhere: ", output["context"])
+        self.assertIn(" 1 item not selected: ", output["context"])
 
     def test_a_turn_is_stored_however_it_ended(self):
         def turn(number, ended, broken=False):
@@ -218,7 +218,7 @@ class HermesHook(unittest.TestCase):
                     store=self.store,
                 )
                 self.assertNotIn("- T-1 ", output["context"])
-                self.assertIn(" 1 more applies elsewhere: ", output["context"])
+                self.assertIn(" 1 item not selected: ", output["context"])
 
     def test_a_turn_says_when_its_message_arrived(self):
         with local_zone():
