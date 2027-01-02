@@ -709,9 +709,12 @@ for Hermes `post_llm_call` and `on_session_end`. A second event of one turn SHAL
 
 ### Requirement: The Hermes hook serves a named private chat
 
-For a session to which the store states no directory, the Hermes hook SHALL serve the record in force that
-names its chat, when the chat is a private one on a channel the criteria list: the store states `dm` and
-the person's id as the chat's. The projection SHALL hold only the items that apply everywhere.
+For a session to which the store states no directory, the Hermes hook SHALL serve the record in
+force that names its chat, when the chat is a private one on a channel the criteria list: the
+store states `dm` and the person's id as the chat's. The projection SHALL select items by
+applicability, directory and prompt as any projection does: those that apply everywhere, those
+whose pattern meets a path the message names, and every item in force when the message states
+no path.
 
 #### Scenario: A named private chat
 
@@ -725,8 +728,14 @@ the person's id as the chat's. The projection SHALL hold only the items that app
 
 #### Scenario: Items of a project
 
-- **WHEN** the record holds items that apply to a project alone, whatever path the message names
-- **THEN** the projection counts them and shows none of them
+- **WHEN** the record holds items that apply to a project alone and the message names no path
+- **THEN** the projection shows them, as it shows every item in force
+
+#### Scenario: A path named in the message
+
+- **WHEN** the record holds an item that applies to a project and the message names a path inside
+  its pattern
+- **THEN** the projection shows the item
 
 #### Scenario: Another chat or a group
 
