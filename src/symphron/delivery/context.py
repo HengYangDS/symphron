@@ -98,9 +98,7 @@ def context_of(
     projection = None
     try:
         ledgers.folder.mkdir(parents=True, exist_ok=True)
-        read = read_record(
-            record["body"], ledgers, cwd=cwd, prompt=prompt, no_directory=no_directory
-        )
+        read = read_record(record["body"], ledgers, cwd=cwd, prompt=prompt)
         budget = record["budget"] or conventions()["projection"]["budget"]
         limit = context_limit(agent)
         most = limit - LOG_NOTE_ROOM if limit else sys.maxsize

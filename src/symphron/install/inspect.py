@@ -62,9 +62,9 @@ HOOK_HOSTS = {"hermes": "gateway"}
 # whose text is the package's own, so the installed copy carries the version of the command.
 SKILLS = ("symphron-record", "symphron-closeout")
 SKILL_FOLDERS = {
-    "claude-code": ".claude/skills",
-    "codex": ".codex/skills",
-    "hermes": ".hermes/skills",
+    "claude-code": "skills",
+    "codex": "skills",
+    "hermes": "skills",
 }
 
 
@@ -97,7 +97,7 @@ def block_path(home: Path, agent: str) -> Path:
 
 
 def skill_path(home: Path, agent: str, name: str) -> Path:
-    return agent_home(home, agent) / "skills" / name / "SKILL.md"
+    return agent_home(home, agent) / SKILL_FOLDERS[agent] / name / "SKILL.md"
 
 
 def skill_states(home: Path, agent: str) -> dict[str, str]:

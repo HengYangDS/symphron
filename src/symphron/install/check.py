@@ -26,7 +26,9 @@ from .inspect import (
     agent_entry,
     agent_home,
     block_body,
+    block_path,
     command,
+    entry_path,
     skill_path,
 )
 from .report import (
@@ -174,8 +176,8 @@ def check(
         )
     claude = next(i for i, a in enumerate(agents) if a.name == "claude-code")
     if output_style is None:
-        settings = home / ENTRIES["claude-code"]["file"]
-        carriers = ", ".join(str(home / relative) for relative in BLOCKS.values())
+        settings = entry_path(home, "claude-code")
+        carriers = ", ".join(str(block_path(home, carrier)) for carrier in BLOCKS)
         claude_verdict = ReplyFormVerdict(
             state="not verified",
             file=str(settings),

@@ -77,14 +77,15 @@ class Sentences(unittest.TestCase):
             view._sentence("Use e.g. Notes.md for it. Then more.", 110),
             "Use e.g. Notes.md for it. […]",
         )
+        self.assertEqual(view._sentence("Wait... Next sentence.", 110), "Wait... […]")
 
 
 class PrivateChat(Base):
     def test_a_private_chat_shows_scoped_items_and_absolute_prompt_paths(self):
-        read = view.read_record(self.body, self.ledgers, cwd=None, prompt=None, no_directory=True)
+        read = view.read_record(self.body, self.ledgers, cwd=None, prompt=None)
         self.assertEqual(sorted(item.id for item in read.shown), ["G-1", "T-1"])
         prompt = f"read {self.root / 'src' / 'app.py'}"
-        read = view.read_record(self.body, self.ledgers, cwd=None, prompt=prompt, no_directory=True)
+        read = view.read_record(self.body, self.ledgers, cwd=None, prompt=prompt)
         self.assertEqual([item.id for item in read.shown], ["G-1"])
 
 

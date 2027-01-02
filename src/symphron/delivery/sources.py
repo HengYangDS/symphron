@@ -160,7 +160,12 @@ class ClaudeCodeSource:
             ):
                 return 0, held(cursor)  # unchanged since it was read
             if deadline <= time.monotonic():
-                if cursor and cursor.replay and cursor.progress <= size:
+                if (
+                    cursor
+                    and cursor.replay
+                    and cursor.progress <= size
+                    and still_there(file, cursor, size)
+                ):
                     start = cursor.progress
                 elif cursor and cursor.offset <= size and still_there(file, cursor, size):
                     start = cursor.offset

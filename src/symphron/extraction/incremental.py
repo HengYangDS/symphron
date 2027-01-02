@@ -142,7 +142,7 @@ def read_seen(path: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     for line in text.splitlines():
         key, _, mark = line.partition(" ")
-        if key and mark:
+        if key and len(mark) == 64 and all(char in "0123456789abcdef" for char in mark):
             found[key] = mark
     return found
 

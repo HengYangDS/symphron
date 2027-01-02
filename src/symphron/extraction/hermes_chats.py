@@ -109,6 +109,7 @@ def hermes_chats(store: Path) -> list[tuple[str, int, bool]]:
                     and not row["cwd"]
                 ):
                     wanted.update(descendants.get(sid, {sid}))
+            _known_roles(db.execute("SELECT role FROM messages"), criteria)
             rows = []
             if wanted:
                 cursor = db.execute("SELECT * FROM messages ORDER BY id")

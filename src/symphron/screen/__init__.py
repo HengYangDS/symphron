@@ -141,9 +141,6 @@ def emit_hook(output, out=None):
         pass
 
 
-_SGR = re.compile(r"\x1b\[[0-9;]*m")
-
-
 _SGR_SPLIT = re.compile(r"(\x1b\[[0-9;]*m)")
 
 

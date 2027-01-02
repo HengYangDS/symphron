@@ -28,8 +28,10 @@ from .inspect import (
     TIMEOUT,
     Inspect,
     block_body,
+    block_path,
     block_state,
     command,
+    entry_path,
     read_json,
     skill_path,
     skill_text,
@@ -50,11 +52,6 @@ _PLAN_SKILL_STATES = {
     "different": "would replace",
     "absent": "would write",
 }
-_TARGETS = (
-    *(Path(spec["file"]) for spec in ENTRIES.values()),
-    *(Path(relative) for relative in BLOCKS.values()),
-    *(Path(SKILL_FOLDERS[agent]) / name / "SKILL.md" for agent in SKILL_FOLDERS for name in SKILLS),
-)
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -199,7 +196,7 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
     results = []
     try:
         for agent, spec in ENTRIES.items():
-            path = home / spec["file"]
+            path = entry_path(home, agent)
             each = inspect.agent(agent)
             if not each.present:
                 results.append({"name": agent, "file": str(path), "status": "absent"})
@@ -245,14 +242,14 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
             results.append({"name": agent, "file": str(path), "status": "written"})
         for agent in ENTRIES:
             try:
-                os.stat(home / ENTRIES[agent]["file"])
+                os.stat(entry_path(home, agent))
             except FileNotFoundError:
                 continue
             except OSError as error:
                 results.append(
                     {
                         "name": agent,
-                        "file": str(home / ENTRIES[agent]["file"]),
+                        "file": str(entry_path(home, agent)),
                         "status": f"refused: cannot be read ({error})",
                     }
                 )
@@ -284,8 +281,8 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
                 run.wrote(path, wanted.encode("utf-8"))
                 results.append({"name": "skill", "file": str(path), "status": "written"})
         if body is not None:
-            for carrier, relative in BLOCKS.items():
-                path = home / relative
+            for carrier in BLOCKS:
+                path = block_path(home, carrier)
                 try:
                     try:
                         os.stat(path)
@@ -346,15 +343,15 @@ def apply(home: Path, state: Path, *, reply_form: Path | None = None) -> ApplyRe
     )
 
 
-def target_home(value: object) -> Path | None:
+def target_home(value: object, home: Path) -> Path | None:
     """The home a manifest path lies under, when it names one of the install's targets."""
     if not isinstance(value, str) or not Path(value).is_absolute():
         return None
     path = Path(value)
-    for target in _TARGETS:
-        if path.parts[-len(target.parts) :] == target.parts:
-            return Path(*path.parts[: -len(target.parts)])
-    return None
+    targets = [entry_path(home, agent) for agent in ENTRIES]
+    targets += [block_path(home, carrier) for carrier in BLOCKS]
+    targets += [skill_path(home, agent, name) for agent in SKILL_FOLDERS for name in SKILLS]
+    return home if path in targets else None
 
 
 def _backup_name(item: dict) -> str | None:
@@ -389,7 +386,7 @@ def uninstall(state: Path, home: Path) -> UninstallReport:
             named = item.get("file") if isinstance(item, dict) else None
             try:
                 path = Path(item["file"])
-                if target_home(item["file"]) != home:
+                if target_home(item["file"], home) != home:
                     raise InstallFault(f"{item['file']} is not under the install's home")
                 _backup_name(item)
                 result = _remove_item(run, item, path)
@@ -409,7 +406,7 @@ def uninstall(state: Path, home: Path) -> UninstallReport:
             [
                 item
                 for item in manifest["items"]
-                if isinstance(item, dict) and target_home(item.get("file")) == home
+                if isinstance(item, dict) and target_home(item.get("file"), home) == home
             ]
         )
         if not drift and run.exists():

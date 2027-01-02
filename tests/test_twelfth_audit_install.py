@@ -33,6 +33,11 @@ class AgentHomes(unittest.TestCase):
                 inspect.skill_path(home, "hermes", "symphron-record"),
                 Path("/srv/hermes/skills/symphron-record/SKILL.md"),
             )
+            self.assertEqual(install_module.target_home("/srv/codex/hooks.json", home), home)
+            self.assertEqual(
+                install_module.target_home("/srv/hermes/skills/symphron-record/SKILL.md", home),
+                home,
+            )
 
 
 class BlockEnding(unittest.TestCase):

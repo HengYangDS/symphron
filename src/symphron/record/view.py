@@ -291,7 +291,8 @@ def _sentence_end(text: str) -> int | None:
         if not match.group(0).startswith("."):
             return match.end()
         word = re.search(r"[A-Za-z.]+$", text[: match.start()])
-        if word and ("." in word.group(0) or word.group(0) in ABBREVIATIONS):
+        token = word.group(0).strip(".") if word else ""
+        if token and ("." in token or token in ABBREVIATIONS):
             continue
         return match.end()
     return None
@@ -448,7 +449,6 @@ def read_record(
     words: Iterable[dict] | None = None,
     cwd: str | Path | None = None,
     prompt: str | None = None,
-    no_directory: bool = False,
 ) -> RecordRead:
     require_ledger(ledgers)
     loaded = load(ledgers)
