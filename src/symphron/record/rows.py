@@ -134,8 +134,13 @@ def _question_row(row: dict, where: str, fault: type[Exception]) -> None:
             raise fault(f"{where} has a {name} that is not a non-empty text")
 
 
+def is_words(row: dict) -> bool:
+    """Whether a words-ledger row is one of the person's own words."""
+    return row.get("kind") == "words"
+
+
 def _words_row(row: dict, where: str, fault: type[Exception]) -> None:
-    if row.get("kind") != "words":
+    if not is_words(row):
         raise fault(f"{where} has a kind that is not words")
 
 

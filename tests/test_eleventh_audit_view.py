@@ -55,6 +55,12 @@ class PromptPathsAround(unittest.TestCase):
     def test_a_markdown_link_target_in_angle_brackets_is_the_text_inside(self):
         self.assertEqual(paths._link_target("[x](<src/a(b.tsx>)", 4), "src/a(b.tsx")
 
+    def test_an_unclosed_markdown_link_target_is_unescaped(self):
+        self.assertEqual(paths._link_target(r"[x](src/a\)", 4), "src/a)")
+
+    def test_an_angle_bracket_link_target_ends_at_an_unescaped_gt(self):
+        self.assertEqual(paths._link_target(r"[x](<a\>b.py>)", 4), r"a\>b.py")
+
 
 class ContinuationListStarts(unittest.TestCase):
     def test_a_field_does_not_continue_into_a_list_start(self):

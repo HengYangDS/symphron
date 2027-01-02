@@ -17,7 +17,7 @@ from .items import BodyFault, latest_texts, load, repository_root, require_ledge
 from .paths import local_minute, real
 from .paths import prompt_paths as _prompt_paths
 from .record import conventions
-from .rows import moment, text_hash
+from .rows import is_words, moment, text_hash
 from .state import State, StateFault, collapse
 
 if TYPE_CHECKING:
@@ -250,7 +250,7 @@ def verify_quotes(
     live = live if live is not None else ledgers.live()
     said = []
     for w in live.rows("words", words):
-        if w.get("kind") != "words" or w.get("source") not in ("own", "control"):
+        if not is_words(w) or w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
             raise StateFault(

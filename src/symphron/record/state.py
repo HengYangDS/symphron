@@ -23,6 +23,7 @@ from .rows import (
     StateFault,
     check_row,
     checked_rows,
+    is_words,
     text_hash,
 )
 
@@ -204,7 +205,7 @@ def compute(ledgers: Ledgers, *, words: Iterable[dict] | None = None, live=None)
     live = live if live is not None else ledgers.live()
     words = sorted(
         checked_rows(
-            [row for row in live.rows("words", words) if row.get("kind") == "words"],
+            [row for row in live.rows("words", words) if is_words(row)],
             WORDS_ROW,
             StateFault,
         ),
