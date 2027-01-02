@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from symphron.record import view
+from symphron.record import paths, view
 
 
 class PromptPathsAround(unittest.TestCase):
@@ -45,6 +45,15 @@ class PromptPathsAround(unittest.TestCase):
             view._prompt_paths("see src/app/(main)/page.tsx", self.root),
             [self.root / "src/app/(main)/page.tsx"],
         )
+
+    def test_a_markdown_link_target_holding_an_escaped_parenthesis_is_kept_whole(self):
+        self.assertEqual(
+            view._prompt_paths(r"[x](src/a\)b.py)", self.root),
+            [self.root / "src/a)b.py"],
+        )
+
+    def test_a_markdown_link_target_in_angle_brackets_is_the_text_inside(self):
+        self.assertEqual(paths._link_target("[x](<src/a(b.tsx>)", 4), "src/a(b.tsx")
 
 
 class ContinuationListStarts(unittest.TestCase):

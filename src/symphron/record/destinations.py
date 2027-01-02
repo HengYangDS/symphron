@@ -87,7 +87,7 @@ def _own_words(
         except StateFault as error:
             raise DestinationFault(f"the words ledger cannot be read ({error})") from None
     for index, word in indexed:
-        if word.get("kind") not in (None, "words") or not needs_destination(word):
+        if word.get("kind") != "words" or not needs_destination(word):
             continue
         pair = _identity(word)
         if pair is None:
@@ -338,9 +338,7 @@ def set_destination(
     except StateFault as error:
         raise DestinationFault(f"the words ledger cannot be read ({error})") from None
     named = [word for word in live_rows if word.get("message_id") == message]
-    own = [
-        word for word in named if word.get("kind") in (None, "words") and needs_destination(word)
-    ]
+    own = [word for word in named if word.get("kind") == "words" and needs_destination(word)]
     if not named:
         raise DestinationFault(f"no message {message!r} is in the words ledger")
     if not own:

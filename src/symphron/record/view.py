@@ -250,7 +250,7 @@ def verify_quotes(
     live = live if live is not None else ledgers.live()
     said = []
     for w in live.rows("words", words):
-        if w.get("kind") not in (None, "words") or w.get("source") not in ("own", "control"):
+        if w.get("kind") != "words" or w.get("source") not in ("own", "control"):
             continue
         if not (isinstance(w.get("text"), str) and isinstance(w.get("message_id"), str)):
             raise StateFault(

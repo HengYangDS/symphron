@@ -22,10 +22,12 @@ from symphron.record import (
     StateFault,
     adopt,
     append,
+    compute,
     config,
     destinations,
     redact,
     registry,
+    rows,
     store_questions,
     store_words,
     view,
@@ -206,7 +208,7 @@ class OtherKindRows(unittest.TestCase):
                     "timestamp": "2027-01-01T00:00:00Z",
                     "source": "own",
                     "text": "继续",
-                    "sha256": hashlib.sha256("继续".encode()).hexdigest(),
+                    "sha256": rows.text_hash("继续"),
                 }
             ],
         )
@@ -214,6 +216,38 @@ class OtherKindRows(unittest.TestCase):
             destinations.set_destination(
                 self.ledgers,
                 message="m-other",
+                item=None,
+                none="question",
+                agent="codex",
+                session="s-1",
+                now=NOW,
+            )
+
+    def test_a_kindless_row_with_word_fields_is_not_a_word_anywhere(self):
+        append(
+            self.ledgers.words,
+            [
+                {
+                    "agent": "codex",
+                    "session": "s-1",
+                    "message_id": "m-kindless",
+                    "timestamp": "2027-01-01T00:00:00Z",
+                    "source": "own",
+                    "text": "继续",
+                    "sha256": rows.text_hash("继续"),
+                }
+            ],
+        )
+        compute(self.ledgers)
+        self.assertEqual(
+            destinations.counts(self.ledgers), {"destined": 0, "undestined": 0, "rule": 0}
+        )
+        item = SimpleNamespace(id="D-1", quotes=["继续"])
+        self.assertEqual(view.verify_quotes([item], self.ledgers), {("D-1", "继续"): None})
+        with self.assertRaises(DestinationFault):
+            destinations.set_destination(
+                self.ledgers,
+                message="m-kindless",
                 item=None,
                 none="question",
                 agent="codex",

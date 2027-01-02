@@ -83,16 +83,28 @@ def _path_token(raw: str) -> str:
 
 
 def _link_target(piece: str, start: int) -> str:
-    """The target of a markdown link that opens at `](` just before `start`: the text up to the
-    matching `)`, counting nested parentheses, or the rest of the piece when none closes it."""
-    depth, index = 1, start
+    r"""The target of a markdown link that opens at `](` just before `start`: the text inside
+    `<...>` when it starts with one, else the text up to the matching `)`, counting nested
+    parentheses and taking a backslash-escaped `(`, `)` or `\` literally (unescaped in the
+    result), or the rest of the piece when none closes it."""
+    if piece[start : start + 1] == "<":
+        end = piece.find(">", start + 1)
+        if end >= 0:
+            return piece[start + 1 : end]
+    depth, index, out = 1, start, []
     while index < len(piece):
-        if piece[index] == "(":
+        char = piece[index]
+        if char == "\\" and piece[index + 1 : index + 2] in ("(", ")", "\\"):
+            out.append(piece[index + 1])
+            index += 2
+            continue
+        if char == "(":
             depth += 1
-        elif piece[index] == ")":
+        elif char == ")":
             depth -= 1
             if depth == 0:
-                return piece[start:index]
+                return "".join(out)
+        out.append(char)
         index += 1
     return piece[start:]
 
