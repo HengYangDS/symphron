@@ -34,6 +34,12 @@ class PromptPathsAround(unittest.TestCase):
             [self.root / "src/a.py", self.root / "docs/b.md"],
         )
 
+    def test_a_markdown_link_target_holding_parentheses_is_kept_whole(self):
+        self.assertEqual(
+            view._prompt_paths("[x](src/app/(main)/page.tsx)", self.root),
+            [self.root / "src/app/(main)/page.tsx"],
+        )
+
     def test_a_path_holding_parentheses_is_kept_whole(self):
         self.assertEqual(
             view._prompt_paths("see src/app/(main)/page.tsx", self.root),

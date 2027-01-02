@@ -18,6 +18,7 @@ class HermesColonValue(HermesHooks):
             "hooks:\n  {pre_llm_call: []}\n",
             "hooks:\n  http://example\n",
             'hooks:\n  "a: b"\n',
+            'hooks:\n  "a: b\n',
             "hooks:\n  other:[]\n",
             "hooks:\n  pre_llm_call:\n    - command: other\n  {post_llm_call: []}\n",
         ):

@@ -66,9 +66,9 @@ def _block_key(body: str) -> bool:
     its colon, or a plain key whose colon is followed by a space, a tab or the end."""
     if body[:1] in "{[":
         return False
-    end = body.find(body[0], 1) if body[:1] in "'\"" else -1
-    if end >= 0:
-        return body[end + 1 :].lstrip(" \t").startswith(":")
+    if body[:1] in "'\"":
+        end = body.find(body[0], 1)
+        return end >= 0 and body[end + 1 :].lstrip(" \t").startswith(":")
     head, colon, tail = body.partition(":")
     return bool(colon and head.strip()) and tail[:1] in ("", " ", "\t")
 

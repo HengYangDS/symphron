@@ -14,17 +14,19 @@ from types import SimpleNamespace
 from unittest import mock
 
 from symphron.cli import main
-from symphron.extraction import Message
+from symphron.extraction import Message, QuestionLog, Shown
 from symphron.record import (
     DestinationFault,
     Ledgers,
     RedactionUnavailable,
+    StateFault,
     adopt,
     append,
     config,
     destinations,
     redact,
     registry,
+    store_questions,
     store_words,
     view,
 )
@@ -56,7 +58,7 @@ class ConfigLines(unittest.TestCase):
         for sep in SEPARATORS:
             with self.subTest(sep=repr(sep)):
                 comment = f'# note: x{sep}until = "2000-01-01"\n'
-                config.path_of(self.home).write_text(self.table(comment), encoding="utf-8")
+                config.path_of(self.home).write_text(self.table() + comment, encoding="utf-8")
                 registry.extend(self.home, name="invented", until="2100-06-30")
                 text = config.path_of(self.home).read_text(encoding="utf-8")
                 self.assertIn(f'# note: x{sep}until = "2000-01-01"', text)
@@ -66,11 +68,18 @@ class ConfigLines(unittest.TestCase):
         for sep in SEPARATORS:
             with self.subTest(sep=repr(sep)):
                 note = f'note = "hello{sep}until = \\"2000-01-01\\""\n'
-                config.path_of(self.home).write_text(self.table(note), encoding="utf-8")
+                config.path_of(self.home).write_text(self.table() + note, encoding="utf-8")
                 registry.extend(self.home, name="invented", until="2100-06-30")
                 text = config.path_of(self.home).read_text(encoding="utf-8")
                 self.assertIn(note, text)
                 self.assertIn('until = "2100-06-30"', text)
+
+    def test_extend_keeps_the_last_character_of_a_line_without_a_line_break(self):
+        text = self.table().rstrip("\n") + " # keep me"
+        config.path_of(self.home).write_text(text, encoding="utf-8")
+        registry.extend(self.home, name="invented", until="2100-06-30")
+        written = config.path_of(self.home).read_text(encoding="utf-8")
+        self.assertIn('until = "2100-06-30" # keep me', written)
 
     def test_an_inline_record_after_a_separator_in_a_string_is_refused(self):
         for sep in SEPARATORS:
@@ -184,6 +193,62 @@ class OtherKindRows(unittest.TestCase):
         )
         item = SimpleNamespace(id="D-1", quotes=["继续"])
         self.assertEqual(view.verify_quotes([item], self.ledgers), {("D-1", "继续"): None})
+
+    def test_set_destination_refuses_a_row_of_another_kind(self):
+        append(
+            self.ledgers.words,
+            [
+                {
+                    "kind": "other",
+                    "agent": "codex",
+                    "session": "s-1",
+                    "message_id": "m-other",
+                    "timestamp": "2027-01-01T00:00:00Z",
+                    "source": "own",
+                    "text": "继续",
+                    "sha256": hashlib.sha256("继续".encode()).hexdigest(),
+                }
+            ],
+        )
+        with self.assertRaises(DestinationFault):
+            destinations.set_destination(
+                self.ledgers,
+                message="m-other",
+                item=None,
+                none="question",
+                agent="codex",
+                session="s-1",
+                now=NOW,
+            )
+
+    def test_a_kindless_row_with_word_fields_is_refused(self):
+        row = {
+            "agent": "claude-code",
+            "session": "sess-invented",
+            "message_id": "m-1",
+            "timestamp": "2027-01-01T00:00:00.000Z",
+            "source": "own",
+            "text": "hi",
+            "sha256": hashlib.sha256(b"hi").hexdigest(),
+        }
+        append(self.ledgers.words, [row])
+        with self.assertRaises(StateFault):
+            store_words(self.ledgers.words, [self.message("m-1", "hi")])
+
+    def test_store_questions_stops_on_a_row_of_another_kind(self):
+        append(self.ledgers.questions, [{"kind": "note", "text": "something else"}])
+        question = Shown(
+            agent="claude-code",
+            session="sess-invented",
+            message_id="rec-q",
+            timestamp="2027-01-01T00:00:00.000Z",
+            position=0,
+            text="Which?",
+            sha256=hashlib.sha256(b"Which?").hexdigest(),
+            kind="question",
+        )
+        with self.assertRaises(StateFault):
+            store_questions(self.ledgers.questions, QuestionLog(questions=[question]))
 
 
 class LongNumbers(unittest.TestCase):

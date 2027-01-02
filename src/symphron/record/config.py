@@ -82,7 +82,7 @@ def _keepends(text: str) -> list[str]:
 
 
 def _lines(text: str) -> list[str]:
-    return [line[:-1].removesuffix("\r") for line in _keepends(text)]
+    return [line.removesuffix("\n").removesuffix("\r") for line in _keepends(text)]
 
 
 def _structural_lines(text: str) -> list[bool]:

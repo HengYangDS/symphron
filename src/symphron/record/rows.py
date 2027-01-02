@@ -17,6 +17,7 @@ class StateFault(Exception):
 
 
 WORDS_FIELDS = {
+    "kind": str,
     "agent": str,
     "session": str,
     "message_id": str,
@@ -133,7 +134,12 @@ def _question_row(row: dict, where: str, fault: type[Exception]) -> None:
             raise fault(f"{where} has a {name} that is not a non-empty text")
 
 
-WORDS_ROW = Row("words", required=WORDS_FIELDS, text="text")
+def _words_row(row: dict, where: str, fault: type[Exception]) -> None:
+    if row.get("kind") != "words":
+        raise fault(f"{where} has a kind that is not words")
+
+
+WORDS_ROW = Row("words", required=WORDS_FIELDS, text="text", check=_words_row)
 QUESTION_ROW = Row("question-log", required=QUESTION_FIELDS, text="text", check=_question_row)
 WITHDRAWAL_LEDGERS = ("words", "questions")
 WITHDRAWAL_FIELDS = {

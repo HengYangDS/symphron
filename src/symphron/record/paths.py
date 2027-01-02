@@ -82,6 +82,21 @@ def _path_token(raw: str) -> str:
     return raw[start : end if end >= 0 else len(raw)]
 
 
+def _link_target(piece: str, start: int) -> str:
+    """The target of a markdown link that opens at `](` just before `start`: the text up to the
+    matching `)`, counting nested parentheses, or the rest of the piece when none closes it."""
+    depth, index = 1, start
+    while index < len(piece):
+        if piece[index] == "(":
+            depth += 1
+        elif piece[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return piece[start:index]
+        index += 1
+    return piece[start:]
+
+
 def prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     """The paths named in the prompt: tokens holding `/` and no `://`, with surrounding punctuation
     and a trailing line and column number dropped, a relative one resolved against the session's
@@ -96,7 +111,7 @@ def prompt_paths(prompt: str, cwd: str | Path | None) -> list[Path]:
     for piece in re.split(r"[\s,;，；、]+", prompt):
         if "](" in piece:
             raws += [
-                piece[at + 2 :].split(")", 1)[0]
+                _link_target(piece, at + 2)
                 for at in range(len(piece))
                 if piece.startswith("](", at)
             ]

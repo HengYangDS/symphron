@@ -338,7 +338,9 @@ def set_destination(
     except StateFault as error:
         raise DestinationFault(f"the words ledger cannot be read ({error})") from None
     named = [word for word in live_rows if word.get("message_id") == message]
-    own = [word for word in named if needs_destination(word)]
+    own = [
+        word for word in named if word.get("kind") in (None, "words") and needs_destination(word)
+    ]
     if not named:
         raise DestinationFault(f"no message {message!r} is in the words ledger")
     if not own:

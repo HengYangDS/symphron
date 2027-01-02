@@ -246,7 +246,7 @@ class _CodexWalk:
             parts = payload.get("content")
             problems = {
                 "names no turn": not turn,
-                "has a turn id that is not a text": not isinstance(turn, str),
+                "has a turn id that is not a text": not (isinstance(turn, str) and turn),
                 "holds no list of content parts": not isinstance(parts, list),
             }
             for problem in (problem for problem, holds in problems.items() if holds):
@@ -297,7 +297,7 @@ class _CodexWalk:
                 "has no id or repeats one": not (isinstance(found, str) and found)
                 or found in self.item_ids,
                 "has the id of a user message": found in self.message_ids,
-                "has a turn id that is not a text": not isinstance(turn, str),
+                "has a turn id that is not a text": not (isinstance(turn, str) and turn),
                 "holds a content part that is not an object": not isinstance(parts, list)
                 or not all(isinstance(part, dict) for part in parts),
             }

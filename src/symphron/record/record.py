@@ -276,6 +276,7 @@ class EntryKind:
     prefix: Callable[[dict], tuple] | None = None
     share_prefix: Callable[[dict], bool] | None = None
     alias: bool = False
+    beside: bool = False  # the ledger may hold rows of another kind beside its own
 
 
 class _Committed:
@@ -346,9 +347,10 @@ class _Committed:
 
 
 def _own_row(entry: dict, kind: EntryKind) -> bool:
-    """Whether a committed row is of the ledger's own kind; a row naming another kind is skipped,
-    while a row without a kind stays to be checked."""
-    if entry.get("kind") is None:
+    """Whether a committed row is checked with the ledger's own rules: a row naming another kind
+    is skipped for a kind that keeps entries beside its own, while a row without a kind stays to
+    be checked."""
+    if not kind.beside or entry.get("kind") is None:
         return True
     try:
         return kind.key(entry) is not None
@@ -433,6 +435,7 @@ words_kind = EntryKind(
     ),
     share_prefix=lambda entry: _form_answer(entry.get("agent"), entry.get("control")),
     alias=True,
+    beside=True,
 )
 
 

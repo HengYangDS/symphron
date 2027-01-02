@@ -54,6 +54,14 @@ class CodexIds(unittest.TestCase):
         with self.assertRaises(UnknownFormat):
             read_codex(self.path)
 
+    def test_an_empty_completed_turn_id_stops_both_reads(self):
+        self.write([meta(), turn("composer"), stated("One.", "m-1"), completed("One.", "i-1", "")])
+        with self.assertRaises(UnknownFormat) as raised:
+            extract_codex(self.path)
+        self.assertIn("i-1", str(raised.exception))
+        with self.assertRaises(UnknownFormat):
+            read_codex(self.path)
+
     def test_a_numeric_completed_item_id_stops_both_reads(self):
         self.write([meta(), turn("composer"), stated("One.", "m-1"), completed("One.", 7)])
         with self.assertRaises(UnknownFormat) as raised:
