@@ -47,6 +47,7 @@ class Read:
     place: dict
     reached_end: bool = True
     remaining: int = 0
+    history_added: list[list[str]] = field(default_factory=list)
 
 
 @dataclass

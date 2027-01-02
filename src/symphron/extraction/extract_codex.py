@@ -9,7 +9,7 @@ from pathlib import Path
 
 from symphron import reading
 
-from . import primitives
+from . import companion, primitives
 from .extraction import Extraction, Message, Read, UnknownFormat
 
 _UNDERSTOOD = {
@@ -116,7 +116,7 @@ class _CodexWalk:
     their triggers, the messages said and the completed items not matched yet, and the ids already
     seen. A read of the whole log and a read from a place both feed it one line at a time."""
 
-    def __init__(self, result: Extraction, state: dict | None = None):
+    def __init__(self, result: Extraction, state: dict | None = None, history: dict | None = None):
         criteria, kept = primitives.criteria("codex"), state or {}
         self.result, self.criteria = result, criteria
         self.agent = criteria["agent"]
@@ -129,9 +129,10 @@ class _CodexWalk:
         self.source = kept.get("source")
         self.parent = kept.get("parent")
         self.parent_header_seen = bool(kept.get("parent_header_seen"))
-        self.triggers = dict(kept.get("triggers") or {})
-        self.message_ids = set(kept.get("message_ids") or ())
-        self.item_ids = set(kept.get("item_ids") or ())
+        held = history if history is not None else kept
+        self.triggers = dict(held.get("triggers") or {})
+        self.message_ids = set(held.get("message_ids") or ())
+        self.item_ids = set(held.get("item_ids") or ())
         # a place written before this rule holds message text; it is reduced to its fingerprint
         self.completed = _completed_items(dict(kept.get("completed") or {}))
         self.awaiting = {
@@ -452,7 +453,13 @@ def extract_codex(path: Path) -> Extraction:
 
 
 @primitives.stops_on_an_unexpected_shape
-def read_codex(path: Path, place: dict | None = None, *, deadline: float | None = None) -> Read:
+def read_codex(
+    path: Path,
+    place: dict | None = None,
+    *,
+    deadline: float | None = None,
+    history_path: Path | None = None,
+) -> Read:
     """Read a Codex log from where `place` stopped, or from its start when the log was rewritten or
     replaced since, until its end or `deadline` (a `time.monotonic()` value), at least one line
     when one is there. A line without its line feed is still being written and is left. What the
@@ -468,13 +475,22 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
         # the log was rewritten or replaced: it is read from its start, and what is stored twice is
         # kept once by the words store
         offset, last_length, last_sha256, place = 0, 0, "", None
+    sets, known = (
+        companion.codex_merged(history_path, place) if history_path is not None else (None, None)
+    )
     if place is not None and offset == size:
         kept = dict(place)
         if "completed" in kept:
             kept["completed"] = _completed_items(kept["completed"] or {})
-        return Read([], 0, kept, True, 0)
+        added: list[list[str]] = []
+        if sets is not None:
+            for key in companion.HISTORY_KEYS:
+                kept.pop(key, None)
+            kept["history"] = True
+            added = companion.codex_added(sets, known)
+        return Read([], 0, kept, True, 0, added)
     result, began, reached_end = Extraction(), offset, True
-    walk = _CodexWalk(result, place)
+    walk = _CodexWalk(result, place, sets)
     with open(path, "rb") as log:
         log.seek(began)
         while True:
@@ -502,4 +518,13 @@ def read_codex(path: Path, place: dict | None = None, *, deadline: float | None 
         "last_length": last_length,
         "last_sha256": last_sha256,
     } | walk.state()
-    return Read(messages, result.unreadable_lines, kept, reached_end, max(0, size - offset))
+    added = []
+    if sets is not None:
+        for key in companion.HISTORY_KEYS:
+            kept.pop(key, None)
+        kept["history"] = True
+        added = companion.codex_added(
+            {"message_ids": walk.message_ids, "item_ids": walk.item_ids, "triggers": walk.triggers},
+            known,
+        )
+    return Read(messages, result.unreadable_lines, kept, reached_end, max(0, size - offset), added)

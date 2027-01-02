@@ -16,6 +16,7 @@ from ..extraction import (
     UnknownFormat,
     claude_code_record_beside,
     claude_code_started_by_client,
+    companion,
     conventions,
     hermes_chat,
     hermes_directory,
@@ -246,8 +247,12 @@ class CodexSource:
     def update(self, record: dict, session: str, deadline: float) -> dict:
         ledgers = record["ledgers"]
         where = ledgers.place("codex", self.transcript)
+        history = where.with_suffix(".history")
         found = read_codex(
-            self.transcript, session_state.place(where), deadline=_read_deadline(deadline)
+            self.transcript,
+            session_state.place(where),
+            deadline=_read_deadline(deadline),
+            history_path=history,
         )
         if found.unreadable_lines:
             raise UnknownFormat(
@@ -255,6 +260,7 @@ class CodexSource:
             )
         if found.messages:
             store_words(ledgers.words, found.messages, deadline=deadline)
+        companion.append_history(history, found.history_added)
         session_state.write_json(where, {"path": str(self.transcript)} | found.place)
         return {"behind": found.remaining}
 
@@ -270,8 +276,13 @@ class HermesSource:
     def update(self, record: dict, session: str, deadline: float) -> dict:
         ledgers = record["ledgers"]
         where = ledgers.place("hermes", self.store, session)
+        history = where.with_suffix(".history")
         found = read_hermes(
-            self.store, session, session_state.place(where), deadline=_read_deadline(deadline)
+            self.store,
+            session,
+            session_state.place(where),
+            deadline=_read_deadline(deadline),
+            history_path=history,
         )
         if found.unreadable_lines:
             raise UnknownFormat(
@@ -282,6 +293,7 @@ class HermesSource:
                 store_words(ledgers.words, found.messages, deadline=deadline)
         except Unfinished as stop:
             raise Unfinished(stop.stored, stop.left, found.remaining) from None
+        companion.append_history(history, found.history_added)
         session_state.write_json(where, {"path": str(self.store)} | found.place)
         return {"behind_rows": found.remaining}
 

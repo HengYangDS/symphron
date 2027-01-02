@@ -10,7 +10,7 @@ from pathlib import Path
 
 from symphron import reading
 
-from . import primitives
+from . import companion, primitives
 from .extraction import Extraction, Read, UnknownFormat
 from .hermes_text import _copy_text, _is_steer, _steered, _text
 
@@ -488,6 +488,7 @@ def read_hermes(
     place: dict | None = None,
     *,
     deadline: float | None = None,
+    history_path: Path | None = None,
 ) -> Read:
     """Read what one session's store gained since `place`, or all of that session's rows when it
     was never read, until its end or `deadline` (a `time.monotonic()` value), and return the
@@ -497,6 +498,8 @@ def read_hermes(
     place states the same text, so it is not read again."""
     criteria = primitives.criteria("hermes")
     through = int(place["through"]) if place is not None else 0
+    prior, from_file = companion.hermes_prior(history_path, place)
+    rebuild = prior is None
     result = Extraction()
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
@@ -534,7 +537,6 @@ def read_hermes(
             }
         )
         copies = _copies(db, chain, uids)
-        rebuild = place is None or not isinstance(place.get("said"), list)
         known = (
             db.execute(
                 "SELECT DISTINCT message_uid FROM messages WHERE session_id = ? AND id <= ?",
@@ -548,9 +550,7 @@ def read_hermes(
     bound = max((row["id"] for row in rows), default=through)
     copies = [row for row in copies if not (row["session_id"] == session and row["id"] > bound)]
     _known_roles(copies, criteria)
-    if place is not None and isinstance(place.get("said"), list):
-        prior = {uid for uid in place["said"] if isinstance(uid, str)}
-    else:
+    if prior is None:
         prior = {row[0] for row in known if isinstance(row[0], str) and row[0]}
     # a new row with no uid is not one of the copies asked for, and the whole read stops on it or
     # leaves it out; it is handed over at the end, so that this read does the same
@@ -576,6 +576,11 @@ def read_hermes(
     place = {
         "through": max(new, default=through),
         "last_uid": last_uid,
-        "said": sorted(prior | returned),
     }
-    return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over)
+    added: list[list[str]] = []
+    if history_path is not None:
+        place["history"] = True
+        added = [["said", uid] for uid in sorted(prior | returned) if uid not in from_file]
+    else:
+        place["said"] = sorted(prior | returned)
+    return Read(result.messages, result.unreadable_lines, place, left_over == 0, left_over, added)
