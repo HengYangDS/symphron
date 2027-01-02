@@ -29,7 +29,7 @@ from .chain import entries as entries
 from .chain import ledger_lock as ledger_lock
 from .chain import verify as verify
 from .redact import redact_texts, redacted_matches
-from .rows import QUESTION_ROW, WORDS_ROW, Row, StateFault, checked_rows, text_hash
+from .rows import QUESTION_ROW, WORDS_ROW, Row, StateFault, checked_rows, is_words, text_hash
 
 
 class RewrittenWords(Exception):
@@ -192,7 +192,7 @@ def word_key(entry: dict) -> tuple | None:
     which answers several questions in one record, its question and, when stored, the answer's
     position among the form's answers, which redaction cannot merge. None for another kind of
     entry, which the ledger may hold beside the words."""
-    if entry.get("kind") != "words":
+    if not is_words(entry):
         return None
     question = entry.get("question") if _form_answer(entry["agent"], entry.get("control")) else None
     index = (entry["index"],) if question is not None and "index" in entry else ()
@@ -252,7 +252,7 @@ def _same_entry(stored: dict, incoming: dict) -> bool:
 def _words_same(stored: dict, incoming: dict) -> bool:
     """Whether a stored words entry is the incoming one, ignoring the answer's position when
     either side was stored before that position was kept. A row of another kind is not one."""
-    if stored.get("kind") != "words":
+    if not is_words(stored):
         return False
     if "index" in stored and "index" in incoming:
         return _same_entry(stored, incoming)
